@@ -16,7 +16,7 @@ Watch in **Jellyfin's, Emby's or Plex's Live TV**, in a **browser**, on a **Chro
 remote, or with the **Google TV / Android TV app** and your TV remote. It runs on **Windows and Linux** and can use the
 ffmpeg that already comes with Jellyfin.
 
-<p align="center"><b><a href="GUIDE.md">📖 Read the User Guide</a></b> · <a href="#quick-start">Quick start</a> · <a href="#screenshots">Screenshots</a></p>
+<p align="center"><b><a href="GUIDE.md">📖 Read the User Guide</a></b> · <a href="#quick-start">Quick start</a> · <a href="#screenshots">Screenshots</a> · <a href="https://discord.gg/2j7YNsF9xh">Discord</a></p>
 
 ---
 
