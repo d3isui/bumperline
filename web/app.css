@@ -137,7 +137,10 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); text-transform: u
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--panel2); color: var(--text); box-shadow: 0 1px 3px #0004; }
 .seg button .n { font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
-.chan { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; transition: border-color var(--fast), transform var(--mid) var(--ease), box-shadow var(--mid) var(--ease); }
+/* cards off screen aren't laid out or painted until they're scrolled near; no animated shadows (a big blurred
+   shadow redrawn on every card the pointer crosses while scrolling is what made long line-ups stutter) */
+.chan { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; transition: border-color var(--fast);
+  content-visibility: auto; contain-intrinsic-size: auto 270px; }
 .chan:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 1px 2px #0003, 0 16px 32px -16px #000c; }
 .chan .head { display: flex; gap: 14px; align-items: center; padding: 16px 18px 0; }
 .chan .logo { width: 64px; height: 48px; object-fit: contain; background: color-mix(in srgb, var(--bg) 60%, transparent); border-radius: 10px; padding: 5px; border: 1px solid var(--line); flex: none; }

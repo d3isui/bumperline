@@ -265,7 +265,16 @@ async function showChannels() {
   const drawGrid = () => {
     const q = chanSearch.trim().toLowerCase();
     const shown = chans.filter((c) => chanMatch(chanFilter, c) && (!q || `${c.number} ${c.name} ${c.group || ""} ${c.now ? c.now.title : ""}`.toLowerCase().includes(q)));
-    $("#cgrid").innerHTML = shown.map(card).join("") || `<div class="noresults">No channels match${q ? ` “${esc(chanSearch)}”` : ""}.</div>`;
+    // only the cards that changed are redrawn (every 15 s the list is fetched again; redrawing all of them made
+    // scrolling stutter on big line-ups), and the progress bars are moved without redrawing anything
+    const grid = $("#cgrid"), html = shown.map(card);
+    const ids = shown.map((c) => c.id).join(","), same = grid.dataset.ids === ids;
+    if (!shown.length) grid.innerHTML = `<div class="noresults">No channels match${q ? ` “${esc(chanSearch)}”` : ""}.</div>`;
+    else if (!same) grid.innerHTML = html.join("");
+    else [...grid.children].forEach((el, i) => { if (el._h !== html[i]) el.outerHTML = html[i]; });
+    grid.dataset.ids = shown.length ? ids : "";
+    [...grid.children].forEach((el, i) => { el._h = html[i]; });
+    shown.forEach((c, i) => { const bar = grid.children[i] && grid.children[i].querySelector(".progress > div"); if (bar && c.now) { const v = progressPct(c.now); bar.style.width = v + "%"; bar.parentElement.setAttribute("aria-valuenow", Math.round(v)); } });
     $$(".seg [data-cf]").forEach((b) => { b.classList.toggle("on", b.dataset.cf === chanFilter); b.setAttribute("aria-pressed", b.dataset.cf === chanFilter ? "true" : "false"); });
     $$("[data-copy]").forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
     $$("[data-cast]").forEach((b) => (b.onclick = () => castDialog(b.dataset.cast, b.dataset.name)));
@@ -310,22 +319,22 @@ async function showChannels() {
   timer = setInterval(() => { if (!document.hidden && !$("input:focus")) render(); }, 15000);
 }
 
+const progressPct = (now) => Math.min(100, Math.max(0, ((Date.now() / 1000 - now.start) / (now.end - now.start)) * 100)).toFixed(1);
 function card(c) {
   const now = c.now, nx = c.next;
-  const pct = now ? Math.min(100, Math.max(0, ((Date.now() / 1000 - now.start) / (now.end - now.start)) * 100)) : 0;
   const live = c.session && c.session.viewers > 0;
   let body;
   if (c.type === "guide") body = `<div class="now">Program guide</div><div class="sub">Scrolls through what's on every channel${c.music_path ? ", with music" : ""}.</div>`;
   else if (c.type === "weather") body = `<div class="now">🌤 ${esc(c.now ? c.now.subtitle : "Local weather")}</div><div class="sub">Forecast, radar and alerts${c.music_path ? ", with music" : ""}.</div>`;
   else if (now) body = `<div><div class="now">${esc(now.title)}</div><div class="sub">${esc(now.subtitle || "")}</div></div>
-      <div class="progress" role="progressbar" aria-label="How far into this show" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%"></div></div>
+      <div class="progress" role="progressbar" aria-label="How far into this show" aria-valuemin="0" aria-valuemax="100"><div></div></div>
       <div class="times"><span>${fmtTime(now.start)}</span><span>${fmtTime(now.end)}</span></div>
       ${nx ? `<div class="nextup">Next: <b>${esc(nx.title)}</b> at ${fmtTime(nx.start)}</div>` : ""}`;
   else body = `<div class="sub">${esc(c.error || "Nothing scheduled yet. Add shows under Edit → Scheduling.")}</div>`;
   const pool = c.pool ? `<span class="sub">${c.pool.items} items · ${c.pool.hours} h${c.pool.fillers ? ` · ${c.pool.fillers} fillers` : ""}</span>` : "";
   const label = esc(c.number + " " + c.name);
   return `<article class="card chan${c.enabled ? "" : " off"}">
-    <div class="head"><img class="logo" src="${c.logo_url}" alt="">
+    <div class="head"><img class="logo" src="${c.logo_url}" alt="" width="64" height="48" decoding="async" loading="lazy">
       <div style="flex:1;min-width:0"><div class="num">CH ${esc(c.number)}</div><div class="name" title="${esc(c.name)}">${esc(c.name)}</div>
       <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}

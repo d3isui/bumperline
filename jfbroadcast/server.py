@@ -1,5 +1,6 @@
 """HTTP server: admin API + UI, the TV web player, live streams, M3U/XMLTV and HDHomeRun endpoints."""
 import base64
+import hashlib
 import json
 import logging
 import mimetypes
@@ -298,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, data, "image/png", {"Cache-Control": "max-age=86400"}) if data else self.error(404, "no picture")
             m = re.fullmatch(r"/logos/([^/]+?)\.png", path)
             if m:
-                return self.logo(m.group(1))
+                return self.logo(m.group(1), bool(qs.get("v")))
             m = re.fullmatch(r"/img/([0-9a-fA-F-]+|(?:emby|plex):[A-Za-z0-9_-]{1,64}|yt-[A-Za-z0-9_-]{11})\.jpg", path)
             if m:
                 return self.image(m.group(1), int(qs.get("h", 360)))
@@ -478,14 +479,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(502, str(e))
         self.error(404, "unknown cast action")
 
-    def logo(self, key):
+    def logo_version(self, ch):
+        """Changes only when the logo does (the address used to change every 30 s, so every channel's logo was
+        fetched, and the generated ones drawn, again and again)."""
+        p = self.app.store.data_dir / "logos" / f"{ch['id']}.png"
+        if (ch.get("logo") or {}).get("file"):
+            try:
+                return str(int(p.stat().st_mtime))
+            except OSError:
+                pass
+        return "g" + hashlib.md5(f"{ch.get('number')}|{ch.get('name')}".encode()).hexdigest()[:8]
+
+    def logo(self, key, versioned=False):
         ch = self.app.store.channel(key)
         if not ch:
             return self.error(404, "no such channel")
         p = self.app.store.data_dir / "logos" / f"{ch['id']}.png"
+        # an address with ?v= (logo_version) changes when the logo does, so it can be kept for a day
+        cache = {"Cache-Control": "max-age=86400" if versioned else "max-age=60"}
         if (ch.get("logo") or {}).get("file") and p.exists():
-            return self.send(200, p.read_bytes(), "image/png", {"Cache-Control": "max-age=60"})
-        self.send(200, default_logo(self.app.fonts(), ch), "image/png", {"Cache-Control": "max-age=60"})
+            return self.send(200, p.read_bytes(), "image/png", cache)
+        key = (ch["id"], self.logo_version(ch))
+        memo = self.app.__dict__.setdefault("_default_logos", {})
+        if key not in memo:
+            if len(memo) > 300:
+                memo.clear()
+            memo[key] = default_logo(self.app.fonts(), ch)
+        self.send(200, memo[key], "image/png", cache)
 
     def image(self, item_id, h):
         h = max(60, min(h, 1080))
@@ -1136,7 +1156,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def channel_summary(self, ch, deep=True):
         out = dict(ch)
-        out["logo_url"] = f"/logos/{ch['id']}.png?v={int(time.time() // 30)}"
+        out["logo_url"] = f"/logos/{ch['id']}.png?v={self.logo_version(ch)}"
         out["stream_url"] = f"{self.base}/stream/{ch['id']}.ts"
         out["locked"] = self.app.lock.is_locked(ch)
         sess = self.app.sessions.status().get(ch["id"])
