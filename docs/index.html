@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bumperline</title>
-<meta name="description" content="Bumperline turns Jellyfin, Emby, Plex and YouTube into 24/7 cable-style TV channels: a live guide, commercial breaks, station bumpers and channel surfing. Free and open source.">
+<meta name="description" content="Bumperline turns folders of videos, YouTube, Jellyfin, Emby and Plex into 24/7 cable-style TV channels: a live guide, commercial breaks, station bumpers and channel surfing. Free and open source.">
 <link rel="icon" href="img/mark.png">
 <style>
 @font-face{font-family:Bungee;src:url(fonts/Bungee-Regular.woff) format("woff");font-display:swap}
@@ -87,8 +87,8 @@ p{margin:0}
   <svg class="stars" aria-hidden="true"></svg>
   <div class="wrap">
     <h1>Your library, <span>on the air.</span></h1>
-    <p class="lede" style="color:#e6e9ff">Bumperline turns Jellyfin, Emby, Plex and YouTube into 24/7 TV channels: a real schedule, a channel guide,
-      commercial breaks, station bumpers and channel surfing. Turn it on and something's already playing.</p>
+    <p class="lede" style="color:#e6e9ff">Bumperline turns folders of videos, YouTube, Jellyfin, Emby and Plex into 24/7 TV channels: a real schedule, a
+      channel guide, commercial breaks, station bumpers and channel surfing. No media server needed. Turn it on and something's already playing.</p>
     <div class="row">
       <a class="btn main" href="https://github.com/d3isui/bumperline">Get Bumperline</a>
       <a class="btn ghost" href="https://github.com/d3isui/bumperline/blob/main/GUIDE.md">Read the guide</a>
@@ -141,7 +141,7 @@ p{margin:0}
       <h2>Tonight's lineup</h2>
       <p class="lede" style="margin-top:14px">Four steps from a folder of shows to a channel that's always on.</p>
       <ol>
-        <li><time>7:00 PM</time><div><h3>Point it at your library</h3><p>Connect Jellyfin, Emby or Plex, or all three at once. Add YouTube videos, playlists or whole channels too.</p></div></li>
+        <li><time>7:00 PM</time><div><h3>Point it at your library</h3><p>Folders of video files on your computer, a network share or a web server, with no media server needed. Or connect Jellyfin, Emby or Plex. Add YouTube videos, playlists or whole channels too.</p></div></li>
         <li><time>7:30 PM</time><div><h3>Build a channel</h3><p>Pick libraries, genres, collections, shows or playlists. Shuffle, reruns, in order, or "The Simpsons, weeknights at 8".</p></div></li>
         <li><time>8:00 PM</time><div><h3>Let it run</h3><p>Shows break for commercials from your own ad library and pick up at the exact frame. Bumpers and Up Next cards fill the gaps.</p></div></li>
         <li><time>8:30 PM</time><div><h3>Tune in anywhere</h3><p>The Android TV app, any browser, a Chromecast, or the Live TV section of Jellyfin, Emby or Plex.</p></div></li>
@@ -240,10 +240,10 @@ p{margin:0}
   <div class="wrap">
     <div>
       <h2>Sign on tonight</h2>
-      <p class="lede" style="margin-top:14px">It runs on the computer that already runs your media server, and sets itself up on the first start.</p>
+      <p class="lede" style="margin-top:14px">It runs on the computer with your videos or your media server, and sets itself up on the first start.</p>
       <ul class="needs">
         <li><b>Python 3.10 or newer</b>, or Docker (images for amd64 and arm64).</li>
-        <li><b>A Jellyfin or Emby API key, or a Plex token.</b> The guide shows where to find them.</li>
+        <li><b>Your videos</b>: folders of video files, YouTube links, or a Jellyfin, Emby or Plex server. Any mix.</li>
         <li><b>ffmpeg</b>, found automatically: Jellyfin's own copy works.</li>
         <li><b>Any graphics card helps</b>: NVIDIA, AMD, Intel and Apple encoders are supported, and Tune for this computer picks the best settings.</li>
       </ul>
@@ -357,7 +357,7 @@ auto();
 scr.addEventListener("click", () => { flip(); auto(); });
 
 // the crawl
-const tuned = ["Jellyfin Live TV", "Emby Live TV", "Plex, as an HDHomeRun tuner", "YouTube channels and playlists", "Android TV and Google TV", "Any browser", "Chromecast with a phone remote", "Channels DVR", "Windows, Linux and Docker"];
+const tuned = ["Folders of video files", "Jellyfin Live TV", "Emby Live TV", "Plex, as an HDHomeRun tuner", "YouTube channels and playlists", "Android TV and Google TV", "Any browser", "Chromecast with a phone remote", "Channels DVR", "Windows, Linux and Docker"];
 const one = tuned.map((t) => `<span>${t}</span>`).join("");
 $("#crawl").innerHTML = one + one;
 

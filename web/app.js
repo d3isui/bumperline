@@ -50,8 +50,10 @@ function drawHealth() {
   const encName = { libx264: "CPU (x264)", h264_nvenc: "NVIDIA", h264_qsv: "Intel Quick Sync", h264_vaapi: "VAAPI", h264_amf: "AMD AMF",
     h264_videotoolbox: "Apple", h264_v4l2m2m: "V4L2" }[enc.using] || enc.using || "";
   const srv = STATUS.servers || [];
-  el.innerHTML = (srv.length ? srv.map((x) => `<div class="hl" title="Media server"><span class="dot on"></span><b>${esc(x.label)} connected</b></div>`).join("")
-    : `<div class="hl" title="Media servers"><span class="dot warn"></span><b>No media server set up</b></div>`) + `
+  el.innerHTML = (srv.length ? srv.map((x) => x.kind === "files"
+    ? `<a class="hl" href="#/settings/folders" title="Videos played straight from folders"><span class="dot on"></span><b>${STATUS.folders || ""} folder${STATUS.folders === 1 ? "" : "s"}</b></a>`
+    : `<div class="hl" title="Media server"><span class="dot on"></span><b>${esc(x.label)} connected</b></div>`).join("")
+    : `<a class="hl" href="#/settings/folders" title="Where shows come from: folders of videos, Jellyfin, Emby or Plex. YouTube channels need none of them."><span class="dot"></span><b>No library connected</b></a>`) + `
     <div class="hl" title="Channels streaming right now"><span class="dot ${live ? "live" : ""}"></span><b>${live ? `${live} channel${live > 1 ? "s" : ""} streaming` : "Nothing streaming"}</b></div>
     ${encName ? `<div class="hl" title="Video encoder${enc.problem ? ": " + esc(enc.problem) : ""}"><span class="dot ${enc.problem ? "warn" : "on"}"></span><b>${esc(encName)}</b></div>` : ""}
     ${STATUS.update && STATUS.update.available ? `<a class="hl upnote" href="#/settings/updates">${ic("download")}<b>Version ${esc(STATUS.update.latest)} is ready</b></a>` : ""}`;
@@ -255,10 +257,20 @@ const chanMatch = (f, c) => f === "all" || (f === "watching" && c.session && c.s
   || (f === "kids" && c.kids) || (f === "off" && !c.enabled);
 async function showChannels() {
   const st = await loadStatus();
-  if (st && !st.configured) {
-    view.innerHTML = `<div class="card empty"><img class="brandart" src="/brand/wordmark.png?v=${BRAND.version}" alt="${esc(BRAND.name)}" style="width:min(460px,80%);margin:0 auto 18px;display:block">
+  if (st && !st.configured && !(await api("GET", "channels").catch(() => [])).length) {
+    view.innerHTML = `<div class="card empty welcome"><img class="brandart" src="/brand/wordmark.png?v=${BRAND.version}" alt="${esc(BRAND.name)}" style="width:min(460px,80%);margin:0 auto 18px;display:block">
       <h1>Welcome to ${esc(BRAND.name)}</h1>
-      <p>First, connect your Jellyfin, Emby or Plex server.</p><a class="btn primary" href="#/settings">Open Settings</a></div>`;
+      <p>Where should your channels' shows come from? Pick one to start; you can mix them later.</p>
+      <div class="startgrid">
+        <a class="startopt" href="#/settings/folders"><b>📁 Folders of videos</b><span>Video files on this computer, a network share or a web server. No media server needed.</span></a>
+        <a class="startopt" id="start_yt" href="#/channels" role="button"><b>▶ YouTube</b><span>Channels and playlists from YouTube. Nothing to set up.</span></a>
+        <a class="startopt" href="#/settings/servers"><b>🖥 Jellyfin, Emby or Plex</b><span>The libraries of a media server you already have.</span></a>
+      </div></div>`;
+    $("#start_yt").onclick = async (e) => {
+      e.preventDefault();
+      const ch = await api("POST", "channels", { name: "New Channel" });
+      location.hash = "#/channel/" + ch.id;
+    };
     return;
   }
   let chans = [];
@@ -437,7 +449,12 @@ function sourcePicker(id, title, help) {
     </div>
     <div class="sub" id="${id}-ytnote" style="display:none;margin-top:4px"></div></div>`;
 }
-const SERVER_LABEL = { jellyfin: "Jellyfin", emby: "Emby", plex: "Plex" };
+const SERVER_LABEL = { jellyfin: "Jellyfin", emby: "Emby", plex: "Plex", files: "Folders" };
+// what a source can be, by where it comes from (folders have no collections, playlists, tags or studios)
+const FILE_TYPES = [["library", "Whole folder"], ["folder", "Subfolder"], ["series", "Show"], ["genre", "Genre (from .nfo files)"]];
+const typesFor = (server) => server ? (server === "files" ? FILE_TYPES : SOURCE_TYPES.filter(([v]) => v !== "youtube")).concat([["youtube", "▶ YouTube link"]])
+  : [["youtube", "▶ YouTube link"]];
+const typeName = (s) => (s.server === "files" ? { library: "folder", folder: "subfolder", series: "show" }[s.type] : "") || s.type;
 // a source's server label on its chip, when more than one server is connected (or it's from one that isn't any more)
 const srvTag = (s) => {
   const k = s.server || "jellyfin", conn = (STATUS?.servers || []).map((x) => x.kind);
@@ -446,7 +463,13 @@ const srvTag = (s) => {
 function wireSourcePicker(id, list, onChange = () => { }) {
   const chips = $(`#${id}-chips`), type = $(`#${id}-type`), q = $(`#${id}-q`), sel = $(`#${id}-list`), srv = $(`#${id}-srv`);
   const servers = (STATUS?.servers || []).map((x) => x.kind);
-  srv.innerHTML = (servers.length ? servers : ["jellyfin"]).map((k) => `<option value="${k}">${SERVER_LABEL[k]}</option>`).join("");
+  srv.innerHTML = servers.map((k) => `<option value="${k}">${SERVER_LABEL[k]}</option>`).join("");
+  const setTypes = () => {           // the kinds of source the chosen server has (keeping the choice if it can)
+    const was = type.value, opts = typesFor(servers.length ? srv.value : "");
+    type.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+    type.value = opts.some(([v]) => v === was) ? was : opts[0][0];
+  };
+  setTypes();
   const srvMode = () => { srv.style.display = servers.length > 1 && type.value !== "youtube" ? "" : "none"; };
   const yt = $(`#${id}-yt`), ytnote = $(`#${id}-ytnote`), ytopts = $(`#${id}-ytopts`);
   const ytn = $(`#${id}-ytn`), ytmin = $(`#${id}-ytmin`), ytmax = $(`#${id}-ytmax`);
@@ -460,7 +483,7 @@ function wireSourcePicker(id, list, onChange = () => { }) {
   const draw = () => {
     chips.innerHTML = list.length ? list.map((s, i) => s.type === "youtube"
       ? `<span class="chip yt ${ytEdit === i ? "editing" : ""}" title="${esc(s.id)} (click to change)" data-yt="${i}"><b>▶ YouTube</b>${esc(s.name)}${ytMeta(s)}<button type="button" data-i="${i}">×</button></span>`
-      : `<span class="chip"><b>${esc(srvTag(s))}${esc(s.type)}</b>${esc(s.name)}<button type="button" data-i="${i}">×</button></span>`).join("")
+      : `<span class="chip"><b>${esc(srvTag(s))}${esc(typeName(s))}</b>${esc(s.name)}<button type="button" data-i="${i}">×</button></span>`).join("")
       : '<span class="sub">None</span>';
     $$("[data-yt]", chips).forEach((c) => (c.onclick = (e) => {
       if (e.target.closest("button")) return;
@@ -492,7 +515,7 @@ function wireSourcePicker(id, list, onChange = () => { }) {
     } catch (e) { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; }
   };
   type.onchange = load;
-  srv.onchange = load;
+  srv.onchange = () => { setTypes(); load(); };
   let deb; q.oninput = () => { clearTimeout(deb); deb = setTimeout(load, 350); };
   const addYouTube = async () => {
     const url = yt.value.trim();
@@ -638,7 +661,7 @@ async function showChannel(id) {
       <div id="gl_table" class="stack" style="gap:6px" data-nodirty><p class="sub">Loading…</p></div></div>` : `
     <div class="card" data-tab="scheduling"><h2>Programming</h2>
       <div class="warnbox" id="reg_blk_note" style="display:none;margin-bottom:12px"></div><div class="form">
-      ${sourcePicker("src", "What plays on this channel", "Mix and match libraries, genres, collections, single shows, playlists, tags or studios/networks.")}
+      ${sourcePicker("src", "What plays on this channel", "Mix and match libraries, folders, genres, collections, single shows, playlists, tags, studios/networks and YouTube links.")}
       ${sourcePicker("exc", "Never play", "Optional: anything matching these is removed (e.g. exclude the Horror genre from a kids channel).")}
       <div class="wide"><h3>Item types</h3><div class="row">${["Movie", "Episode", "MusicVideo", "Video"].map((t) =>
         `<label class="check"><input type="checkbox" data-itype="${t}" ${(ch.item_types || []).includes(t) ? "checked" : ""}> ${t === "MusicVideo" ? "Music videos" : t === "Video" ? "Home videos" : t + "s"}</label>`).join("")}
@@ -2579,8 +2602,17 @@ async function showSettings(arg) {
     ["h264_videotoolbox", "Apple VideoToolbox — Mac"]];
   const maps = (s.path_mappings || []).map((m) => `${m.from} => ${m.to}`).join("\n");
   view.innerHTML = `<h1>Settings</h1><div class="stack pagestack">
+  <div class="card" id="folders"><h2>Folders</h2>
+    <p class="sub" style="margin-top:0">Play video files straight from folders, with no media server. A folder can be on this computer, a network share
+      (<code>\\\\nas\\media\\TV</code> on Windows; on Linux or macOS, mount the share and use the mounted folder) or a web server's file listing
+      (<code>http://nas:8080/videos/</code>). Shows are recognised from their folder and file names, like <code>TV/Show Name/Season 1/Show Name - S01E02 - Title.mkv</code>;
+      Kodi <code>.nfo</code> files, <code>poster.jpg</code> / <code>fanart.jpg</code> pictures and <code>.srt</code> subtitles next to the videos are used when they're there.</p>
+    <div id="fo_list" class="stack" style="gap:12px"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="fo_add" type="button">${ic("plus")} Add a folder</button>
+      <span class="sub">Click Save to keep changes; new and changed folders are read right away.</span></div></div>
+
   <div class="card" id="servers"><h2>Media servers</h2>
-    <p class="sub" style="margin-top:0">Connect one or more. Each channel source says which server it comes from, so a channel can mix shows from Jellyfin, Emby and Plex.</p>
+    <p class="sub" style="margin-top:0">Optional: folders and YouTube work without one. Connect one or more; each channel source says where it comes from, so a channel can mix shows from Jellyfin, Emby, Plex, folders and YouTube.</p>
     <h3>Jellyfin</h3><div class="form">
     <label class="f">Jellyfin URL<input type="url" id="jellyfin_url" value="${esc(s.jellyfin_url)}" placeholder="http://192.168.1.10:8096"></label>
     <label class="f">API key<input type="password" id="jellyfin_api_key" value="${esc(s.jellyfin_api_key)}" placeholder="Dashboard → API Keys → +"></label>
@@ -2782,6 +2814,7 @@ async function showSettings(arg) {
   const collect = () => {
     const d = {};
     ids.forEach((k) => { const e = $("#" + k); d[k] = e.type === "checkbox" ? e.checked : nums.has(k) ? +e.value : e.value.trim(); });
+    d.folders = readFolders();
     d.path_mappings = $("#path_mappings").value.split("\n").map((l) => l.split("=>").map((x) => x.trim())).filter((p) => p.length === 2 && p[0])
       .map(([from, to]) => ({ from, to }));
     return d;
@@ -2806,7 +2839,7 @@ async function showSettings(arg) {
   const upAuto = () => $$(".up_auto").forEach((el) => (el.style.display = $("#update_mode").value === "auto" ? "" : "none"));
   $("#update_mode").addEventListener("change", upAuto); upAuto();
   drawUpdates();
-  if (arg === "updates") setTimeout(() => $("#updates").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  if (arg && /^[a-z]+$/.test(arg) && $("#" + arg)) setTimeout(() => $("#" + arg).scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   wireBackups();
   wireEncoders(enc);
   // ---- YouTube
@@ -2856,9 +2889,102 @@ async function showSettings(arg) {
     try {
       await api("POST", "settings", d); toast("Settings saved");
       $("#lock_new_code").value = $("#lock_new_code2").value = "";
+      folders = (await api("GET", "settings")).folders || [];      // (new folders get their ids when saved)
+      drawFolders(); loadStatus(); pollFolders();
     } catch (e) { toast(e.message, true); }
   };
-  if (st?.configured) test();
+  // ---- folders
+  let folders = JSON.parse(JSON.stringify(s.folders || [])), foStatus = {};
+  const FO_KINDS = [["auto", "Work it out from the names"], ["shows", "TV shows"], ["movies", "Movies"], ["music", "Music videos"],
+    ["other", "Short videos (ads, bumpers, clips)"]];
+  const readFolders = () => $$(".fo", $("#fo_list")).map((row) => {
+    const f = { id: row.dataset.id || "" };
+    $$("[data-k]", row).forEach((el) => (f[el.dataset.k] = el.value.trim()));
+    return f;
+  });
+  const foLine = (f) => {
+    const x = foStatus[f.id];
+    if (!f.id) return "Not saved yet.";
+    if (!x || !x.state) return "Not read yet.";
+    if (x.state === "queued" || x.state === "listing") return `<span class="spin"></span> Looking for videos…`;
+    if (x.state === "reading") return `<span class="spin"></span> Reading ${x.done} of ${x.total} videos…`;
+    if (x.state === "error") return `⚠ ${esc(x.error)}`;
+    const bits = [x.shows ? `${x.shows} show${x.shows === 1 ? "" : "s"} (${x.episodes} episodes)` : "",
+      x.movies ? `${x.movies} movie${x.movies === 1 ? "" : "s"}` : "", x.other ? `${x.other} other` : ""].filter(Boolean);
+    return x.items ? `✓ ${x.items} video${x.items === 1 ? "" : "s"}: ${bits.join(", ")} · ${x.minutes < 90 ? `${x.minutes} minute${x.minutes === 1 ? "" : "s"}` : `${x.hours} hours`}` +
+      (x.failed ? ` · ${x.failed} couldn't be read (see the log)` : "") + (x.finished ? ` · read ${esc(fmtWhen(x.finished))}` : "")
+      : "⚠ No videos found there" + (x.failed ? ` (${x.failed} couldn't be read; see the log)` : "") + ".";
+  };
+  const drawFolders = () => {
+    const list = $("#fo_list");
+    if (!list) return;
+    list.innerHTML = folders.length ? folders.map((f, i) => `<div class="fo" data-id="${esc(f.id || "")}" data-i="${i}">
+      <div class="form">
+        <label class="f">Name<input type="text" data-k="name" value="${esc(f.name || "")}" placeholder="TV shows"></label>
+        <label class="f fo_path">Folder or web address<span class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" data-k="path" value="${esc(f.path || "")}"
+          placeholder="D:\\Videos\\TV or /mnt/media/tv or http://nas:8080/tv/" spellcheck="false"><button class="btn small" type="button" data-browse>Browse…</button></span></label>
+        <label class="f">What's in it<select data-k="kind">${FO_KINDS.map(([v, l]) => `<option value="${v}" ${(f.kind || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f fo_cred">Share user name <span class="sub">(optional)</span><input type="text" data-k="username" value="${esc(f.username || "")}" placeholder="NAS\\user" autocomplete="off"></label>
+        <label class="f fo_cred">Share password<input type="password" data-k="password" value="${esc(f.password || "")}" autocomplete="new-password"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><span class="sub fo_st">${foLine(f)}</span><span class="spacer"></span>
+        ${f.id ? `<button class="btn small" type="button" data-rescan>Read again</button>` : ""}<button class="btn small danger" type="button" data-rm>Remove</button></div></div>`).join("")
+      : `<p class="sub">No folders yet.</p>`;
+    $$(".fo", list).forEach((row) => {
+      const path = $("[data-k=path]", row);
+      const creds = () => $$(".fo_cred", row).forEach((el) => (el.style.display = /^\\\\/.test(path.value.trim()) ? "" : "none"));
+      path.oninput = creds; creds();
+      $("[data-rm]", row).onclick = () => { folders = readFolders(); folders.splice(+row.dataset.i, 1); drawFolders(); };
+      $("[data-browse]", row).onclick = () => browseFolder(path.value.trim(), (p) => { path.value = p; creds();
+        const nm = $("[data-k=name]", row); if (!nm.value) nm.value = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop(); });
+      const re = $("[data-rescan]", row);
+      if (re) re.onclick = async () => { foStatus = Object.fromEntries((await api("POST", "files/scan", { id: row.dataset.id, force: false })).folders.map((x) => [x.id, x])); drawFolders(); pollFolders(); };
+    });
+  };
+  $("#fo_add").onclick = () => { folders = readFolders(); folders.push({ kind: "auto" }); drawFolders(); $$("#fo_list .fo [data-k=path]").pop().focus(); };
+  let foTimer = 0;
+  const pollFolders = async () => {
+    clearTimeout(foTimer);
+    if (!$("#fo_list")) return;
+    try { foStatus = Object.fromEntries((await api("GET", "files/status")).folders.map((x) => [x.id, x])); } catch (e) { return; }
+    $$(".fo", $("#fo_list")).forEach((row) => { const f = { id: row.dataset.id }; const el = $(".fo_st", row); if (el) el.innerHTML = foLine(f); });
+    if (Object.values(foStatus).some((x) => ["queued", "listing", "reading"].includes(x.state))) foTimer = setTimeout(pollFolders, 1500);
+  };
+  drawFolders(); pollFolders();
+  if ((st?.servers || []).some((x) => x.kind === "jellyfin")) test();
+}
+
+// the folder picker: folders on the computer Bumperline runs on (not the one this page is open on)
+function browseFolder(start, done) {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-wrap";
+  wrap.innerHTML = `<div class="card modal" style="width:min(620px,94vw)"><h2>Choose a folder</h2>
+    <p class="sub" style="margin-top:-6px">Folders on the computer ${esc(BRAND.short || BRAND.name)} runs on. A network share can be typed in instead (<code>\\\\server\\share</code>).</p>
+    <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn small" type="button" id="bf_up" title="Up one folder">↑</button>
+      <input type="text" id="bf_path" style="flex:1" spellcheck="false"><button class="btn small" type="button" id="bf_go">Go</button></div>
+    <div id="bf_list" class="bflist"></div><p class="sub" id="bf_note"></p>
+    <div class="row"><span class="spacer"></span><button class="btn" type="button" id="bf_cancel">Cancel</button><button class="btn primary" type="button" id="bf_use">Use this folder</button></div></div>`;
+  document.body.appendChild(wrap);
+  let cur = null;
+  const open = async (p) => {
+    $("#bf_list", wrap).innerHTML = `<p class="sub"><span class="spin"></span> Opening…</p>`;
+    try {
+      cur = await api("GET", "files/browse?path=" + encodeURIComponent(p || ""));
+      $("#bf_path", wrap).value = cur.path;
+      $("#bf_up", wrap).disabled = cur.parent === null;
+      $("#bf_use", wrap).disabled = !cur.path;
+      $("#bf_list", wrap).innerHTML = cur.dirs.length ? cur.dirs.map((d, i) => `<button type="button" data-d="${i}">📁 ${esc(d.name)}</button>`).join("")
+        : `<p class="sub">No folders inside.</p>`;
+      $("#bf_note", wrap).textContent = cur.path ? (cur.videos ? `${cur.videos} video file${cur.videos === 1 ? "" : "s"} right in this folder (folders inside it are read too).` : "Folders inside this one are read too.") : "Choose a drive.";
+      $$("[data-d]", wrap).forEach((b) => (b.onclick = () => open(cur.dirs[+b.dataset.d].path)));
+    } catch (e) { $("#bf_list", wrap).innerHTML = `<p class="sub">⚠ ${esc(e.message)}</p>`; }
+  };
+  $("#bf_up", wrap).onclick = () => cur && cur.parent !== null && open(cur.parent);
+  $("#bf_go", wrap).onclick = () => open($("#bf_path", wrap).value.trim());
+  $("#bf_path", wrap).onkeydown = (e) => { if (e.key === "Enter") open($("#bf_path", wrap).value.trim()); };
+  $("#bf_cancel", wrap).onclick = () => wrap.remove();
+  $("#bf_use", wrap).onclick = () => { if (cur && cur.path) { done(cur.path); wrap.remove(); } };
+  open(start && !/^https?:/i.test(start) ? start : "");
 }
 
 // --------------------------------------------------------------------------- updates

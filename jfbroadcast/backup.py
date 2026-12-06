@@ -91,6 +91,9 @@ def create(data_dir, version, secrets=True, kind="manual", note=""):
                 c = json.loads(json.dumps(cfg))
                 for k in SECRET_SETTINGS:
                     (c.get("settings") or {}).pop(k, None)
+                for f in (c.get("settings") or {}).get("folders") or []:
+                    if isinstance(f, dict):
+                        f.pop("password", None)                # a network share's password (Settings → Folders)
                 z.writestr(rel, json.dumps(c, indent=1))
                 continue
             try:
@@ -223,12 +226,13 @@ def apply_pending(data_dir):
         logging.getLogger("backup").error("couldn't restore: %s", e)
         note.unlink(missing_ok=True)
         return None
-    keep, keep_cookies = {}, None
+    keep, keep_cookies, keep_pw = {}, None, {}
     local = {rel: (root / rel).read_bytes() for rel in SKIP if (root / rel).is_file()}     # this machine's own
     if not man.get("secrets"):        # the backup left the passwords and keys out: keep this server's own
         try:
-            keep = {k: v for k, v in (json.loads((root / "config.json").read_text("utf-8")).get("settings") or {}).items()
-                    if k in SECRET_SETTINGS and v}
+            mine = json.loads((root / "config.json").read_text("utf-8")).get("settings") or {}
+            keep = {k: v for k, v in mine.items() if k in SECRET_SETTINGS and v}
+            keep_pw = {f.get("id"): f.get("password") for f in mine.get("folders") or [] if isinstance(f, dict) and f.get("password")}
         except Exception:
             keep = {}
         cookies = root / SECRET_FILES[0]
@@ -247,10 +251,13 @@ def apply_pending(data_dir):
             dest.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as r, open(dest, "wb") as w:
                 shutil.copyfileobj(r, w)
-    if keep:
+    if keep or keep_pw:
         cfg_path = root / "config.json"
         cfg = json.loads(cfg_path.read_text("utf-8"))
         cfg.setdefault("settings", {}).update(keep)
+        for f in cfg["settings"].get("folders") or []:       # the same folders keep this server's share passwords
+            if isinstance(f, dict) and not f.get("password") and keep_pw.get(f.get("id")):
+                f["password"] = keep_pw[f["id"]]
         cfg_path.write_text(json.dumps(cfg, indent=1), "utf-8")
     if not man.get("secrets") and keep_cookies is not None and not (root / SECRET_FILES[0]).exists():
         (root / SECRET_FILES[0]).parent.mkdir(parents=True, exist_ok=True)

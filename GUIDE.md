@@ -9,6 +9,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
   - [What you need](#what-you-need)
   - [Install and start](#install-and-start)
   - [Start automatically with Windows](#start-automatically-with-windows)
+  - [Play files from folders](#play-files-from-folders)
   - [Connect your media servers](#connect-your-media-servers)
   - [Watch in Jellyfin, Emby or Plex](#watch-in-jellyfin-emby-or-plex)
   - [Find your way around the admin page](#find-your-way-around-the-admin-page)
@@ -71,20 +72,20 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
 | **Python 3.10+** (or [Docker](#run-it-in-docker)) | Windows: `winget install Python.Python.3.12`, or get it from python.org (tick "Add to PATH"). Linux: usually already installed. Install `python3-venv` if needed. |
 | **ffmpeg** | Found automatically. It looks for **Jellyfin's own ffmpeg** first (`C:\Program Files\Jellyfin\Server\ffmpeg.exe` or `/usr/lib/jellyfin-ffmpeg/ffmpeg`), then for any ffmpeg on your PATH. |
 | **Pillow, PyChromecast, yt-dlp, Deno** | Installed automatically by the start script (yt-dlp and Deno are only used for [YouTube](#youtube)). |
-| **A Jellyfin API key** | Create one in Jellyfin: **Dashboard → API Keys → +**. |
+| **Somewhere for the shows to come from** | Any mix of: [folders of video files](#play-files-from-folders) (no media server needed), [YouTube](#youtube) (nothing to set up), or [Jellyfin, Emby or Plex](#connect-your-media-servers) (an API key or token). |
 
-It's easiest to run it on the same machine as Jellyfin, but it doesn't have to be. By default it streams media
-from Jellyfin over HTTP, so it works from any machine that can reach Jellyfin.
+Run it on the computer that has your videos or your media server, or on any machine that can reach them: folders can be
+network shares or web addresses, and media servers are reached over HTTP.
 
 ### Install and start
 
 **Windows**
 
-1. Copy the project folder to the Jellyfin box, for example `C:\JellyfinBroadcast`.
+1. Copy the project folder to the computer with your videos or media server, for example `C:\JellyfinBroadcast`.
 2. Double-click **`start.bat`**. The first run creates a private Python environment and installs what it needs. Later
    runs only reinstall packages when `requirements.txt` has changed.
-3. Open **http://localhost:8420** and go to **Settings**. Enter your Jellyfin URL (`http://localhost:8096`) and the
-   API key, then click **Test connection** and **Save settings**.
+3. Open **http://localhost:8420**. The first page asks where your shows come from: **Folders of videos**
+   ([below](#play-files-from-folders)), **YouTube**, or **Jellyfin, Emby or Plex** ([below](#connect-your-media-servers)).
 
 **Linux**
 
@@ -130,8 +131,9 @@ tools, and Java for building the TV app.
 
 1. Make a folder for it and put [`docker-compose.yml`](docker-compose.yml) from this repository in it.
 2. In that file, set `TZ` to your time zone (the guide and schedules run on it).
-3. Run `docker compose up -d`, then open **http://&lt;that machine&gt;:8420** and carry on with
-   [Connect your media servers](#connect-your-media-servers).
+3. To play videos [straight from folders](#play-files-from-folders), mount them into the container under `volumes:`
+   (read-only is fine, e.g. `- /mnt/media:/media:ro`); in **Settings → Folders** they're then `/media/...`.
+4. Run `docker compose up -d`, then open **http://&lt;that machine&gt;:8420** and choose where your shows come from.
 
 Everything Bumperline keeps is in the `data` folder next to `docker-compose.yml` (the container's `/data`): settings,
 channels, logos, backups, the TV app it builds, the app's signing key and the TV app's build tools. Back that folder
@@ -160,7 +162,8 @@ inside the container it can't see it. Casting then can't find Chromecasts by its
 give it to 1000 (`sudo chown -R 1000:1000 data`) or set `user: "<uid>:<gid>"` in the compose file to its owner. If the
 container can't write there, its log says so and how to fix it.
 
-**Media files.** With the usual **stream** media access, nothing else is needed: Bumperline gets everything from
+**Media files.** For [folders](#play-files-from-folders), mount them into the container (step 3 above); a web folder
+(`http://…`) needs nothing. With a media server and the usual **stream** media access, nothing else is needed: Bumperline gets everything from
 Jellyfin, Emby or Plex over the network. For **direct** media access, mount your media folders into the container
 (read-only is fine, e.g. `- /mnt/media:/mnt/media:ro`), ideally at the same paths your media server uses. Otherwise
 add path mappings (**Settings → Media access & tools**, see the [Settings reference](#settings-reference)).
@@ -188,9 +191,90 @@ The server then builds the app and keeps it up to date, as on any other computer
 **A smaller image.** Building the image yourself with `--build-arg WITH_JDK=0` leaves Java out (about 250 MB less);
 that server then can't build the TV app.
 
+### Play files from folders
+
+You don't need a media server. Bumperline can play video files straight from folders, and read everything it needs
+from the files themselves. Open **Settings → Folders**, click **Add a folder**, fill it in and click **Save settings**.
+The folder is read straight away; the line under it says how it's going and what was found
+("✓ 1,204 videos: 23 shows (1,130 episodes), 74 movies · 870 hours").
+
+<p align="center"><img src="docs/screenshots/settings-folders.png" alt="Settings: two folders, one of shows and movies, one of commercials" width="760"></p>
+
+| Field | What to enter |
+| --- | --- |
+| **Name** | What the folder is called in the source picker ("TV", "Cartoons", "Commercials"). |
+| **Folder or web address** | Where the videos are (see below). **Browse…** picks a folder on the computer Bumperline runs on. Folders inside it are read too. |
+| **What's in it** | **Work it out from the names** (the default) treats a file as an episode when its name or folder says so (`S01E02`, `1x02`, a `Season 1` folder) and as a movie otherwise. **TV shows**, **Movies** and **Music videos** say so for everything in the folder. **Short videos (ads, bumpers, clips)** is for commercials, bumpers and home videos: their names are used as they are. |
+| **Share user name / password** | Only for a Windows network share (`\\server\share`) that needs its own sign-in. See below. |
+
+**Where a folder can be**
+
+- **On this computer**: `D:\Videos\TV`, `/mnt/media/tv`.
+- **A network share**: on **Windows**, type it as `\\nas\media\TV`. If Bumperline runs from the Windows startup task
+  (which runs as the system account, not as you), that account can't use the shares you've opened in File Explorer:
+  fill in the **share user name and password**, and Bumperline signs in to the share itself. Mapped drive letters
+  (`Z:\`) only exist for the user who mapped them, so use the `\\server\share` form instead. On **Linux and macOS**,
+  mount the share first (in `/etc/fstab`, or the Docker volume) and use the mounted folder. `smb://` and `nfs://`
+  addresses can't be opened directly.
+- **A web server's file listing**: `http://nas:8080/videos/`. Any web server that lists a folder's files works:
+  nginx with `autoindex on`, Apache with `Options +Indexes`, Caddy's `file_server browse`, or a NAS's web file sharing.
+  Put a user name and password in the address if it asks for one (`http://user:password@nas:8080/videos/`). The server
+  has to support jumping into a file (HTTP range requests), which all of those do, because tuning in to a program
+  that's already started means starting in the middle of the file.
+
+**How shows are recognised**
+
+Bumperline reads shows, seasons and episodes from the folder and file names, the way Jellyfin, Plex and Kodi do:
+
+```
+TV/
+├── The Office (US)/
+│   ├── tvshow.nfo                 ← optional: the show's title, description, genres, rating
+│   ├── poster.jpg  fanart.jpg     ← optional: pictures for the guide and the info banner
+│   └── Season 2/
+│       ├── The Office (US) - S02E03 - Office Olympics.mkv
+│       ├── The Office (US) - S02E03 - Office Olympics.en.srt     ← a subtitle file for it
+│       └── The.Office.S02E04.The.Fire.720p.WEB-DL.mkv            ← release-style names work too
+├── Looney Tunes/
+│   └── Season 1/
+│       └── 03 - Duck Amuck.mp4    ← no S01E03: the Season folder and the number at the start are used
+└── Movies/
+    └── The Matrix (1999)/
+        ├── The Matrix (1999).mkv
+        └── poster.jpg
+```
+
+- **Episodes**: `S01E02`, `s1e2` or `1x02` in the file name, or a `Season 1` / `Specials` folder. The show is the
+  nearest folder that isn't a season folder, or the start of the file name if the file sits loose
+  (`Seinfeld S03E05.mkv`). The episode title is what comes after the episode number, with release details like `1080p`
+  or `WEB-DL` left out. Episodes with no numbers at all are numbered in the order of their names.
+- **Movies**: the title and year come from the name (`The Matrix (1999)`, `Blade.Runner.1982.Final.Cut.2160p`).
+- **Music videos**: `Artist - Title.mp4`, or the artist's folder.
+- **Kodi `.nfo` files** next to a video (`<video name>.nfo`, or `movie.nfo` in a movie's own folder) and `tvshow.nfo`
+  in a show's folder add titles, descriptions, genres, ratings and air dates. Genres from them can be picked as
+  sources.
+- **Pictures**: `poster.jpg` / `folder.jpg` / `cover.jpg` and `fanart.jpg` / `backdrop.jpg` in a show's or movie's
+  folder, and `<video name>-poster.jpg`, `<video name>-fanart.jpg` or `<video name>-thumb.jpg` next to a video. Videos
+  without a picture get a frame from the video itself.
+- **Subtitles**: tracks inside the video, and `.srt`, `.ass` and `.vtt` files next to it named after the video, with
+  the language in the name (`Episode.en.srt`, `Episode.eng.forced.srt`). See [Subtitles](#subtitles).
+- **Chapters** inside a video are used as places for commercial breaks, like a media server's chapters are.
+
+**Using them**: on a channel's **Scheduling** tab, choose **Folders** in the source picker (it only asks when more than
+one kind of source is set up), then a **Whole folder**, a **Subfolder** (any folder inside one), a **Show** or a
+**Genre**. The same goes for time slots, marathons, programming blocks, filler, commercials and video bumpers, so a
+folder of old commercials can fill a channel's breaks.
+
+**Keeping up with changes**: each channel re-reads its folders when it refreshes its library list (**Settings →
+Station → Re-scan libraries every**), and **Read again** under a folder does it right away. Only new and changed files
+are opened again; a big folder takes a while only the first time (it reads several files at once). What's been read is
+kept in `data/cache/folders`, so channels play straight away after a restart. A file that can't be read (damaged,
+not a video) is listed in the log and skipped until it changes.
+
 ### Connect your media servers
 
-Your shows can come from **Jellyfin**, **Emby** and **Plex**: one of them, or several at once. Open **Settings → Media
+Media servers are optional: [folders](#play-files-from-folders) and [YouTube](#youtube) work without one. Your shows
+can come from **Jellyfin**, **Emby** and **Plex**: one of them, or several at once. Open **Settings → Media
 servers** and fill in the ones you use, then click **Test connection** and **Save settings**:
 
 | Server | What to enter |
@@ -350,10 +434,11 @@ first to preview changes.
 
 **Programming**
 
-- **What plays on this channel**: mix and match libraries, genres, collections, single series, playlists, tags or
-  studios/networks. Pick a type, optionally type to filter, choose an item and click **Add**. With more than one
-  [media server](#connect-your-media-servers) connected, first pick the server; each source then shows where it's from
-  (**Plex · collection**, **Emby · series**…), and a channel can mix them freely.
+- **What plays on this channel**: mix and match libraries, folders, genres, collections, single series, playlists, tags,
+  studios/networks and YouTube links. Pick a type, optionally type to filter, choose an item and click **Add**. With
+  more than one kind of source set up ([folders](#play-files-from-folders), [media servers](#connect-your-media-servers)),
+  first pick where from; each source then shows where it's from (**Folders · show**, **Plex · collection**,
+  **Emby · series**…), and a channel can mix them freely. With nothing set up, the picker takes YouTube links.
 
 <p align="center"><img src="docs/screenshots/mixed-sources.png" alt="One channel with a Plex collection, an Emby show and a Jellyfin library" width="760"></p>
 - **Never play**: anything matching these is removed, for example the Horror genre on a kids channel.
@@ -1074,6 +1159,10 @@ video), and picture subtitles inside the video (PGS, VobSub) work as usual, but 
 that's inside the video file. For those, this server pulls the track out of the video with ffmpeg in the background the
 first time it's needed (reading the whole file), so they show from the next time that video plays.
 
+Videos from [folders](#play-files-from-folders) work the same way: subtitle files next to the video are used directly,
+and a text track inside the video is taken out with ffmpeg the first time it's needed. That usually takes a few seconds
+for a file on this computer, so it shows straight away; from a slow network share it may only show from the next time.
+
 By default only shows and movies get subtitles, not commercials or filler. Styled anime (ASS) subtitles keep their
 own fonts and colours; Japanese, Chinese and Korean subtitles automatically use a font that has those characters.
 
@@ -1577,6 +1666,13 @@ Bumperline default** removes your logos and name. Uploaded files live in `data/b
 
 ## Settings reference
 
+**Folders**
+
+- Each folder: **Name**, **Folder or web address** (with **Browse…**), **What's in it**, and for a Windows network
+  share that needs its own sign-in, **Share user name** and **Share password**. **Read again** reads it right away;
+  **Remove** takes it away (channel sources from it then find nothing). See
+  [Play files from folders](#play-files-from-folders).
+
 **Media servers**
 
 - **Jellyfin**: **URL** and **API key**, with **Test connection**, and **Browse library as user**: which Jellyfin
@@ -1593,8 +1689,8 @@ Bumperline default** removes your logos and name. Uploaded files live in `data/b
 - **Days of schedule to plan ahead** (3 by default). Upcoming [marathons](#marathons) are always planned, even beyond
   this.
 - **Guide data hours (XMLTV)**: how far ahead Jellyfin's guide gets listings.
-- **Re-scan libraries every (hours)**: how often each channel's list of items is refreshed from Jellyfin. The refresh
-  runs in the background; channels keep playing from the last list meanwhile.
+- **Re-scan libraries every (hours)**: how often each channel's list of items is refreshed from its folders and media
+  servers. The refresh runs in the background; channels keep playing from the last list meanwhile.
 - **Stop a channel after nobody watches for (s)**: how long an unwatched channel keeps encoding before it stops.
 
 **Video**
@@ -1804,7 +1900,7 @@ app on the TVs** to stop that.
 ## How it works
 
 ```
-Jellyfin library ──► scheduler ──► persistent timeline per channel (3 days ahead, saved in data/state)
+folders / Jellyfin / Emby / Plex / YouTube ──► scheduler ──► persistent timeline per channel (3 days ahead, data/state)
                                       │
 viewer tunes in ──► session: one ffmpeg per program (seeks to the right spot, scales, logo + clock overlays)
                                       │   pieces are stitched into one continuous MPEG-TS stream
@@ -1830,6 +1926,15 @@ viewer tunes in ──► session: one ffmpeg per program (seeks to the right sp
   Channels keep playing on the CPU (libx264) meanwhile. Pick an encoder this computer has: **CPU**, **VAAPI** for
   Intel or AMD graphics on Linux, or **NVIDIA (NVENC)** once the NVIDIA driver is installed (on Linux, the package
   that provides `libcuda.so.1`, e.g. `nvidia-utils`).
+- **A folder says "can't open the folder" or "can't read"** (Settings → Folders): the path is wrong, or the account
+  Bumperline runs as can't see it. A Windows network share used from the startup task needs the **share user name and
+  password** filled in (the system account doesn't have your File Explorer sign-ins), and mapped drive letters don't
+  exist for it: use `\\server\share\folder`. On Linux, check the mounted share is readable by the user the service
+  runs as. A web folder that says "isn't a folder listing" needs directory listing turned on in that web server.
+- **Shows from a folder are split up or named wrong**: Bumperline goes by the folder and file names (see
+  [How shows are recognised](#play-files-from-folders)). Put each show in its own folder, add `S01E02`-style numbers
+  or `Season 1` folders, or set **What's in it** to **TV shows** for a folder that only has shows. A `tvshow.nfo` with
+  a `<title>` in the show's folder overrides the folder name.
 - **"ffmpeg not found"**: set the path in Settings, for example `C:\Program Files\Jellyfin\Server\ffmpeg.exe`.
 - **Other devices can't reach the server** (but it works on the server itself): Windows Firewall. Run
   `powershell -ExecutionPolicy Bypass -File scripts\open-firewall.ps1` from an administrator PowerShell, or re-run the
@@ -1894,6 +1999,10 @@ viewer tunes in ──► session: one ffmpeg per program (seeks to the right sp
 
 ## Known limitations
 
+- Folders: `smb://` and `nfs://` addresses can't be opened directly (use `\\server\share` on Windows, or mount the share
+  on Linux and macOS). Web folders need a server that lists its files and supports range requests. A shared channel's
+  folder sources point at folders on the computer it came from, so they find nothing elsewhere unless that computer's
+  folders are set up the same way.
 - The browser TV page can't play on iPhone. Use Jellyfin's Live TV there, or cast from the iPhone.
 - Hardware encoders depend on your drivers and ffmpeg build. If one fails, switch back to CPU.
 - Screen off isn't available while casting to a Chromecast.

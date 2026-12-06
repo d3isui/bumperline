@@ -35,6 +35,14 @@ def lan_ip():
         return "127.0.0.1"
 
 
+def channel_uses_youtube(ch):
+    """Whether any of a channel's sources is a YouTube link (those need no media server)."""
+    lists = [ch.get("sources"), ch.get("filler_sources"), (ch.get("breaks") or {}).get("sources"),
+             (ch.get("bumpers") or {}).get("sources")] + [sl.get("sources") for sl in ch.get("slots") or []] + \
+        [sg.get("sources") for b in ch.get("blocks") or [] for sg in b.get("segments") or []]
+    return any((s or {}).get("type") == "youtube" for lst in lists for s in lst or [])
+
+
 class App:
     def __init__(self, data_dir, port):
         self.store = Store(data_dir)
@@ -410,14 +418,16 @@ class App:
         time.sleep(3)
         threading.Thread(target=self._music_scan, daemon=True, name="music-scan").start()
         while not self.stop_evt.is_set():
-            if self.media.any():
-                for ch in self.store.channels():
-                    if ch.get("type") in ("guide", "weather") or not ch.get("enabled", True):
-                        continue
-                    try:
-                        self.sched.ensure(ch)
-                    except Exception as e:
-                        log.warning("schedule maintenance failed for %s: %s", ch["name"], e)
+            have_media = self.media.any()
+            for ch in self.store.channels():
+                if ch.get("type") in ("guide", "weather") or not ch.get("enabled", True):
+                    continue
+                if not (have_media or channel_uses_youtube(ch)):      # nothing it could play
+                    continue
+                try:
+                    self.sched.ensure(ch)
+                except Exception as e:
+                    log.warning("schedule maintenance failed for %s: %s", ch["name"], e)
             self.autobackup.run()              # daily / weekly backups, when they're switched on and due
             try:
                 youtube.cleanup()                  # YouTube videos downloaded ahead that aren't needed any more

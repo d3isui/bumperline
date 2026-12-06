@@ -39,8 +39,9 @@ from datetime import date
 ORDERS = ("sequential", "rotate", "shuffle", "random", "fixed")
 ROLES = ("program", "interstitial")
 ON_END = ("loop", "drop", "restart")
-SOURCE_KINDS = ("library", "collection", "playlist", "series", "genre", "tag", "studio", "youtube")
-SERVERS = ("jellyfin", "emby", "plex")
+SOURCE_KINDS = ("library", "folder", "collection", "playlist", "series", "genre", "tag", "studio", "youtube")
+SERVERS = ("jellyfin", "emby", "plex", "files")
+SERVER_NAMES = {"jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex", "files": "Folders"}
 MAX_BLOCKS, MAX_SEGMENTS = 30, 40
 
 
@@ -301,8 +302,9 @@ def _source(rep, where, spec, look, cache):
     elif val is not None:
         name = str(val)
     server = str(spec.get("server") or "jellyfin").lower()
+    server = {"folders": "files", "folder": "files", "local": "files"}.get(server, server)
     if server not in SERVERS:
-        rep.err(where, f"server: “{server}” isn't supported (jellyfin, emby or plex).")
+        rep.err(where, f"server: “{server}” isn't supported (jellyfin, emby, plex or folders).")
         return None
     if kind == "youtube":
         url = str(sid or name or "")
@@ -316,7 +318,8 @@ def _source(rep, where, spec, look, cache):
                 src[k] = _int(spec[k], 0, 10000, 0)
         return src
     if server not in look.servers():
-        rep.err(where, f"{server.title()} isn't set up on this server (Settings → Media servers).")
+        rep.err(where, f"{SERVER_NAMES[server]} isn't set up on this server (Settings → "
+                       f"{'Folders' if server == 'files' else 'Media servers'}).")
         return None
     src = {"type": kind, "id": str(sid or ""), "name": str(name or "")}
     if server != "jellyfin":
@@ -336,7 +339,7 @@ def _source(rep, where, spec, look, cache):
             cache[key] = e
     hits = cache[key]
     if isinstance(hits, Exception):
-        rep.err(where, f"Couldn't look up {kind} “{name}” on {server.title()}: {hits}")
+        rep.err(where, f"Couldn't look up {kind} “{name}” on {SERVER_NAMES[server]}: {hits}")
         return None
     plain = lambda s: re.sub(r"\s*\(\d{4}\)$", "", s).strip().lower()
     exact = [h for h in hits if h["name"].lower() == name.lower()] or [h for h in hits if plain(h["name"]) == name.lower()]
@@ -348,7 +351,7 @@ def _source(rep, where, spec, look, cache):
                        f"Add its id to say which: {{ {kind}: \"{name}\", id: \"{exact[0]['id']}\" }}")
         return None
     near = difflib.get_close_matches(name, [h["name"] for h in hits], 3, 0.5)
-    rep.err(where, f"No {kind} called “{name}” on {server.title()}" +
+    rep.err(where, f"No {kind} called “{name}” on {SERVER_NAMES[server]}" +
             (f". Did you mean {', '.join('“' + n + '”' for n in near)}?" if near else "."))
     return None
 

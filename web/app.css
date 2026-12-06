@@ -437,3 +437,21 @@ label.dim { opacity: .45; }
 .tunetab th, .tunetab td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .tunetab .num { text-align: right; white-space: nowrap; }
 .tunetab tr.pick td { background: #2ea04318; font-weight: 600; }
+
+/* ---- no media server: where shows come from (welcome) and Settings → Folders */
+.welcome .startgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 22px auto 4px; max-width: 820px; text-align: left; }
+.startopt { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: var(--radius); background: var(--panel2); border: 1px solid var(--line);
+  color: var(--text); text-decoration: none; font: inherit; cursor: pointer; text-align: left; transition: border-color var(--fast), transform var(--fast); }
+.startopt:hover, .startopt:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
+.startopt b { font-size: 1.05rem; }
+.startopt span { color: var(--muted); font-size: .9rem; line-height: 1.4; }
+.fo { padding: 14px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
+.fo .fo_path { grid-column: span 2; }
+.fo .fo_path input { flex: 1; min-width: 0; }
+@media (max-width: 640px) { .fo .fo_path { grid-column: 1 / -1; } }
+.bflist { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 10px; }
+.bflist button { text-align: left; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; }
+.bflist button:last-child { border-bottom: 0; }
+.bflist button:hover, .bflist button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.bflist > p { padding: 10px 12px; margin: 0; }
+#folders .sub code, .modal .sub code { word-break: normal; overflow-wrap: anywhere; }

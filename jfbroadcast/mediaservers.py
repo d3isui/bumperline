@@ -1,4 +1,4 @@
-"""Media servers: Jellyfin, Emby and Plex, side by side.
+"""Media servers: Jellyfin, Emby and Plex, and plain folders of video files (localfiles.py), side by side.
 
 Every channel source says which server it comes from ("server": "jellyfin" | "emby" | "plex"; no field = Jellyfin,
 as before), so one channel can mix shows from several servers. Item ids say where an item lives: Jellyfin ids are
@@ -25,8 +25,8 @@ from .jellyfin import Jellyfin, JellyfinError, _safe
 
 log = logging.getLogger("media")
 
-KINDS = ("jellyfin", "emby", "plex")
-LABELS = {"jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex"}
+KINDS = ("jellyfin", "emby", "plex", "files")
+LABELS = {"jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex", "files": "Folders"}
 TEXT_SUBS = {"srt", "subrip", "ass", "ssa", "webvtt", "vtt", "mov_text", "smi", "sami", "txt", "text"}
 
 
@@ -36,9 +36,9 @@ def fs_name(item_id):
 
 
 def split_id(item_id):
-    """("emby"|"plex"|"jellyfin", the id on that server)"""
+    """("emby"|"plex"|"files"|"jellyfin", the id on that server)"""
     s = str(item_id or "")
-    for k in ("emby", "plex"):
+    for k in ("emby", "plex", "files"):
         if s.startswith(k + ":"):
             return k, s[len(k) + 1:]
     return "jellyfin", s
@@ -401,15 +401,22 @@ class MediaHub:
         self.ffmpeg = ffmpeg
         self._cache = {}
 
+    def folders(self):
+        """The folders to play files from (Settings → Folders) that have a path."""
+        return [f for f in self.store.settings.get("folders") or [] if isinstance(f, dict) and f.get("id")
+                and str(f.get("path") or "").strip()]
+
     def creds(self, kind):
         s = self.store.settings
+        if kind == "files":
+            return json.dumps(self.folders(), sort_keys=True), "folders", ""
         if kind == "plex":
             return (s.get("plex_url") or "").strip(), (s.get("plex_token") or "").strip(), ""
         return ((s.get(f"{kind}_url") or "").strip(), (s.get(f"{kind}_api_key") or "").strip(), s.get(f"{kind}_user_id") or "")
 
     def configured(self):
-        """The servers that are set up, in order: Jellyfin, Emby, Plex."""
-        return [k for k in KINDS if all(self.creds(k)[:2])]
+        """The sources that are set up, in order: Jellyfin, Emby, Plex, Folders."""
+        return [k for k in KINDS if (self.folders() if k == "files" else all(self.creds(k)[:2]))]
 
     def any(self):
         return bool(self.configured())
@@ -420,7 +427,13 @@ class MediaHub:
         hit = self._cache.get(kind)
         if hit and hit[0] == c:
             return hit[1]
-        if kind == "plex":
+        if kind == "files":
+            from .localfiles import Folders
+            old = hit[1] if hit else None
+            cli = Folders(self.folders(), self.store.data_dir, ffmpeg=self.ffmpeg)
+            if old:                       # keep scan progress of folders that are still there
+                cli.status.update({k: v for k, v in old.status.items() if any(f["id"] == k for f in cli.folders)})
+        elif kind == "plex":
             cli = Plex(c[0], c[1], ffmpeg=self.ffmpeg, cache_dir=self.store.data_dir / "cache" / "subs")
         else:
             cli = (Emby if kind == "emby" else Jellyfin)(c[0], c[1], c[2])
@@ -436,7 +449,7 @@ class MediaHub:
         if kind not in KINDS:
             raise JellyfinError(f"Unknown media server {kind}")
         if kind not in self.configured():
-            raise JellyfinError(f"{LABELS[kind]} isn't set up any more (Settings → Media servers), so "
+            raise JellyfinError(f"{LABELS[kind]} isn't set up any more (Settings → {'Folders' if kind == 'files' else 'Media servers'}), so "
                                 f"“{(src or {}).get('name') or (src or {}).get('id')}” can't be read")
         return self.client(kind)
 

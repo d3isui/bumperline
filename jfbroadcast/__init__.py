@@ -2,4 +2,4 @@
 
 BRAND = "Bumperline"
 BRAND_SHORT = "Bumperline"
-__version__ = "1.49.5"
+__version__ = "1.50.0"

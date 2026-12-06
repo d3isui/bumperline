@@ -75,6 +75,84 @@ def ch_uses_youtube(ch):
     return any((src or {}).get("type") == "youtube" for src in srcs)
 
 
+def clean_folders(folders, old):
+    """(the folder settings tidied up, or None + what's wrong). A masked password keeps the saved one."""
+    from . import localfiles
+    import secrets
+    was = {f.get("id"): f for f in old if isinstance(f, dict)}
+    out, seen = [], set()
+    for n, f in enumerate(folders if isinstance(folders, list) else []):
+        if not isinstance(f, dict):
+            continue
+        path = str(f.get("path") or "").strip()
+        if not path:
+            continue
+        name = str(f.get("name") or "").strip()[:80]
+        bad = localfiles.check_path(path)
+        if bad:
+            return None, f"Folder {name or n + 1}: {bad}"
+        fid = str(f.get("id") or "")
+        if not re.fullmatch(r"[a-z0-9]{4,16}", fid) or fid in seen:
+            fid = secrets.token_hex(4)
+        seen.add(fid)
+        pw = f.get("password") or ""
+        if pw == MASK:
+            pw = (was.get(fid) or {}).get("password") or ""
+        if not name:
+            name = re.split(r"[\\/]", path.rstrip("\\/"))[-1] or path
+        out.append({"id": fid, "name": name, "path": path,
+                    "kind": f.get("kind") if f.get("kind") in localfiles.KINDS else "auto",
+                    "username": str(f.get("username") or "").strip()[:120], "password": str(pw)[:200]})
+    return out, None
+
+
+_folder_threads = {}
+
+
+def start_folder_scan(app, fid, force=False):
+    """Read a folder in the background (Settings → Folders shows how it's going)."""
+    if "files" not in app.media.configured():
+        return
+    cli = app.media.client("files")
+    if not any(f["id"] == fid for f in cli.folders):
+        return
+    t = _folder_threads.get(fid)
+    if t and t.is_alive():
+        return
+
+    def run():
+        try:
+            cli.scan(fid, force=force, walk=True)
+        except Exception as e:
+            log.warning("reading folder %s failed: %s", fid, e)
+    cli.status[fid] = dict(cli.status.get(fid) or {}, state="queued")
+    _folder_threads[fid] = threading.Thread(target=run, daemon=True, name=f"folder-{fid}")
+    _folder_threads[fid].start()
+
+
+def folder_status(app):
+    out = []
+    cli = app.media.client("files") if "files" in app.media.configured() else None
+    for f in app.store.settings.get("folders") or []:
+        st = dict((cli.status.get(f["id"]) if cli else None) or {})
+        if not st and cli:
+            try:                                          # read before (this run or the last): what's known
+                data = cli._load(f["id"])
+            except Exception:
+                data = None
+            if data is not None:
+                its = cli._items.get(f["id"], [])
+                st = {"state": "known", "items": len(its),
+                      "shows": len({i["series_id"] for i in its if i["type"] == "Episode"}),
+                      "episodes": sum(1 for i in its if i["type"] == "Episode"),
+                      "movies": sum(1 for i in its if i["type"] == "Movie"),
+                      "other": sum(1 for i in its if i["type"] not in ("Episode", "Movie")),
+                      "hours": round(sum(i["duration"] for i in its) / 3600, 1),
+                      "minutes": round(sum(i["duration"] for i in its) / 60)}
+        out.append({"id": f["id"], "name": f.get("name"), "path": f.get("path"), **st})
+    return {"folders": out}
+
+
 class _BlockLookup:
     """What a schedule file's validation asks the media servers (blocks.build)."""
 
@@ -330,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/logos/([^/]+?)\.png", path)
             if m:
                 return self.logo(m.group(1), bool(qs.get("v")), qs.get("s"))
-            m = re.fullmatch(r"/img/([0-9a-fA-F-]+|(?:emby|plex):[A-Za-z0-9_-]{1,64}|yt-[A-Za-z0-9_-]{11})\.jpg", path)
+            m = re.fullmatch(r"/img/([0-9a-fA-F-]+|(?:emby|plex|files):[A-Za-z0-9_-]{1,64}|yt-[A-Za-z0-9_-]{11})\.jpg", path)
             if m:
                 return self.image(m.group(1), int(qs.get("h", 360)))
         if path.startswith("/api/"):
@@ -592,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "status" and method == "GET":
             st = store.settings
             return self.json({"version": __version__, "brand": branding.public(), "started": app.started, "ffmpeg": app.ffmpeg_info(), "fonts": app.font_paths(),
-                              "base_url": self.base, "configured": app.media.any(), "servers": app.media.servers(),
+                              "base_url": self.base, "configured": app.media.any(), "servers": app.media.servers(), "folders": len(app.media.folders()),
                               "sessions": app.sessions.status(), "time": time.time(),
                               "encoder": dict(zip(("using", "problem"), app.encoder_check()),
                                               wanted=st.get("video_encoder") or "libx264"),
@@ -664,6 +742,9 @@ class Handler(BaseHTTPRequestHandler):
                     st["admin_password"] = MASK
                 if st.get("map_api_key"):
                     st["map_api_key"] = MASK
+                for f in st.get("folders") or []:
+                    if f.get("password"):
+                        f["password"] = MASK
                 st["lock_has_code"] = bool(st.pop("lock_code_hash", ""))
                 for k in ("lock_salt", "tuner_key"):
                     st.pop(k, None)
@@ -682,6 +763,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.error(400, str(e))
             if patch.get("lock_enabled") and not store.settings.get("lock_code_hash"):
                 return self.error(400, "Choose a lock code before turning the channel lock on")
+            if "folders" in patch:
+                cleaned, bad = clean_folders(patch["folders"], store.settings.get("folders") or [])
+                if bad:
+                    return self.error(400, bad)
+                patch["folders"] = cleaned
             if "youtube_cache_dir" in patch:
                 from . import youtube
                 patch["youtube_cache_dir"] = str(patch["youtube_cache_dir"] or "").strip()
@@ -697,6 +783,15 @@ class Handler(BaseHTTPRequestHandler):
                 app.brand_changed()
             if old.get("map_api_key") != store.settings.get("map_api_key"):
                 app.weather.reset_radar()
+            if old.get("folders") != store.settings.get("folders"):     # read new or changed folders right away
+                was = {f["id"]: f for f in old.get("folders") or []}
+                now = {f["id"] for f in store.settings.get("folders") or []}
+                for fid in set(was) - now:                     # a removed folder's cache isn't needed any more
+                    (store.data_dir / "cache" / "folders" / f"{fid}.json").unlink(missing_ok=True)
+                for f in store.settings.get("folders") or []:
+                    o = was.get(f["id"]) or {}
+                    if any(o.get(k) != f.get(k) for k in ("path", "kind", "username", "password")):
+                        start_folder_scan(app, f["id"])
             if any(old.get(k) != store.settings.get(k) for k in ("resolution", "framerate", "video_encoder",
                                                                   "encoder_preset", "video_bitrate_kbps", "hw_decode")):
                 app.sessions.stop_all()  # encoder changes need a fresh stream
@@ -730,6 +825,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 cli = (Emby if kind == "emby" else Jellyfin)(url, key, data.get(f"{kind}_user_id") or "", timeout=15)
             return self.json(dict(cli.test(), ok=True, kind=kind))
+        if path == "files/browse" and method == "GET":         # folder picker: folders on this computer
+            from . import localfiles
+            return self.json(localfiles.browse(qs.get("path", "")))
+        if path == "files/status" and method == "GET":
+            return self.json(folder_status(app))
+        if path == "files/scan" and method == "POST":
+            body = self.body_json() or {}
+            start_folder_scan(app, str(body.get("id") or ""), force=bool(body.get("force")))
+            return self.json(folder_status(app))
         if path in ("jellyfin/sources", "media/sources"):
             return self.json(app.media.source_client({"server": qs.get("server") or "jellyfin"})
                              .list_sources(qs.get("type", "library"), qs.get("q", "")))

@@ -16,6 +16,7 @@ import re
 import subprocess
 import threading
 import time
+from .localfiles import scrub
 from .mediaservers import fs_name
 from collections import deque
 from pathlib import Path
@@ -292,7 +293,7 @@ class Proc:
     def _err(self):
         try:
             for line in iter(self.proc.stderr.readline, b""):
-                txt = line.decode("utf-8", "replace").rstrip()
+                txt = scrub(line.decode("utf-8", "replace").rstrip())      # (no passwords from web folder addresses)
                 if txt:
                     self.errors.append(txt)
                     self.logf(f"[{self.label}] {txt}")
@@ -844,7 +845,7 @@ class ChannelSession(BaseSession):
 
     def _source_media(self, item, info):
         st = self.app.store.settings
-        if st.get("media_access") == "direct":
+        if st.get("media_access") == "direct" and not str(item.get("id", "")).startswith("files:"):   # (folders: always direct)
             path = map_path(info.get("path") or item.get("path") or "", st.get("path_mappings"))
             if path and os.path.isfile(path):
                 return path, None

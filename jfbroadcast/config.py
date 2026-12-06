@@ -83,6 +83,8 @@ DEFAULT_SETTINGS = {
     "emby_user_id": "",
     "plex_url": "",                  # Plex Media Server (http://host:32400)
     "plex_token": "",                # its X-Plex-Token
+    "folders": [],                   # play files straight from folders, no media server: [{id, name, path, kind,
+                                     # username, password}] (localfiles.py)
     "update_mode": "notify",         # updates: notify (show them, install with a click) | auto | off
     "update_hour": 4,                # auto: install at this hour (local time), once nobody is watching
     "update_repo": "",               # where updates come from (GitHub owner/repo); empty = the project's own

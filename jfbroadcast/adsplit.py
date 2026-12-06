@@ -314,7 +314,7 @@ class AdSplitter:
     # ---- scanning
     def _source(self, item):
         st = self.app.store.settings
-        if st.get("media_access") == "direct":
+        if st.get("media_access") == "direct" and not str(item.get("id", "")).startswith("files:"):
             path = map_path(item.get("path") or "", st.get("path_mappings"))
             if path and os.path.isfile(path):
                 return path, None
@@ -351,7 +351,8 @@ class AdSplitter:
                 raise RuntimeError("scan took too long")
         p.wait()
         t.join(5)
-        text = "".join(err)
+        from .localfiles import scrub
+        text = scrub("".join(err))
         blacks, silences, scenes, open_s, dur = parse_log(text)
         if p.returncode != 0 and not (blacks or silences or scenes):
             last = [x for x in text.splitlines() if x.strip()][-1:] or ["ffmpeg failed"]

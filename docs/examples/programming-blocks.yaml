@@ -7,7 +7,7 @@ collections:                       # names for what segments play: any channel s
   promos: {collection: Station Promos}
   cartoons: {collection: Saturday Cartoons}
   # several sources in one:  toons: [{series: Animaniacs}, {series: Tiny Toon Adventures}]
-  # exactly that one:        who: {series: Doctor Who, id: "f27c…"}   (also server: emby / plex)
+  # exactly that one:        who: {series: Doctor Who, id: "f27c…"}   (also server: emby / plex / folders)
   # YouTube:                 talks: {youtube: "https://www.youtube.com/@channel", limit: 200}
 
 blocks:

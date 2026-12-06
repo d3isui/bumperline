@@ -5,10 +5,11 @@
 
 # Bumperline 📺
 
-**Turn your YouTube vids and Jellyfin/Emby/Plex library into 24/7 cable TV.**
+**Turn your video folders, YouTube and Jellyfin/Emby/Plex library into 24/7 cable TV.**
 
-Bumperline runs next to Jellyfin, Emby or Plex (or all three at once) and turns your
-movies and shows into real, always-on TV channels: Saturday morning cartoons, a sitcom channel, Japanese TV, a movie channel, whatever you like.
+Bumperline turns your movies and shows into real, always-on TV channels. They can come straight from **folders of video
+files** (on your computer, a network share or a web server), from **YouTube**, or from **Jellyfin, Emby or Plex**, in any
+mix. **No media server is needed.** Make Saturday morning cartoons, a sitcom channel, Japanese TV, a movie channel, whatever you like.
 Every channel has a real schedule, so when you tune in you land in the middle of whatever is "on", complete with
 commercial breaks, station bumpers, a channel logo in the corner and a scrolling guide channel like the old cable boxes.
 
@@ -25,7 +26,11 @@ ffmpeg that already comes with Jellyfin.
 **📅 Real TV scheduling**
 - Unlimited channels built from any mix of libraries, genres, collections, shows, playlists, tags or networks, with
   anything you want left out.
-- **Jellyfin, Emby and Plex**: connect one or all three, and mix shows from all of them on the same channel.
+- **No media server needed**: point it at folders of video files on this computer, a network share or a web
+  server's file listing. Shows, seasons and episodes are recognised from the folder and file names, and Kodi `.nfo`
+  files, posters and `.srt` subtitles next to the videos are used when they're there.
+- **Jellyfin, Emby and Plex** too, if you have them: connect one or all three, and mix them with folders and YouTube on
+  the same channel.
 - **YouTube too**: add a video, a playlist or a whole YouTube channel to any channel. It streams straight from
   YouTube, with no downloads and no YouTube ads.
 - Shuffle, classic reruns, in order or pure random, and the same show never airs twice in a row.
@@ -110,15 +115,16 @@ ffmpeg that already comes with Jellyfin.
 
 ## Quick start
 
-You need **Python 3.10+**, a **Jellyfin or Emby API key** or a **Plex token** (see
-[Connect your media servers](GUIDE.md#connect-your-media-servers)) and ffmpeg, which is found automatically
-(Jellyfin's own copy is used if it's there).
+You need **Python 3.10+** and ffmpeg, which is found automatically (Jellyfin's own copy is used if it's there). A
+media server is optional.
 
-1. Get the project onto your media server's machine (download the ZIP from GitHub, or `git clone`).
+1. Get the project onto the computer with your videos or your media server (download the ZIP from GitHub, or
+   `git clone`).
 2. Start it: double-click **`start.bat`** on Windows, or run **`./start.sh`** on Linux. The first run sets everything
    up.
-3. Open **http://localhost:8420**, go to **Settings → Media servers**, enter your Jellyfin, Emby and/or Plex address
-   and key, and click **Test connection** and **Save settings**.
+3. Open **http://localhost:8420** and choose where your shows come from: **Settings → Folders** for folders of video
+   files ([how](GUIDE.md#play-files-from-folders)), **Settings → Media servers** for Jellyfin, Emby or Plex
+   ([how](GUIDE.md#connect-your-media-servers)), or nothing at all if your channels will only use YouTube.
 4. Optional: add your channels to Jellyfin's, Emby's or Plex's Live TV with the steps on the app's **Connect apps**
    page.
 5. Back in the app, click **+ New channel**, pick what plays, and save. Tune in at `http://localhost:8420/tv`, from
@@ -135,7 +141,9 @@ Want it to start with Windows, survive power cuts, or reach your other devices t
 
 | I want to… | Read |
 |---|---|
-| Install it and connect Jellyfin, Emby or Plex | [Getting started](GUIDE.md#getting-started) |
+| Install it | [Getting started](GUIDE.md#getting-started) |
+| Play video files from folders, with no media server | [Play files from folders](GUIDE.md#play-files-from-folders) |
+| Connect Jellyfin, Emby or Plex | [Connect your media servers](GUIDE.md#connect-your-media-servers) |
 | Build channels: sources, order, start times | [Building a channel](GUIDE.md#building-a-channel) |
 | Put a show on at set times, or run a marathon | [Time slots](GUIDE.md#time-slots) · [Marathons](GUIDE.md#marathons) |
 | Program exact sequences, or recreate a broadcast day from a file | [Programming blocks](GUIDE.md#programming-blocks-advanced) |
