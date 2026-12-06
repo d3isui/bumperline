@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import youtube
+from . import net, youtube
 
 log = logging.getLogger("youtube")
 
@@ -88,7 +88,7 @@ class Source:
              if k.lower() in ("user-agent", "referer", "origin", "cookie", "accept", "accept-language")}
         h["Range"] = f"bytes={start}-{last}"
         req = urllib.request.Request(self.info["url"], headers=h)
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with net.urlopen(req, timeout=TIMEOUT) as r:
             if not self.info.get("len"):
                 m = re.search(r"/(\d+)$", r.headers.get("Content-Range") or "")
                 if m:

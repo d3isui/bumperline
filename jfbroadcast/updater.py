@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, net
 
 log = logging.getLogger("update")
 
@@ -56,7 +56,7 @@ def newer(a, b):
 
 def _get(url, timeout=30, accept="application/vnd.github+json"):
     req = urllib.request.Request(url, headers={"User-Agent": f"Bumperline/{__version__}", "Accept": accept})
-    return urllib.request.urlopen(req, timeout=timeout)
+    return net.urlopen(req, timeout=timeout)
 
 
 # ------------------------------------------------------------------------------------------------ APK versions

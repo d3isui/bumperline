@@ -30,6 +30,35 @@ import subprocess
 import sys
 from pathlib import Path
 
+
+def _open(req, timeout=30):
+    """urlopen that copes with a computer whose own certificate list is missing roots (fresh VMs, the SYSTEM
+    account on Windows): checks with the operating system via "truststore" when it's installed, and on a
+    certificate error retries once with Mozilla's list from "certifi". Verification is never turned off."""
+    import ssl
+    import urllib.error
+    if isinstance(req, str):
+        req = urllib.request.Request(req, headers={"User-Agent": "bumperline-build"})
+    ctx = None
+    try:
+        import truststore
+        ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        pass
+    try:
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    except urllib.error.URLError as e:
+        reason = getattr(e, "reason", e)
+        if not (isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(reason)):
+            raise
+        try:
+            import certifi
+        except ImportError:
+            raise SystemExit("HTTPS certificate check failed and the 'certifi' package isn't installed. Run "
+                             "'python -m pip install certifi truststore' with the Python you're building with, "
+                             "then try again.")
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "web" / "app" / "Bumperline.apk"
 # where your signing key lives (keystore.properties and its .keystore file): this folder, or BUMPERLINE_KEYS
@@ -110,7 +139,7 @@ def get_jdk():
     osn, arch = _adoptium_platform()
     api = (f"https://api.adoptium.net/v3/assets/latest/{JDK_FEATURE}/hotspot?architecture={arch}&image_type=jdk"
            f"&os={osn}&vendor=eclipse")
-    info = json.loads(urllib.request.urlopen(urllib.request.Request(api, headers={"User-Agent": "bumperline-build"}),
+    info = json.loads(_open(urllib.request.Request(api, headers={"User-Agent": "bumperline-build"}),
                                              timeout=60).read())
     pkg = info[0]["binary"]["package"]
     name, link, want = pkg["name"], pkg["link"], pkg["checksum"].lower()
@@ -121,7 +150,7 @@ def get_jdk():
     arc = jd / (name + ".part")
     print(f"+ downloading Java ({pkg.get('size', 0) / 1e6:.0f} MB):", name)
     h = hashlib.sha256()
-    with urllib.request.urlopen(urllib.request.Request(link, headers={"User-Agent": "bumperline-build"}), timeout=300) as r, \
+    with _open(urllib.request.Request(link, headers={"User-Agent": "bumperline-build"}), timeout=300) as r, \
             open(arc, "wb") as f:
         while True:
             chunk = r.read(1 << 20)
@@ -178,7 +207,7 @@ def get_tools(jdk=None):
             print("+ have", rel)
             continue
         print("+ downloading", url)
-        data = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "bumperline-build"}), timeout=300).read()
+        data = _open(urllib.request.Request(url, headers={"User-Agent": "bumperline-build"}), timeout=300).read()
         got = hashlib.sha256(data).hexdigest()
         if got != sha:
             sys.exit(f"{rel}: the download doesn't match its checksum (got {got}); not using it")
@@ -226,7 +255,7 @@ def load_kit(src):
         if not url.endswith(".zip"):
             url += "/api/brand/tvapp-kit.zip"
         print("+ downloading branding from", url)
-        data = urllib.request.urlopen(url, timeout=30).read()
+        data = _open(url, timeout=30).read()
         z = zipfile.ZipFile(io.BytesIO(data))
         return {n: z.read(n) for n in z.namelist()}
     p = Path(src)

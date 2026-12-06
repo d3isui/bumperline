@@ -1834,10 +1834,15 @@ viewer tunes in ──► session: one ffmpeg per program (seeks to the right sp
 - **Other devices can't reach the server** (but it works on the server itself): Windows Firewall. Run
   `powershell -ExecutionPolicy Bypass -File scripts\open-firewall.ps1` from an administrator PowerShell, or re-run the
   startup installer. Add `-Check` to the installer to see the current state.
-- **"certificate verify failed" / "certificate has expired"** (weather, maps): Python's list of trusted certificates
-  is out of step with Windows'. This happens most when the server runs from the startup task. The app checks
-  certificates the way Windows does (the `truststore` package) and falls back to Mozilla's list (`certifi`). Both are
-  installed by `start.bat`, and by `install-windows-startup.ps1` each time you run it.
+- **"certificate verify failed" / "unable to get local issuer certificate" / "certificate has expired"** (update
+  checks, weather, maps, TV app build tools): Python's list of trusted certificates is out of step with the
+  computer's. This happens most on fresh VMs and when the server runs from the startup task. The app checks
+  certificates the way the operating system does (the `truststore` package) and falls back to Mozilla's list
+  (`certifi`). Both are installed by `start.bat`, and by `install-windows-startup.ps1` each time you run it.
+  Update checks only use this from 1.49.5 on, so an older copy that shows this error has to be updated by hand once
+  (download the release zip, or `git pull`). If it still happens, something on that network is inspecting HTTPS
+  (antivirus web scanning, a company proxy): add that product's root certificate to the computer's trusted roots,
+  or turn off its HTTPS scanning for this computer. Certificate checking is never switched off.
 - **Weather not updating**: the Weather tab's **📍 Check location & weather** shows the last error for the forecast,
   alerts and radar.
 - **A weather screen is missing**: **Weather alerts** only shows while an alert is active, and **Future radar** is
