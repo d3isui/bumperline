@@ -199,6 +199,10 @@ def _jdk_bins():
         cands = list(Path("/usr/lib/jvm").glob("*"))
     for d in sorted(cands, key=lambda d: vtuple(d.name), reverse=True):        # newest first
         add(d / "bin")
+    # last: the portable Java that "Download the build tools" fetches when there's none (android-tv/build.py get_jdk)
+    pj = tools_dir() / "jdk"
+    for d in sorted(list(pj.glob("*/bin")) + list(pj.glob("*/Contents/Home/bin")), key=lambda d: vtuple(str(d)), reverse=True):
+        add(d)
     return [d for d in out if (d / exe).is_file()]
 
 
@@ -239,7 +243,8 @@ def build_tools(root=ROOT):
     missing = []
     jdk = find_jdk()
     if not jdk:
-        missing.append("a Java JDK (javac): install one, e.g. from adoptium.net")
+        missing.append("Java (Download the build tools fetches a portable copy, about 200 MB, with nothing to install; "
+                       "or install a JDK yourself, e.g. from adoptium.net)")
     if not signing_key_here(root):
         missing.append(f"the app's signing key: copy keystore.properties and its .keystore file into {keys_dir(root)} from the "
                        "computer where you built the app (a new key can't update the app already on your TVs), or, if no TV "
@@ -247,7 +252,7 @@ def build_tools(root=ROOT):
     t = tools_dir()
     jar = Path(os.environ.get("ANDROID_JAR") or t / "ap" / "android-28" / "android.jar")
     dx = next(t.glob("d2j/*/lib/dx-*.jar"), None)
-    tools_missing = not all(p and Path(p).is_file() for p in (jar, t / "apktool.jar", t / "signer.jar", dx))
+    tools_missing = not all(p and Path(p).is_file() for p in (jar, t / "apktool.jar", t / "signer.jar", dx)) or not jdk
     if tools_missing:
         missing.append(f"the build tools (Download the build tools fetches them into {t})")
     env = dict(os.environ, BUMPERLINE_TOOLS=str(t), ANDROID_JAR=str(jar))
@@ -820,8 +825,11 @@ class Updater:
         def go():
             try:
                 env = dict(os.environ, BUMPERLINE_TOOLS=str(tools_dir()))
-                r = subprocess.run([sys.executable, str(ROOT / "android-tv" / "build.py"), "--get-tools"], cwd=ROOT / "android-tv",
-                                   env=env, capture_output=True, text=True, timeout=1800)
+                # a portable Java too when this computer has no JDK (find_jdk also looks in the registry and the usual
+                # install folders, which build.py doesn't)
+                jdk_flag = "--no-jdk" if find_jdk() else "--jdk"
+                r = subprocess.run([sys.executable, str(ROOT / "android-tv" / "build.py"), "--get-tools", jdk_flag],
+                                   cwd=ROOT / "android-tv", env=env, capture_output=True, text=True, timeout=3600)
                 if r.returncode != 0:
                     raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or ["failed"])[-1])
                 log.info("downloaded the TV app build tools into %s", tools_dir())

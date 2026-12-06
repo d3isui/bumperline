@@ -1294,19 +1294,19 @@ install **Downloader** from the TV's Play Store, allow it to install apps, and t
 `http://<broadcast-server>:8420/app.apk`). Android may ask you to confirm installing an app from outside the Play Store
 ("unknown sources"); that's normal for any sideloaded app.
 
-**Building the app file:** the app's source is in `android-tv/`. Either open that folder in **Android Studio** and
-choose **Build → Build APK(s)**, or on Linux/macOS with a Java JDK installed run
-`bash android-tv/get-tools-and-build.sh` (it downloads the build tools once and writes `web/app/Bumperline.apk`).
-On Windows (or anywhere), with a Java JDK installed:
+**Building the app file:** the easiest way is to let the server do it: **Settings → Updates → Download the build
+tools** (it brings a portable Java along if this computer has none), then **Rebuild the TV app now**. By hand, the
+app's source is in `android-tv/`: open that folder in **Android Studio** and choose **Build → Build APK(s)**, or on
+Linux/macOS with a Java JDK installed run `bash android-tv/get-tools-and-build.sh` (it downloads the build tools once
+and writes `web/app/Bumperline.apk`). On Windows (or anywhere), Java JDK or not:
 
 ```
 python android-tv\build.py --get-tools
 python android-tv\build.py --brand http://localhost:8420
 ```
 
-The first line downloads the build tools once and checks each against its known checksum. The second builds the app
-with your station's branding. Or let the server do both: **Settings → Updates → Download the build tools**, then
-**Rebuild the TV app now**. Copy
+The first line downloads the build tools once, plus a portable Java when there's no JDK here, and checks each against
+its published checksum. The second builds the app with your station's branding. Copy
 the result to `web/app/Bumperline.apk` and the `/app` page offers it for download. The app has no third-party code:
 one Java file that finds the server and shows its TV page. It targets current Android (API 35), so Android doesn't
 warn that it was "built for an older version of Android", and it has an adaptive launcher icon (with a themed version
@@ -1727,11 +1727,14 @@ latest release, with *Published releases only*).
 When an update brings a newer app, the server rebuilds `web/app/Bumperline.apk` by itself, with your branding, if this
 computer can build it. The card lists anything missing:
 
-- **A Java JDK.** Any current one works (17, 21, 25, 27…), from adoptium.net, Oracle or Microsoft. The server finds it
-  even if you installed it while the server was running: besides its own PATH, it checks JAVA_HOME, the current PATH
-  in the Windows registry and the usual install folders. The card shows which one it found.
+- **Java.** Nothing to install: when this computer has no Java JDK, **Download the build tools** also fetches a
+  portable one (Eclipse Temurin 21, about 200 MB, once) into the build tools folder. It isn't installed or added to the
+  system, and only the TV app build uses it. If you already have a JDK (17, 21, 25…, from adoptium.net, Oracle or
+  Microsoft), that one is used instead: besides its own PATH, the server checks JAVA_HOME, the current PATH in the
+  Windows registry and the usual install folders. The card shows which one it found.
 - **The build tools.** **Download the build tools** fetches them (about 90 MB, once) into `.cache\bumperline-tools` in
-  the home folder of the account the server runs as. Each file is checked against its known checksum.
+  the home folder of the account the server runs as. Each file, Java included, is checked against its published
+  checksum before it's used.
 - **The app's signing key.** `android-tv/keystore.properties` and its `.keystore` file (or
   the fixed key file that versions before 1.14 made). An app signed with a different key won't install over the one on your TVs, so if you built the app
   on another computer, copy those files from there.

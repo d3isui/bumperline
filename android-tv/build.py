@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds Bumperline.apk (the Android TV / Google TV app) without Android Studio.
 
-Needs Java 11+ and these files (paths via environment variables or the defaults below):
+Needs Java 11+ (a JDK; --get-tools downloads a portable one if this computer has none) and these files (paths via
+environment variables or the defaults below):
   ANDROID_JAR  android.jar of any API level >= 28       (e.g. from an Android SDK: platforms/android-28/android.jar)
   DX_JAR       dx-30.0.2.jar                            (ships in dex2jar's dex-tools lib folder)
   APKTOOL_JAR  apktool_2.10.0.jar                       (github.com/iBotPeaches/Apktool/releases)
@@ -11,7 +12,8 @@ Needs Java 11+ and these files (paths via environment variables or the defaults 
     python build.py --brand tv-app-branding.zip       your name, icon and banner (Appearance -> Branding ->
     python build.py --brand http://server:8420        "TV app branding kit", or straight from your server)
     python build.py --brand kit.zip --apply           also write that branding into res/ (for Android Studio builds)
-    python build.py --get-tools                       download the build tools (any OS; checked against known checksums)
+    python build.py --get-tools                       download the build tools (any OS; checked against known checksums),
+                                                      and a portable Java if there's no JDK here (--no-jdk: never)
 
 Without --brand, a kit in android-tv/branding/ (folder) or android-tv/branding.zip is used if there is one.
 """
@@ -66,7 +68,106 @@ TOOL_FILES = [
 ]
 
 
-def get_tools():
+JDK_FEATURE = 21           # the Java version a portable download gets (Eclipse Temurin, LTS)
+
+
+def local_jdk():
+    """The bin folder of the portable JDK that --get-tools downloaded into TOOLS/jdk, or None."""
+    exe = "javac.exe" if os.name == "nt" else "javac"
+    d = TOOLS / "jdk"
+    for b in sorted(d.glob("*/bin"), reverse=True) + sorted(d.glob("*/Contents/Home/bin"), reverse=True):
+        if (b / exe).is_file():
+            return b
+    return None
+
+
+def system_javac():
+    """Is there a JDK on this computer already (javac on PATH or in JAVA_HOME)?"""
+    if shutil.which("javac"):
+        return True
+    home = os.environ.get("JAVA_HOME")
+    return bool(home and (Path(home) / "bin" / ("javac.exe" if os.name == "nt" else "javac")).is_file())
+
+
+def _adoptium_platform():
+    import platform
+    osn = {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux" if sys.platform.startswith("linux") else "")
+    m = platform.machine().lower()
+    arch = "x64" if m in ("amd64", "x86_64", "x64") else "aarch64" if m in ("arm64", "aarch64") else ""
+    if not osn or not arch:
+        sys.exit(f"no portable Java for this computer ({sys.platform}, {m}): install a JDK yourself, e.g. from adoptium.net")
+    return osn, arch
+
+
+def get_jdk():
+    """Download a portable JDK (Eclipse Temurin) into TOOLS/jdk: no installer, nothing changed on the system. The
+    archive is checked against the SHA-256 Adoptium publishes for it before it's unpacked."""
+    import hashlib
+    import tarfile
+    if local_jdk():
+        print("+ have a portable Java in", local_jdk().parent)
+        return
+    osn, arch = _adoptium_platform()
+    api = (f"https://api.adoptium.net/v3/assets/latest/{JDK_FEATURE}/hotspot?architecture={arch}&image_type=jdk"
+           f"&os={osn}&vendor=eclipse")
+    info = json.loads(urllib.request.urlopen(urllib.request.Request(api, headers={"User-Agent": "bumperline-build"}),
+                                             timeout=60).read())
+    pkg = info[0]["binary"]["package"]
+    name, link, want = pkg["name"], pkg["link"], pkg["checksum"].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", want) or not link.startswith("https://"):
+        sys.exit("the Java download's details didn't look right; not using it")
+    jd = TOOLS / "jdk"
+    jd.mkdir(parents=True, exist_ok=True)
+    arc = jd / (name + ".part")
+    print(f"+ downloading Java ({pkg.get('size', 0) / 1e6:.0f} MB):", name)
+    h = hashlib.sha256()
+    with urllib.request.urlopen(urllib.request.Request(link, headers={"User-Agent": "bumperline-build"}), timeout=300) as r, \
+            open(arc, "wb") as f:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+            f.write(chunk)
+    if h.hexdigest() != want:
+        arc.unlink(missing_ok=True)
+        sys.exit(f"Java: the download doesn't match its checksum (got {h.hexdigest()}); not using it")
+    tmp = jd / ".unpack"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir()
+    root = tmp.resolve()
+
+    def inside(p):          # nothing in the archive may land outside the folder
+        return (root / p).resolve().is_relative_to(root)
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(arc) as z:
+            if not all(inside(n) for n in z.namelist()):
+                sys.exit("Java: the archive has paths outside its folder; not using it")
+            z.extractall(tmp)
+    else:
+        with tarfile.open(arc, "r:gz") as t:
+            for m in t.getmembers():
+                ok = inside(m.name) and (m.isfile() or m.isdir() or
+                                         (m.issym() and inside(Path(m.name).parent / m.linkname)) or
+                                         (m.islnk() and inside(m.linkname)))
+                if not ok:
+                    sys.exit(f"Java: the archive has an entry outside its folder ({m.name}); not using it")
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(tmp, filter="data")
+            else:
+                t.extractall(tmp)
+    for top in tmp.iterdir():
+        dest = jd / top.name
+        shutil.rmtree(dest, ignore_errors=True)
+        top.rename(dest)
+    shutil.rmtree(tmp, ignore_errors=True)
+    arc.unlink(missing_ok=True)
+    if not local_jdk():
+        sys.exit("Java: unpacked, but there's no javac in it")
+    print("+ portable Java ready in", local_jdk().parent)
+
+
+def get_tools(jdk=None):
     """Download the build tools into TOOLS (once): the same files get-tools-and-build.sh fetches, but from Python, so
     it works on Windows too. Each file is checked against its known SHA-256 before it's kept."""
     import hashlib
@@ -88,6 +189,8 @@ def get_tools():
         with zipfile.ZipFile(TOOLS / "dex-tools.zip") as z:
             (TOOLS / "d2j" / dx).parent.mkdir(parents=True, exist_ok=True)
             (TOOLS / "d2j" / dx).write_bytes(z.read(dx))
+    if jdk is True or (jdk is None and not system_javac()):
+        get_jdk()
     print("build tools ready in", TOOLS)
 
 
@@ -185,10 +288,15 @@ def main():
     ap.add_argument("--apply", action="store_true", help="also save the branding into res/ (for Android Studio)")
     ap.add_argument("--keystore-only", action="store_true", help="just create the signing key (for Android Studio)")
     ap.add_argument("--get-tools", action="store_true", help="download the build tools (any OS)")
+    ap.add_argument("--jdk", action="store_true", help="with --get-tools: also download a portable Java, even if there's one")
+    ap.add_argument("--no-jdk", action="store_true", help="with --get-tools: never download Java")
     args = ap.parse_args()
     if args.get_tools:
-        get_tools()
+        get_tools(True if args.jdk else False if args.no_jdk else None)
         return
+    if not system_javac() and local_jdk():         # no JDK installed: use the portable one --get-tools downloaded
+        os.environ["PATH"] = str(local_jdk()) + os.pathsep + os.environ.get("PATH", "")
+        os.environ["JAVA_HOME"] = str(local_jdk().parent)
     if args.keystore_only:
         print("signing key:", KEYS / signing_key()["storeFile"])
         return

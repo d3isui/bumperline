@@ -2892,7 +2892,7 @@ async function drawUpdates(u) {
   let tv = `<div class="kv"><span>Built app on this server</span><b>${t.apk ? `Version ${esc(t.apk.name)} <span class="sub">(build ${t.apk.code})</span>` : "Not built yet"}</b>
     <span>App in this version's source</span><b>${t.source ? `Version ${esc(t.source.name)} <span class="sub">(build ${t.source.code})</span>` : "—"}</b></div>`;
   if (t.jdk) tv += `<p class="sub">Java: <code>${esc(t.jdk)}</code></p>`;
-  if (t.getting_tools) tv += `<p><span class="spin"></span> Downloading the build tools (about 90 MB, checked against known checksums)…</p>`;
+  if (t.getting_tools) tv += `<p><span class="spin"></span> Downloading the build tools (about 90 MB, plus about 200 MB of Java if this computer has none; each checked against its published checksum)…</p>`;
   if (t.building) tv += `<p><span class="spin"></span> Building the TV app… (a minute or two)</p>`;
   else if (t.build_error) tv += `<p style="color:var(--red)">⚠ ${esc(t.build_error)}</p>`;
   if (!t.apk && !t.building) tv += `<p>No TV app has been built on this server yet. The <a href="/app" target="_blank">TV app page</a> explains how;
