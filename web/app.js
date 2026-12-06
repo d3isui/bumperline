@@ -334,7 +334,7 @@ function card(c) {
   const pool = c.pool ? `<span class="sub">${c.pool.items} items · ${c.pool.hours} h${c.pool.fillers ? ` · ${c.pool.fillers} fillers` : ""}</span>` : "";
   const label = esc(c.number + " " + c.name);
   return `<article class="card chan${c.enabled ? "" : " off"}">
-    <div class="head"><img class="logo" src="${c.logo_url}" alt="" width="64" height="48" decoding="async" loading="lazy">
+    <div class="head"><img class="logo" src="${c.logo_url}&s=160" alt="" width="64" height="48" decoding="async" loading="lazy">
       <div style="flex:1;min-width:0"><div class="num">CH ${esc(c.number)}</div><div class="name" title="${esc(c.name)}">${esc(c.name)}</div>
       <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}
@@ -2114,7 +2114,7 @@ async function showAppearance() {
   const brandRefresh = async (b) => {
     Object.assign(BRAND, b);
     $("#station").textContent = BRAND.name;
-    $$(".brand img, .mbar .mark").forEach((im) => (im.src = `/brand/mark.png?v=${BRAND.version}`));
+    $$(".brand img, .mbar .mark").forEach((im) => (im.src = `/brand/mark.png?v=${BRAND.version}&s=128`));
     $$("[data-brandrm]").forEach((x) => (x.disabled = !(BRAND.custom && BRAND.custom[x.dataset.brandrm])));
     $("#br_recolor").checked = !!BRAND.recolor;
     brandImgs(); apply();

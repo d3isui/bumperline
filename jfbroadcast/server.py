@@ -39,6 +39,36 @@ def entry_json(e):
             "type": it.get("type"), "rating": it.get("rating", ""), "year": it.get("year"), "slot": e.get("slot")}
 
 
+_SHRUNK = {}
+
+
+def shrink_png(data, size):
+    """A small copy of a PNG for places that show it small (?s=128): the browser then doesn't decode an 800-pixel
+    logo and scale it down every time that part of the page is drawn, which is what made long lists scroll badly."""
+    try:
+        px = max(16, min(512, int(size)))
+    except (TypeError, ValueError):
+        return data
+    key = (hashlib.md5(data).hexdigest(), px)
+    if key not in _SHRUNK:
+        from io import BytesIO
+        from PIL import Image
+        try:
+            im = Image.open(BytesIO(data))
+            if max(im.size) <= px:
+                return data
+            im = im.convert("RGBA")
+            im.thumbnail((px, px), Image.LANCZOS)
+            out = BytesIO()
+            im.save(out, "PNG", optimize=True)
+        except Exception:
+            return data
+        if len(_SHRUNK) > 400:
+            _SHRUNK.clear()
+        _SHRUNK[key] = out.getvalue()
+    return _SHRUNK[key]
+
+
 def ch_uses_youtube(ch):
     srcs = list(ch.get("sources") or []) + [x for b in ch.get("blocks") or [] for g in b.get("segments") or []
                                             for x in g.get("sources") or []]
@@ -227,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.brand_file("favicon")
             m = re.fullmatch(r"/(?:static/)?brand/(wordmark|mark)\.png", path)
             if m:
-                return self.brand_file(m.group(1))
+                return self.brand_file(m.group(1), small=qs.get("s"))
             m = re.fullmatch(r"/static/icon-(192|512)\.png", path)
             if m:
                 return self.brand_file("icon", int(m.group(1)))
@@ -299,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, data, "image/png", {"Cache-Control": "max-age=86400"}) if data else self.error(404, "no picture")
             m = re.fullmatch(r"/logos/([^/]+?)\.png", path)
             if m:
-                return self.logo(m.group(1), bool(qs.get("v")))
+                return self.logo(m.group(1), bool(qs.get("v")), qs.get("s"))
             m = re.fullmatch(r"/img/([0-9a-fA-F-]+|(?:emby|plex):[A-Za-z0-9_-]{1,64}|yt-[A-Za-z0-9_-]{11})\.jpg", path)
             if m:
                 return self.image(m.group(1), int(qs.get("h", 360)))
@@ -490,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         return "g" + hashlib.md5(f"{ch.get('number')}|{ch.get('name')}".encode()).hexdigest()[:8]
 
-    def logo(self, key, versioned=False):
+    def logo(self, key, versioned=False, small=None):
         ch = self.app.store.channel(key)
         if not ch:
             return self.error(404, "no such channel")
@@ -498,14 +528,15 @@ class Handler(BaseHTTPRequestHandler):
         # an address with ?v= (logo_version) changes when the logo does, so it can be kept for a day
         cache = {"Cache-Control": "max-age=86400" if versioned else "max-age=60"}
         if (ch.get("logo") or {}).get("file") and p.exists():
-            return self.send(200, p.read_bytes(), "image/png", cache)
+            data = p.read_bytes()
+            return self.send(200, shrink_png(data, small) if small else data, "image/png", cache)
         key = (ch["id"], self.logo_version(ch))
         memo = self.app.__dict__.setdefault("_default_logos", {})
         if key not in memo:
             if len(memo) > 300:
                 memo.clear()
             memo[key] = default_logo(self.app.fonts(), ch)
-        self.send(200, memo[key], "image/png", cache)
+        self.send(200, shrink_png(memo[key], small) if small else memo[key], "image/png", cache)
 
     def image(self, item_id, h):
         h = max(60, min(h, 1080))
@@ -1441,13 +1472,15 @@ class Handler(BaseHTTPRequestHandler):
     def _h(text):
         return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
-    def brand_file(self, kind, size=None):
+    def brand_file(self, kind, size=None, small=None):
         if kind == "favicon":
             data = (WEB / "favicon.png").read_bytes() if branding.is_default() else branding.generated("favicon")
         elif kind == "icon":
             data = (WEB / f"icon-{size}.png").read_bytes() if branding.is_default() else branding.generated("icon", size)
         else:
             data = branding.path(kind).read_bytes()
+        if small:
+            data = shrink_png(data, small)
         return self.send(200, data, "image/png", {"Cache-Control": "no-cache"})
 
     def manifest(self, mode):

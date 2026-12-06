@@ -6,7 +6,7 @@
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-display: var(--font);
   --side: 252px; --ease: cubic-bezier(.2, .7, .2, 1); --fast: 150ms; --mid: 220ms;
   --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-  --lift: 0 1px 2px #0003, 0 8px 24px -12px #0008;
+  --lift: 0 1px 0 #0000002e, 0 2px 6px -2px #0006;   /* small: a big soft shadow on every card is costly to draw while scrolling */
   color-scheme: dark;
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
@@ -31,11 +31,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 
 
 /* ------------------------------------------------------------ shell: sidebar + page */
 header.top { position: fixed; inset: 0 auto 0 0; width: var(--side); z-index: 40; display: flex; flex-direction: column; gap: 6px;
+  contain: layout paint; will-change: transform;    /* its own layer: scrolling the page never repaints the sidebar */
   padding: 18px 14px 14px; background: linear-gradient(180deg, color-mix(in srgb, var(--head1) 70%, var(--bg)), var(--bg) 85%);
   border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
 .brand { font-weight: 800; letter-spacing: .02em; color: var(--accent); display: flex; gap: 10px; align-items: center; font-size: 14px;
   line-height: 1.2; padding: 2px 6px 14px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); margin-bottom: 6px; }
-.brand .mark, .mbar .mark { height: 34px; width: auto; flex: none; filter: drop-shadow(0 0 6px #3b82f688); }
+.brand .mark, .mbar .mark { height: 34px; width: auto; flex: none; }
 .brand #station { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 nav { display: flex; flex-direction: column; gap: 2px; }
 nav a { display: flex; align-items: center; gap: 12px; color: var(--muted); text-decoration: none; padding: 10px 12px; border-radius: 10px;
@@ -82,7 +83,7 @@ main:focus { outline: none; }
 .scrim { display: none; }
 @media (max-width: 900px) {
   .mbar { display: flex; position: sticky; top: 0; z-index: 30; align-items: center; gap: 10px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top));
-    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    background: var(--bg); border-bottom: 1px solid var(--line); }
   .mbar .mark { height: 28px; }
   .mbar .mtitle { flex: 1; min-width: 0; font-weight: 800; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header.top { transform: translateX(-102%); transition: transform var(--mid) var(--ease); box-shadow: 0 0 40px #000a; width: min(300px, 86vw); }
@@ -137,11 +138,9 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); text-transform: u
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--panel2); color: var(--text); box-shadow: 0 1px 3px #0004; }
 .seg button .n { font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
-/* cards off screen aren't laid out or painted until they're scrolled near; no animated shadows (a big blurred
-   shadow redrawn on every card the pointer crosses while scrolling is what made long line-ups stutter) */
-.chan { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; transition: border-color var(--fast);
-  content-visibility: auto; contain-intrinsic-size: auto 270px; }
-.chan:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 1px 2px #0003, 0 16px 32px -16px #000c; }
+/* no shadow changes on hover: a big blurred shadow redrawn on every card the pointer crosses while scrolling stutters */
+.chan { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; transition: border-color var(--fast); }
+.chan:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .chan .head { display: flex; gap: 14px; align-items: center; padding: 16px 18px 0; }
 .chan .logo { width: 64px; height: 48px; object-fit: contain; background: color-mix(in srgb, var(--bg) 60%, transparent); border-radius: 10px; padding: 5px; border: 1px solid var(--line); flex: none; }
 .chan .num { font-size: 13px; font-weight: 800; color: var(--accent); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
