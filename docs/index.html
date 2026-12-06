@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bumperline</title>
+<meta name="description" content="Bumperline turns Jellyfin, Emby, Plex and YouTube into 24/7 cable-style TV channels: a live guide, commercial breaks, station bumpers and channel surfing. Free and open source.">
+<link rel="icon" href="img/mark.png">
+<style>
+@font-face{font-family:Bungee;src:url(fonts/Bungee-Regular.woff) format("woff");font-display:swap}
+@font-face{font-family:"Courier Prime";font-weight:700;src:url(fonts/CourierPrime-Bold.woff) format("woff");font-display:swap}
+@font-face{font-family:Inter;font-weight:400;src:url(fonts/Inter-Regular.woff) format("woff");font-display:swap}
+@font-face{font-family:Inter;font-weight:700;src:url(fonts/Inter-Bold.woff) format("woff");font-display:swap}
+/* VOICE  occasion: late-night cable, warm and a little deadpan, like the bumpers it plays
+   IDEA   a TV station's broadcast day: the page signs on, runs a lineup and a channel guide, and signs off;
+          every section is a channel, with an on-screen channel number and a remote to flip through them
+   PICTURE a big TV set in the sunset glow, flipping through real Bumperline channels with static between them
+   COLOUR midnight #0b1020 ground (the app's own), signal yellow #ffd23f, sunset coral #ff6a4d to peach #ffb86b, guide blue #2457d6
+   TYPE   Bungee (station signage) + Inter (text) + Courier Prime bold (the TV's on-screen digits, as in the app)
+   LAYOUT title across the top, the TV large beneath it on the horizon; phone: title, TV, buttons */
+:root{color-scheme:dark;--bg:#0b1020;--bg2:#121a38;--ink:#eef1ff;--mute:#a9b3e0;--line:#27336a;--sun:#ffd23f;--coral:#ff6a4d;--peach:#ffb86b;--blue:#2457d6;--blue2:#1a3d9c;--disp:"Bungee",Impact,"Arial Black",sans-serif;--osd:"Courier Prime","Courier New",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+h1,h2,h3{margin:0;line-height:1.05;letter-spacing:-.01em;text-wrap:balance}
+h2{font:400 clamp(30px,4.4vw,50px)/1.05 var(--disp)}
+p{margin:0}
+.wrap{max-width:1240px;margin-inline:auto}
+.band{padding:clamp(44px,6vw,96px) max(5vw,16px)}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:999px;font-weight:700;text-decoration:none;border:2px solid transparent;transition:transform .15s,background .15s,border-color .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn.main{background:var(--sun);color:#1b1400}
+.btn.ghost{border-color:#ffffff55;color:#fff}
+.btn.ghost:hover{border-color:#fff}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px;border-radius:6px}
+.lede{font-size:clamp(17px,1.6vw,20px);color:var(--mute);max-width:62ch}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:18px;padding:12px max(5vw,16px);background:#0b1020e6;backdrop-filter:blur(10px);border-bottom:1px solid #ffffff12}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:400 20px/1 var(--disp)}
+.brand img{width:44px;height:auto}
+.top nav{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
+.top nav a{text-decoration:none;color:var(--mute);font-weight:600}
+.top nav a:hover{color:#fff}
+.top .btn{min-height:42px;padding:0 18px}
+@media(max-width:760px){.top nav{display:none}.top .btn{margin-left:auto}}
+@media(max-width:600px){.panel .tip{display:none}}
+</style>
+<header class="top">
+  <a class="brand" href="#ch2"><img src="img/mark.png" alt="">Bumperline</a>
+  <nav aria-label="Sections"><a href="#ch3">Lineup</a><a href="#ch4">Guide</a><a href="#ch5">Screens</a><a href="#ch6">Install</a></nav>
+  <a class="btn main" href="https://github.com/d3isui/bumperline">GitHub</a>
+</header>
+
+<style>
+.hero{position:relative;padding-bottom:0;background:linear-gradient(180deg,var(--bg) 0%,#1b1846 34%,#5a2a5e 56%,var(--coral) 78%,var(--peach) 100%);overflow:hidden}
+.hero::before{content:"";position:absolute;left:50%;bottom:-38vw;width:96vw;height:96vw;translate:-50% 0;border-radius:50%;background:radial-gradient(circle,#ffe08a 0%,#ffb86b 30%,#ff6a4d00 62%);opacity:.75}
+.stars{position:absolute;inset:0 0 50% 0;pointer-events:none}
+.hero .wrap{position:relative;display:grid;gap:22px}
+.hero h1{font:400 clamp(44px,8.2vw,112px)/.98 var(--disp);max-width:14ch}
+.hero h1 span{display:block;color:var(--sun)}
+.hero .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.small{font-size:15px;color:var(--mute)}
+.hero .small{color:#ffffffcc}
+.set{position:relative;margin:clamp(24px,4vw,48px) auto 0;width:min(1000px,100%)}
+.tv{position:relative;padding:clamp(10px,1.6vw,22px);border-radius:clamp(18px,2.4vw,34px) clamp(18px,2.4vw,34px) 0 0;background:linear-gradient(160deg,#2b2f45,#14172a 60%,#0b0d18);box-shadow:inset 0 2px 0 #ffffff24,inset 0 -3px 0 #0008,0 40px 80px -30px #000c}
+.screen{position:relative;aspect-ratio:16/9;border-radius:clamp(8px,1.2vw,16px);overflow:hidden;background:#000;cursor:pointer}
+.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.screen img.on{opacity:1}
+.screen::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#0000 0 2px,#0000001f 2px 3px),radial-gradient(ellipse at 50% 45%,#0000 60%,#0006);pointer-events:none}
+.noise{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;opacity:0;z-index:2}
+.panel{display:flex;align-items:center;gap:14px;padding:clamp(8px,1.2vw,14px) 4px 0}
+.led{display:flex;align-items:baseline;gap:12px;padding:6px 14px;border-radius:8px;background:#05060c;box-shadow:inset 0 1px 4px #000;font:700 clamp(14px,1.6vw,20px)/1 var(--osd);color:var(--sun);text-shadow:0 0 8px #ffd23f88;white-space:nowrap}
+.led span{color:#ffe9a3;font-size:.8em}
+.panel .tip{margin-left:auto;font-size:14px;color:#8d96c4}
+.stand{height:clamp(14px,2vw,26px);margin:0 6%;background:linear-gradient(#0d1022,#1c2142);border-radius:0 0 14px 14px}
+.knobs{display:flex;gap:8px}
+.knobs i{width:8px;height:8px;border-radius:50%;background:#ff6a4d;box-shadow:0 0 10px #ff6a4d}
+</style>
+<section class="band hero" id="ch2" data-ch="2" data-name="Sign-on">
+  <svg class="stars" aria-hidden="true"></svg>
+  <div class="wrap">
+    <h1>Your library, <span>on the air.</span></h1>
+    <p class="lede" style="color:#e6e9ff">Bumperline turns Jellyfin, Emby, Plex and YouTube into 24/7 TV channels: a real schedule, a channel guide,
+      commercial breaks, station bumpers and channel surfing. Turn it on and something's already playing.</p>
+    <div class="row">
+      <a class="btn main" href="https://github.com/d3isui/bumperline">Get Bumperline</a>
+      <a class="btn ghost" href="https://github.com/d3isui/bumperline/blob/main/GUIDE.md">Read the guide</a>
+      <span class="small">Free and open source under the MIT license. Windows, Linux, Docker and an Android TV app.</span>
+    </div>
+    <div class="set">
+      <div class="tv">
+        <div class="screen" id="screen" role="img" aria-label="Bumperline channels: a show with its channel logo and clock, the guide channel, a music channel, the weather channel, profiles and visualizers">
+          <canvas class="noise" id="noise" width="160" height="90"></canvas>
+        </div>
+        <div class="panel"><div class="led" aria-live="off">CH <b id="tvch">03</b><span id="tvlbl"></span></div>
+          <span class="tip">Click the screen to change the channel</span><div class="knobs" aria-hidden="true"><i></i></div></div>
+      </div>
+      <div class="stand"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.crawl{display:flex;align-items:stretch;background:var(--blue);border-block:3px solid var(--sun);overflow:hidden;font-weight:700}
+.crawl b{flex:none;display:flex;align-items:center;padding:12px 18px;background:var(--sun);color:#1b1400;font:400 15px/1 var(--disp);z-index:1}
+.crawl .track{flex:none;display:flex;gap:44px;padding:12px 22px;white-space:nowrap;animation:crawl 38s linear infinite}
+.crawl span{flex:none;display:inline-flex;align-items:center;gap:44px}
+.crawl span::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--sun)}
+@keyframes crawl{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.crawl .track{flex-wrap:wrap;white-space:normal}}
+</style>
+<div class="crawl" aria-label="Works with">
+  <b>Tuned in</b>
+  <div class="track" id="crawl"></div>
+</div>
+
+<style>
+.lineup .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:start}
+.lineup ol{list-style:none;margin:28px 0 0;padding:0}
+.lineup li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:18px;padding:20px 0;border-top:1px solid var(--line)}
+.lineup li:last-child{border-bottom:1px solid var(--line)}
+.lineup time{font:700 20px/1.25 var(--osd);color:var(--sun);white-space:nowrap}
+.lineup h3{font-size:21px;margin-bottom:6px}
+.lineup li p{color:var(--mute)}
+.card{border-radius:18px;overflow:hidden;background:var(--bg2);border:1px solid var(--line)}
+.card figcaption{padding:14px 18px;color:var(--mute);font-size:15px}
+.quote{margin-top:22px;padding:26px;border-radius:18px;background:#000;font:700 clamp(20px,2.4vw,26px)/1.35 var(--osd);color:#fff;text-align:center}
+.quote small{display:block;margin-top:10px;font:500 14px/1.4 Inter,sans-serif;color:var(--mute)}
+@media(max-width:860px){.lineup .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band lineup" id="ch3" data-ch="3" data-name="Tonight's lineup">
+  <div class="wrap">
+    <div>
+      <h2>Tonight's lineup</h2>
+      <p class="lede" style="margin-top:14px">Four steps from a folder of shows to a channel that's always on.</p>
+      <ol>
+        <li><time>7:00 PM</time><div><h3>Point it at your library</h3><p>Connect Jellyfin, Emby or Plex, or all three at once. Add YouTube videos, playlists or whole channels too.</p></div></li>
+        <li><time>7:30 PM</time><div><h3>Build a channel</h3><p>Pick libraries, genres, collections, shows or playlists. Shuffle, reruns, in order, or "The Simpsons, weeknights at 8".</p></div></li>
+        <li><time>8:00 PM</time><div><h3>Let it run</h3><p>Shows break for commercials from your own ad library and pick up at the exact frame. Bumpers and Up Next cards fill the gaps.</p></div></li>
+        <li><time>8:30 PM</time><div><h3>Tune in anywhere</h3><p>The Android TV app, any browser, a Chromecast, or the Live TV section of Jellyfin, Emby or Plex.</p></div></li>
+      </ol>
+    </div>
+    <div>
+      <figure class="card" style="margin:0"><img src="img/upnext.webp" alt="An Up Next card for Space Pups and a deadpan bumper reading: you said one more episode" loading="lazy" width="1280" height="356">
+        <figcaption>Between shows: an Up Next card, then one of 60+ built-in bumpers.</figcaption></figure>
+      <div class="quote">and now, back to Cosmic Diner.<small>A real bumper. Some of them quote your local weather.</small></div>
+      <figure class="card" style="margin:22px 0 0"><img src="img/tv-guide.webp" alt="The on-screen guide: now and next on every channel" loading="lazy" width="1280" height="720">
+        <figcaption>The guide button (G in a browser) shows what's on now and next on every channel.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<style>
+.guide{background:linear-gradient(180deg,var(--bg),#0d1430)}
+.spot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(18px,3vw,36px);align-items:center;margin-top:26px;padding:clamp(16px,2.4vw,26px);border-radius:20px 20px 0 0;background:linear-gradient(135deg,#16245e,#0f1a46);border:1px solid var(--line);border-bottom:0}
+.spot .now{display:inline-block;padding:4px 10px;border-radius:6px;background:var(--sun);color:#1b1400;font-weight:800;font-size:13px}
+.spot h3{font:400 clamp(24px,3vw,36px)/1.05 var(--disp);margin:12px 0 6px}
+.spot .when{font:700 15px/1.3 var(--osd);color:var(--sun);margin-bottom:12px}
+.spot p{color:#d5dcff}
+.spot .pic{aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,var(--coral),var(--peach));display:grid;place-items:center;text-align:center;padding:18px;border:2px solid #ffffff1f}
+.spot .pic img{width:100%;height:100%;object-fit:cover}
+.spot .pic b{font:400 clamp(20px,3vw,34px)/1.05 var(--disp);color:#fff;text-shadow:0 3px 0 #0003}
+.grid{border:1px solid var(--line);border-radius:0 0 20px 20px;overflow:hidden}
+.gr{display:grid;grid-template-columns:9.5em repeat(6,minmax(0,1fr));border-top:1px solid #0b1020}
+.gr.head{background:var(--blue2);border-top:0;font:700 14px/1 var(--osd);color:#fff}
+.gr.head span{padding:12px 10px;border-left:1px solid #ffffff22}
+.gr .name{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#13265f;font-weight:700;font-size:15px}
+.gr .name em{font:700 18px/1 var(--osd);color:var(--sun);font-style:normal}
+.cell{appearance:none;border:0;border-left:2px solid #0b1020;padding:12px 12px;min-height:58px;text-align:left;color:#fff;font:600 15px/1.25 Inter,sans-serif;background:var(--blue);cursor:pointer;transition:background .12s}
+.cell:hover{background:#2f68f0}
+.cell[aria-pressed=true]{background:var(--sun);color:#1b1400}
+.wrapg{position:relative}
+.nowline{position:absolute;top:0;bottom:0;width:3px;background:var(--coral);box-shadow:0 0 12px var(--coral);pointer-events:none;z-index:2}
+.hint{margin-top:12px}
+@media(max-width:860px){.spot{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.gr{grid-template-columns:minmax(0,1fr)}.gr.head,.nowline{display:none}.gr .name{padding:12px}.gr .cells{display:flex;flex-wrap:wrap;gap:4px;padding:6px;background:#0f1a46}.cell{border:0;border-radius:8px;min-height:44px;flex:1 1 auto}}
+@media(min-width:701px){.gr .cells{display:contents}}
+</style>
+<section class="band guide" id="ch4" data-ch="4" data-name="The guide">
+  <div class="wrap">
+    <h2>What's on</h2>
+    <p class="lede" style="margin-top:14px">Everything Bumperline does, laid out the way you'd find it on a cable box. Pick a program to see more.</p>
+    <div class="spot" aria-live="polite">
+      <div><span class="now">Now on <span id="spch"></span></span><h3 id="sptitle"></h3><div class="when" id="spwhen"></div><p id="spdesc"></p></div>
+      <div class="pic" id="sppic"></div>
+    </div>
+    <div class="wrapg"><div class="grid" id="grid" role="group" aria-label="Feature guide"></div><div class="nowline" id="nowline"></div></div>
+    <p class="small hint">Arrow keys move around the guide.</p>
+  </div>
+</section>
+
+<style>
+.shots .top2{display:flex;align-items:end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.reel{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:26px 0 12px;scrollbar-width:thin}
+.reel figure{flex:0 0 min(78%,760px);margin:0;scroll-snap-align:start}
+.reel img{border-radius:14px;border:1px solid var(--line);width:100%;aspect-ratio:16/9;object-fit:cover;background:#000}
+.reel figcaption{margin-top:10px;color:var(--mute);font-size:15px}
+.reel figcaption b{color:var(--ink)}
+.arrows{display:flex;gap:10px}
+.arrows button{width:48px;height:48px;border-radius:50%;border:2px solid #ffffff40;background:transparent;color:#fff;font-size:20px;cursor:pointer}
+.arrows button:hover{border-color:var(--sun);color:var(--sun)}
+.themes{margin:22px 0 0}
+</style>
+<section class="band shots" id="ch5" data-ch="5" data-name="Screens">
+  <div class="wrap">
+    <div class="top2"><div><h2>Made for the couch</h2><p class="lede" style="margin-top:14px">Real screens from Bumperline, running a demo library of made-up shows.</p></div>
+      <div class="arrows"><button type="button" id="prev" aria-label="Previous screen">&#8592;</button><button type="button" id="next" aria-label="Next screen">&#8594;</button></div></div>
+    <div class="reel" id="reel" tabindex="0" aria-label="Screenshots"></div>
+    <figure class="card themes"><img src="img/themes.webp" alt="The same guide channel in eight station themes" loading="lazy" width="1280" height="361">
+      <figcaption>The guide channel in eight of the 23 station themes, from Retro Cable to Synthwave. Or build your own, and rebrand the whole station with your own name and logo.</figcaption></figure>
+  </div>
+</section>
+
+<style>
+.install{background:linear-gradient(180deg,#0d1430,var(--bg))}
+.install .wrap{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(28px,5vw,72px);align-items:start}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{min-height:44px;padding:0 18px;border-radius:10px 10px 0 0;border:1px solid var(--line);border-bottom:0;background:var(--bg2);color:var(--mute);font:700 16px Inter,sans-serif;cursor:pointer}
+.tabs button[aria-selected=true]{background:#05070f;color:var(--sun)}
+.term{position:relative;border:1px solid var(--line);border-radius:0 14px 14px 14px;background:#05070f;padding:22px 22px 18px}
+.term pre{margin:0;font:700 15px/1.7 var(--osd);color:#e8ecff;overflow-x:auto;white-space:pre}
+.term pre i{color:#6f7bb0;font-style:normal}
+.term .copy{position:absolute;top:12px;right:12px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #ffffff33;background:#121a38;color:#fff;font:600 14px Inter,sans-serif;cursor:pointer}
+.term p{margin-top:14px;color:var(--mute);font-size:15px}
+@media(max-width:600px){.term{padding-top:58px}}
+.needs{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:12px}
+.needs li{padding-left:28px;position:relative;color:var(--mute)}
+.needs li::before{content:"";position:absolute;left:0;top:.45em;width:14px;height:14px;border-radius:4px;background:var(--sun)}
+.needs b{color:var(--ink)}
+@media(max-width:860px){.install .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band install" id="ch6" data-ch="6" data-name="Sign on tonight">
+  <div class="wrap">
+    <div>
+      <h2>Sign on tonight</h2>
+      <p class="lede" style="margin-top:14px">It runs on the computer that already runs your media server, and sets itself up on the first start.</p>
+      <ul class="needs">
+        <li><b>Python 3.10 or newer</b>, or Docker (images for amd64 and arm64).</li>
+        <li><b>A Jellyfin or Emby API key, or a Plex token.</b> The guide shows where to find them.</li>
+        <li><b>ffmpeg</b>, found automatically: Jellyfin's own copy works.</li>
+        <li><b>Any graphics card helps</b>: NVIDIA, AMD, Intel and Apple encoders are supported, and Tune for this computer picks the best settings.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="tabs" role="tablist" aria-label="Your system" id="tabs"></div>
+      <div class="term" role="tabpanel" id="term"><button class="copy" type="button" id="copy">Copy</button><pre id="cmd"></pre><p id="cmdnote"></p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.open .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.open h2{grid-column:1/-1;margin-bottom:8px}
+.pane{padding:26px;border-radius:18px;background:var(--bg2);border:1px solid var(--line)}
+.pane h3{font:400 22px/1.1 var(--disp);color:var(--sun);margin-bottom:10px}
+.pane p{color:var(--mute)}
+.pane a{color:var(--ink);font-weight:700}
+@media(max-width:860px){.open .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band open" id="ch7" data-ch="7" data-name="Public access">
+  <div class="wrap">
+    <h2>Public access television</h2>
+    <div class="pane"><h3>Yours to keep</h3><p>MIT licensed, no account, no cloud, no tracking. It runs on your hardware and plays your files, and it updates itself from GitHub with one-click roll back.</p></div>
+    <div class="pane"><h3>Share a channel</h3><p>Export a channel as a file and anyone can import it. YouTube channels work on any server, and programming blocks can be written as YAML and kept in git.</p></div>
+    <div class="pane"><h3>Pull up a chair</h3><p>Found a bug or have an idea? <a href="https://github.com/d3isui/bumperline/issues">Open an issue</a>, or read the <a href="https://github.com/d3isui/bumperline/blob/main/GUIDE.md">user guide</a> to see everything it can do.</p></div>
+  </div>
+</section>
+
+<style>
+.signoff{position:relative;background:#000;padding:0}
+.bars{display:block;width:100%;height:clamp(140px,22vw,260px)}
+.bye{padding:clamp(36px,5vw,64px) max(5vw,16px);text-align:center;display:grid;gap:18px;justify-items:center}
+.bye img{width:min(320px,70%);height:auto}
+.bye h2{font-size:clamp(24px,3.4vw,38px)}
+.bye nav{display:flex;flex-wrap:wrap;gap:10px 26px;justify-content:center}
+.bye nav a{color:var(--mute);text-decoration:none;font-weight:600}
+.bye nav a:hover{color:#fff}
+.bye .small{max-width:64ch}
+</style>
+<footer class="signoff" id="ch8" data-ch="8" data-name="Sign-off">
+  <svg class="bars" id="bars" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <div class="bye">
+    <img src="img/wordmark.png" alt="Bumperline" width="720" height="478" loading="lazy">
+    <h2>This concludes our broadcast day.</h2>
+    <nav aria-label="Footer"><a href="https://github.com/d3isui/bumperline">GitHub</a><a href="https://github.com/d3isui/bumperline/blob/main/GUIDE.md">User guide</a><a href="https://github.com/d3isui/bumperline/issues">Issues</a><a href="https://github.com/d3isui/bumperline/blob/main/LICENSE">MIT license</a></nav>
+    <p class="small">Screenshots show a demo library of made-up shows. Jellyfin, Emby, Plex and YouTube are trademarks of their owners; Bumperline isn't affiliated with them. The logo's lettering is DT Risya by Dryy.type.</p>
+  </div>
+</footer>
+
+<style>
+.osd{position:fixed;top:78px;left:max(2vw,14px);z-index:50;font:700 clamp(30px,4vw,48px)/1 var(--osd);color:var(--sun);text-shadow:2px 2px 0 #000,0 0 14px #000;pointer-events:none;opacity:0;transition:opacity .25s}
+.osd small{display:block;margin-top:6px;font-size:16px;color:#fff}
+.osd.on{opacity:1}
+.remote{position:fixed;right:max(2vw,12px);bottom:max(2vw,12px);z-index:50;display:grid;gap:4px;justify-items:center;padding:10px 8px;border-radius:999px;background:linear-gradient(#262b45,#11142a);border:1px solid #ffffff1f;box-shadow:0 18px 40px -14px #000}
+.remote button{width:46px;height:46px;border-radius:50%;border:0;background:#353b5e;color:#fff;font-size:18px;cursor:pointer}
+.remote button:hover{background:var(--sun);color:#1b1400}
+.remote span{font:700 13px/1 var(--osd);color:var(--mute)}
+@media(max-width:1180px){.remote{display:none}}
+.flash{position:fixed;inset:0;z-index:45;pointer-events:none;opacity:0;background:repeating-linear-gradient(0deg,#fff1 0 2px,#0000 2px 4px),#9aa2c0;mix-blend-mode:overlay}
+.flash.on{animation:flash .32s steps(4)}
+@keyframes flash{0%{opacity:.9}50%{opacity:.5}100%{opacity:0}}
+</style>
+<div class="osd" id="osd" aria-hidden="true"></div>
+<div class="flash" id="flash"></div>
+<div class="remote" aria-label="Channel buttons"><button type="button" id="chup" aria-label="Channel up: previous section">&#9650;</button><span>CH</span><button type="button" id="chdn" aria-label="Channel down: next section">&#9660;</button></div>
+
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// stars over the hero sky
+const sv = $(".stars");
+let seed = 7;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+sv.setAttribute("viewBox", "0 0 1000 400");
+sv.setAttribute("preserveAspectRatio", "xMidYMid slice");
+sv.innerHTML = Array.from({ length: 90 }, () => `<circle cx="${(rnd() * 1000).toFixed(1)}" cy="${(rnd() * 400).toFixed(1)}" r="${(rnd() * 1.4 + .3).toFixed(2)}" fill="#fff" opacity="${(rnd() * .6 + .2).toFixed(2)}"/>`).join("");
+
+// the TV: real channels, static between them
+const chans = [
+  ["03", "PRIME TIME", "watching"], ["01", "GUIDE CHANNEL", "guide-channel"], ["12", "MUSIC", "music"],
+  ["09", "LOCAL WEATHER", "weather"], ["00", "WHO'S WATCHING?", "profiles"], ["14", "VISUALIZERS", "visualizers"]];
+const scr = $("#screen");
+chans.forEach(([, , f], i) => scr.insertAdjacentHTML("beforeend", `<img src="img/${f}.webp" alt="" ${i ? 'loading="lazy"' : ""} width="1280" height="720">`));
+const imgs = [...scr.querySelectorAll("img")];
+const cv = $("#noise"), cx = cv.getContext("2d"), nd = cx.createImageData(160, 90);
+let cur = 0, timer;
+const noise = (ms, done) => {
+  if (reduce) { done(); return; }
+  const t0 = performance.now();
+  cv.style.opacity = 1;
+  const step = (t) => {
+    for (let i = 0; i < nd.data.length; i += 4) { const v = Math.random() * 255 | 0; nd.data[i] = nd.data[i + 1] = nd.data[i + 2] = v; nd.data[i + 3] = 255; }
+    cx.putImageData(nd, 0, 0);
+    if (t - t0 < ms) requestAnimationFrame(step); else { cv.style.opacity = 0; done(); }
+  };
+  requestAnimationFrame(step);
+};
+const show = (n) => {
+  cur = (n + chans.length) % chans.length;
+  imgs.forEach((im, i) => im.classList.toggle("on", i === cur));
+  $("#tvch").textContent = chans[cur][0];
+  $("#tvlbl").textContent = chans[cur][1];
+};
+const flip = () => noise(320, () => show(cur + 1));
+show(0);
+const auto = () => { clearInterval(timer); if (!reduce) timer = setInterval(flip, 4600); };
+auto();
+scr.addEventListener("click", () => { flip(); auto(); });
+
+// the crawl
+const tuned = ["Jellyfin Live TV", "Emby Live TV", "Plex, as an HDHomeRun tuner", "YouTube channels and playlists", "Android TV and Google TV", "Any browser", "Chromecast with a phone remote", "Channels DVR", "Windows, Linux and Docker"];
+const one = tuned.map((t) => `<span>${t}</span>`).join("");
+$("#crawl").innerHTML = one + one;
+
+// the feature guide
+const rows = [
+  ["2", "Schedules", [
+    [2, "Real TV schedules", "Every channel has a schedule, so you land in the middle of whatever's on. Shuffle, classic reruns, in order or random, and the same show never airs twice in a row.", "tv-guide"],
+    [1, "Time slots", "Put a show on at set times, like The Simpsons on weeknights at 8, and it picks up with the next episode every time."],
+    [1, "Marathons", "One show back to back for up to 24 hours, for a holiday or a lazy Sunday."],
+    [2, "Programming blocks", "Optional, for the obsessive: repeating sequences like one episode, a promo, two cartoons, shows rotating in lockstep, and whole broadcast days written as YAML."]]],
+  ["3", "Breaks", [
+    [3, "Commercial breaks", "Shows break for ads from your own commercial library and resume on the exact frame, snapping to chapter marks for natural act breaks. Hour-long ad compilations are split into separate ads automatically."],
+    [2, "Bumpers", "60+ built-in bumpers in a deadpan late-night style, some quoting the local weather, plus your own text or video bumpers.", "upnext"],
+    [1, "Up Next cards", "Programs can start on the hour or half hour, with filler and Up Next cards in the gaps."]]],
+  ["4", "On screen", [
+    [1, "Logo and clock", "A channel logo and a clock in any corner, in styles from Japanese broadcast to VCR seven-segment.", "watching"],
+    [2, "Guide channel", "A scrolling, cable-style grid of every channel with a Now On spotlight.", "guide-channel"],
+    [2, "Weather channel", "Current conditions, a 7-day forecast, looping radar you can zoom, future radar and severe weather alerts.", "weather"],
+    [1, "Sleep channels", "The screen goes black while the sound plays on."]]],
+  ["5", "Music", [
+    [3, "Music channels", "Music-video-style corner credits with artist, title, album and label, and a Now Playing and Up Next ticker.", "music"],
+    [3, "33 visualizers", "17 GPU showpieces like nebula, aurora and event horizon, and 16 classics like spectrum bars, VU meters and fire.", "visualizers"]]],
+  ["6", "At home", [
+    [2, "Profiles", "A Who's watching? screen with pictures, PINs or passwords, hidden channels, Kids profiles and a Guest profile.", "profiles"],
+    [2, "Channel lock", "Lock the channels that aren't for the kids. Kids channels stay watchable."],
+    [2, "Watch anywhere", "Jellyfin and Emby Live TV with a full program guide, HDHomeRun for Plex and Channels DVR, a browser TV, Chromecast and the Android TV app."]]],
+  ["7", "Style", [
+    [3, "Station themes", "23 station themes, from Retro Cable to Synthwave, Newsroom and Saturday Morning, plus a theme builder and 29 bundled fonts.", "themes"],
+    [2, "Your own station", "Rebrand everything with your own station name and logos, all the way into the TV app.", "admin"],
+    [1, "Backups", "One-click backups, daily or weekly and optionally to a NAS, and a restore that moves everything to a new computer."]]],
+  ["8", "Engine", [
+    [2, "Runs light", "A channel only encodes while someone watches, and everyone watching shares one stream."],
+    [2, "Hardware encoding", "NVENC, AMF, Quick Sync, VAAPI or VideoToolbox, with decoding on the graphics card too, or CPU encoding anywhere."],
+    [1, "Self-tuning", "Tune for this computer times every encoder here and suggests the encoder, resolution, preset and bitrate."],
+    [1, "Updates", "Updates itself from GitHub with one-click roll back, and keeps the TV app current on every TV."]]]];
+const times = ["8:00 PM", "8:30 PM", "9:00 PM", "9:30 PM", "10:00 PM", "10:30 PM"];
+const g = $("#grid");
+g.innerHTML = `<div class="gr head" aria-hidden="true"><span style="border:0"></span>${times.map((t) => `<span>${t}</span>`).join("")}</div>` +
+  rows.map(([n, name, cells], r) => `<div class="gr"><div class="name"><em>${n}</em>${name}</div><div class="cells">${
+    cells.map(([span, t], c) => `<button type="button" class="cell" style="grid-column:span ${span}" data-r="${r}" data-c="${c}" aria-pressed="false" tabindex="-1">${t}</button>`).join("")}</div></div>`).join("");
+const cellsAll = [...g.querySelectorAll(".cell")];
+const startOf = (r, c) => rows[r][2].slice(0, c).reduce((a, x) => a + x[0], 0);
+const pick = (btn, focus) => {
+  cellsAll.forEach((b) => { b.setAttribute("aria-pressed", b === btn); b.tabIndex = b === btn ? 0 : -1; });
+  const r = +btn.dataset.r, c = +btn.dataset.c, [span, t, d, im] = rows[r][2][c], s = startOf(r, c);
+  $("#spch").textContent = rows[r][0];
+  $("#sptitle").textContent = t;
+  $("#spwhen").textContent = `${rows[r][1]} · ${times[s]} to ${s + span < 6 ? times[s + span] : "11:00 PM"}`;
+  $("#spdesc").textContent = d;
+  $("#sppic").innerHTML = im ? `<img src="img/${im}.webp" alt="${t} in Bumperline" width="1280" height="720">` : `<b>${t}</b>`;
+  if (focus) btn.focus();
+};
+g.addEventListener("click", (e) => { const b = e.target.closest(".cell"); if (b) pick(b); });
+g.addEventListener("keydown", (e) => {
+  const b = e.target.closest(".cell"); if (!b) return;
+  let r = +b.dataset.r, c = +b.dataset.c;
+  if (e.key === "ArrowRight") c = Math.min(c + 1, rows[r][2].length - 1);
+  else if (e.key === "ArrowLeft") c = Math.max(c - 1, 0);
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const mid = startOf(r, c) + rows[r][2][c][0] / 2;
+    r = Math.max(0, Math.min(rows.length - 1, r + (e.key === "ArrowDown" ? 1 : -1)));
+    let acc = 0; c = rows[r][2].findIndex((x) => (acc += x[0]) > mid); if (c < 0) c = rows[r][2].length - 1;
+  } else return;
+  e.preventDefault();
+  pick(g.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`), true);
+});
+pick(cellsAll[0]);
+const placeNow = () => {
+  const head = g.querySelector(".gr.head"), first = head.children[1];
+  const colW = (head.clientWidth - first.offsetLeft) / 6;
+  $("#nowline").style.left = `${first.offsetLeft + colW * 2.55}px`;
+};
+const roNow = new ResizeObserver(placeNow); roNow.observe(g);
+
+// screens
+const shots = [["watching", "Watching", "a channel with its logo, the clock and the now and next banner."], ["guide-channel", "The guide channel", "every channel in a scrolling grid."],
+  ["tv-guide", "The on-screen guide", "now and next on every channel, driven by the TV remote."], ["music", "Music channels", "corner credits and a Now Playing ticker."],
+  ["weather", "The weather channel", "a 7-day forecast, radar and alerts."], ["profiles", "Profiles", "everyone picks who's watching."],
+  ["admin", "The admin page", "editing a channel, with a live preview."], ["visualizers", "Visualizers", "33 of them, for the music channels."]];
+const reel = $("#reel");
+reel.innerHTML = shots.map(([f, t, d]) => `<figure><img src="img/${f}.webp" alt="${t}" loading="lazy" width="1280" height="720"><figcaption><b>${t}</b>: ${d}</figcaption></figure>`).join("");
+const slide = (d) => { const f = reel.querySelector("figure"); reel.scrollBy({ left: d * (f.clientWidth + 18), behavior: reduce ? "auto" : "smooth" }); };
+$("#prev").onclick = () => slide(-1); $("#next").onclick = () => slide(1);
+reel.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { e.preventDefault(); slide(1); } if (e.key === "ArrowLeft") { e.preventDefault(); slide(-1); } });
+
+// install
+const sys = {
+  Windows: ["<i># Download the ZIP from GitHub and unzip it, then:</i>\nstart.bat\n\n<i># open</i> http://localhost:8420", "Double-click start.bat. The first run sets everything up; then open the address in a browser.", "start.bat"],
+  Linux: ["git clone https://github.com/d3isui/bumperline.git\ncd bumperline\n./start.sh\n\n<i># open</i> http://localhost:8420", "The first run sets everything up. The guide shows how to start it with the computer.", "git clone https://github.com/d3isui/bumperline.git\ncd bumperline\n./start.sh"],
+  Docker: ["curl -O https://raw.githubusercontent.com/d3isui/bumperline/main/docker-compose.yml\n<i># set your time zone in docker-compose.yml, then:</i>\ndocker compose up -d", "Images for amd64 and arm64 at ghcr.io/d3isui/bumperline.", "curl -O https://raw.githubusercontent.com/d3isui/bumperline/main/docker-compose.yml\ndocker compose up -d"]};
+let sysNow = "Linux";
+const tabs = $("#tabs");
+tabs.innerHTML = Object.keys(sys).map((k, i) => `<button type="button" role="tab" id="tab-${k}" aria-selected="${!i}">${k}</button>`).join("");
+const setSys = (k) => {
+  tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", b.textContent === k));
+  sysNow = k; $("#cmd").innerHTML = sys[k][0]; $("#cmdnote").textContent = sys[k][1];
+};
+tabs.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setSys(b.textContent); });
+setSys(/Win/.test(navigator.platform) ? "Windows" : "Linux");
+$("#copy").onclick = async () => {
+  const text = sys[sysNow][2];
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { $("#copy").textContent = "Select and copy"; }
+  setTimeout(() => ($("#copy").textContent = "Copy"), 1800);
+};
+
+// sign-off bars
+const bars = $("#bars");
+bars.setAttribute("viewBox", "0 0 700 300");
+const top7 = ["#c0c0c0", "#c0c000", "#00c0c0", "#00c000", "#c000c0", "#c00000", "#0000c0"];
+const mid7 = ["#0000c0", "#131313", "#c000c0", "#131313", "#00c0c0", "#131313", "#c0c0c0"];
+bars.innerHTML = top7.map((c, i) => `<rect x="${i * 100}" y="0" width="100" height="200" fill="${c}"/>`).join("") +
+  mid7.map((c, i) => `<rect x="${i * 100}" y="200" width="100" height="25" fill="${c}"/>`).join("") +
+  ["#00214c", "#fff", "#32006a", "#131313", "#090909", "#131313", "#1d1d1d", "#131313"].map((c, i, a) => {
+    const w = [125, 125, 125, 125, 33, 34, 33, 100][i], x = [0, 125, 250, 375, 500, 533, 567, 600][i]; return `<rect x="${x}" y="225" width="${w}" height="75" fill="${c}"/>`;
+  }).join("");
+
+// channels: an on-screen number as you scroll, and a remote to flip through them
+const secs = [...document.querySelectorAll("[data-ch]")];
+const osd = $("#osd");
+let shown = null, osdT;
+const say = (s) => {
+  osd.innerHTML = ""; osd.append(String(s.dataset.ch).padStart(2, "0"));
+  const sm = document.createElement("small"); sm.textContent = s.dataset.name; osd.append(sm);
+  osd.classList.add("on"); clearTimeout(osdT); osdT = setTimeout(() => osd.classList.remove("on"), 1600);
+};
+const obs = new IntersectionObserver((es) => {
+  es.forEach((e) => { if (e.isIntersecting && e.target !== shown) { if (shown) say(e.target); shown = e.target; } });
+}, { rootMargin: "-45% 0px -50% 0px" });
+secs.forEach((s) => obs.observe(s));
+const go = (d) => {
+  const i = Math.max(0, Math.min(secs.length - 1, secs.indexOf(shown || secs[0]) + d));
+  const f = $("#flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on");
+  secs[i].scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+};
+$("#chup").onclick = () => go(-1);
+$("#chdn").onclick = () => go(1);
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,textarea,.grid,.reel") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const s = secs.find((x) => x.dataset.ch === e.key);
+  if (s) { const f = $("#flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); s.scrollIntoView({ behavior: reduce ? "auto" : "smooth" }); }
+});
+}
+</script>
+</body>
+</html>
