@@ -330,7 +330,11 @@ def _resolve(vid, height, attempt):
                "artist": d.get("artist") or ", ".join(d.get("artists") or []) or None, "track": d.get("track"),
                "album": d.get("album"), "release_year": d.get("release_year"),
                "sub_headers": dict(d.get("http_headers") or {}), "duration": d.get("duration"),
-               "v_fmt": str(v.get("format_id")), "a_fmt": str(a.get("format_id")) if a else None, "attempt": attempt}
+               "v_fmt": str(v.get("format_id")), "a_fmt": str(a.get("format_id")) if a else None, "attempt": attempt,
+               # for Stats for Nerds and HDR
+               "vcodec": v.get("vcodec"), "width": v.get("width"), "fps": v.get("fps"), "vbr": v.get("vbr") or v.get("tbr"),
+               "dynamic_range": v.get("dynamic_range"), "acodec": (a or v).get("acodec"), "abr": (a or {}).get("abr"),
+               "asr": (a or v).get("asr"), "achannels": (a or v).get("audio_channels")}
         exp = min(_expiry(out["video"]), time.time() + 5 * 3600)
         with _lock:
             _resolved[key] = (exp, out)

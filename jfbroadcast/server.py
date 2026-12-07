@@ -308,11 +308,17 @@ class Handler(BaseHTTPRequestHandler):
                     # previews change nothing
                     return self.locked_response("Enter the channel lock code to change settings")
             self.route(method)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # the browser went away before the answer (a page closed or reloaded mid-request): nothing went wrong
+            log.debug("%s %s: the client left before the answer", method, self.path)
         except JellyfinError as e:
             self.error(502, str(e))
         except Exception as e:
             log.exception("%s %s failed", method, self.path)
-            self.error(500, str(e))
+            try:
+                self.error(500, str(e))
+            except OSError:
+                pass
 
     def route(self, method):
         url = urllib.parse.urlparse(self.path)
@@ -973,8 +979,8 @@ class Handler(BaseHTTPRequestHandler):
         if prof is False:
             return
         if rest == "remote" and method == "GET":
-            return self.json({"skip": app.skips.status(prof)})
-        m = re.fullmatch(r"(skip|subtitles)/([^/]+)", rest)
+            return self.json({"skip": app.skips.status(prof), "nerds": bool(app.store.settings.get("stats_for_nerds"))})
+        m = re.fullmatch(r"(skip|subtitles|stats)/([^/]+)", rest)
         if not m:
             return self.error(404, "unknown action")
         ch = app.store.channel(m.group(2))
@@ -984,6 +990,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.locked_response()
         if not app.profiles.can_watch(prof, ch):
             return self.error(403, "This channel isn't on your profile")
+        if m.group(1) == "stats" and method == "GET":
+            return self.tv_stats(ch)
         if ch.get("type") in epg.SPECIAL:
             return self.error(400, "There's nothing to skip on this channel." if m.group(1) == "skip"
                               else "This channel has no subtitles.")
@@ -1002,6 +1010,23 @@ class Handler(BaseHTTPRequestHandler):
         if m.group(1) == "subtitles" and method in ("GET", "POST"):
             return self.tv_subtitles(method, ch)
         return self.error(404, "unknown action")
+
+    def tv_stats(self, ch):
+        """Stats for Nerds (only when turned on in Settings): how the channel is being made and sent right now."""
+        app = self.app
+        if not app.store.settings.get("stats_for_nerds"):
+            return self.error(403, "Stats for Nerds is turned off (Settings → Stats for Nerds)")
+        sess = app.sessions.active.get(ch["id"])
+        if sess is None or not hasattr(sess, "nerd_stats"):
+            return self.json({"running": False, "channel": {"name": ch.get("name"), "number": ch.get("number")}})
+        try:
+            out = sess.nerd_stats()
+        except Exception as e:          # never let a stats box take anything down
+            log.exception("stats for %s failed", ch.get("name"))
+            return self.error(500, str(e))
+        out["running"] = True
+        out["viewer_count"] = len(out.get("viewers") or [])
+        return self.json(out)
 
     def tv_subtitles(self, method, ch):
         from .streamer import ChannelSession, show_key
@@ -1277,6 +1302,13 @@ class Handler(BaseHTTPRequestHandler):
                     msg += " (The prompt appears on the screen of the computer Bumperline runs on.)"
                 return self.json({"ok": ok, "message": msg})
             return self.error(400, "unknown fix")
+        if action == "ack" and method == "POST":       # dismiss a setup check (or show it again)
+            b = self.body_json() or {}
+            try:
+                diagnostics.save_ack(app.store.data_dir, b.get("id"), b.get("detail"), bool(b.get("undo")))
+            except (ValueError, OSError) as e:
+                return self.error(400, str(e))
+            return self.json({"ok": True})
         if action == "ffmpeg" and method == "GET":
             return self.json(app.ffmpeg_info())
         return self.error(404, "not found")

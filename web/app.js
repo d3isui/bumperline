@@ -43,6 +43,7 @@ document.addEventListener("keydown", (e) => {
   const btn = [...dlg.querySelectorAll("button")].find((b) => /^(close|cancel|done|not now|no)$/i.test(b.textContent.trim()) || /(close|cancel)$/i.test(b.id));
   if (btn) btn.click(); else dlg.remove();
 }, true);
+const ackDetail = {};       // setup checks: what each one said when shown (dismissing remembers that)
 function drawHealth() {
   const el = $("#health");
   if (!el) return;
@@ -2713,6 +2714,11 @@ async function showSettings(arg) {
     <label class="check wide skiplim"><input type="checkbox" id="skip_per_profile" ${s.skip_per_profile !== false ? "checked" : ""}> With profiles on, each profile gets its own skips (otherwise everyone shares them)</label>
   </div><p class="sub">Skip ends the show that's on (or cuts an ad or bumper short) and starts the next one, like <b>⏭ Skip what's on</b> in a channel's
     settings. A skip that's been used frees up again that many hours later. Skipping from this admin page never counts.</p></div>
+  <div class="card"><h2>🤓 Stats for Nerds</h2><div class="form">
+    <label class="check wide"><input type="checkbox" id="stats_for_nerds" ${s.stats_for_nerds ? "checked" : ""}> Show Stats for Nerds in the menu bar of the TV page and the TV app</label>
+  </div><p class="sub">A see-through box over the picture with the technical side of what's on: where the file is, its container, codecs,
+    resolution, bitrate and HDR format, what Bumperline does to it (tone mapping, subtitles, hardware decoding) and what it sends
+    (encoder, bitrate, encoding speed), plus what the player sees (dropped frames, buffer, download speed).</p></div>
   <div class="card"><h2>Chromecast</h2><div class="form">
     <label class="f">Chromecast IP addresses (optional)<input type="text" id="cast_hosts" value="${esc(s.cast_hosts || "")}" placeholder="192.168.1.50, 192.168.1.51"></label>
     <label class="f">Stream format for Chromecast<select id="cast_hls_format"><option value="fmp4">HLS fMP4 (recommended)</option>
@@ -2805,7 +2811,7 @@ async function showSettings(arg) {
     "library_refresh_hours", "idle_timeout_seconds", "resolution", "framerate", "video_encoder", "encoder_preset", "video_bitrate_kbps", "hw_decode",
     "audio_bitrate_kbps", "vaapi_device", "deinterlace", "tonemap_hdr", "media_access", "ffmpeg_path", "font_path", "font_bold_path", "cjk_font_path",
     "cast_hosts", "cast_hls_format", "cast_watchdog", "map_api_key", "lock_enabled", "lock_unlock_minutes", "lock_hide_in_jellyfin", "language",
-    "skip_mode", "skip_limit", "skip_hours", "skip_per_profile", "backup_auto", "backup_keep", "backup_folder",
+    "skip_mode", "skip_limit", "skip_hours", "skip_per_profile", "stats_for_nerds", "backup_auto", "backup_keep", "backup_folder",
     "update_mode", "update_hour", "update_repo", "update_source", "tvapp_prompt", "tvapp_rebuild",
     "youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb"];
   const nums = new Set(["youtube_cache_gb", "youtube_download_after_minutes", "youtube_download_lead_minutes", "update_hour", "backup_keep", "skip_limit", "skip_hours", "lock_unlock_minutes", "schedule_days", "epg_hours", "library_refresh_hours", "idle_timeout_seconds", "framerate", "video_bitrate_kbps", "audio_bitrate_kbps"]);
@@ -3586,6 +3592,7 @@ async function showHelp(arg) {
     $("#h_ff").innerHTML = ffmpegStrip(st);
     try {
       const d = await api("GET", "diag/checks");
+      loadStatus();          // the header's "things to check" count, as of this check
       const cs = d.checks, bad = cs.filter((c) => c.status === "fail").length, warn = cs.filter((c) => c.status === "warn").length;
       const sum = (bad, warn) => {   // whole sentences, so each one can be translated as it stands
     const p = (n, one, many) => `${n} ${n > 1 ? many : one}`;
@@ -3601,9 +3608,21 @@ async function showHelp(arg) {
         const head = g !== grp ? `<div class="cgrp">${g}</div>` : ""; grp = g;
         const fix = c.fix ? (c.fix.action ? `<button class="btn small" data-fix="${esc(c.fix.action)}">${esc(c.fix.label)}</button>`
           : `<a class="btn small" href="${esc(c.fix.link)}">${esc(c.fix.label)}</a>`) : "";
-        return `${head}<div class="citem ${c.status}">${ic(CHECK_ICON[c.status])}<div><b>${esc(c.title)}</b> <span class="sub">${esc(c.group)}</span>
-          <div class="cd">${esc(c.detail)}</div>${c.status !== "ok" && c.help ? `<div class="ch">${esc(c.help)}</div>` : ""}</div>${fix}</div>`;
+        ackDetail[c.id] = c.detail;
+        // a warning that's nothing to worry about can be dismissed: it turns green until what it says changes
+        const ack = c.status === "warn" || c.status === "info"
+          ? `<button class="btn small ghost" data-ack="${esc(c.id)}" title="Hide this until something changes">Dismiss</button>`
+          : c.dismissed ? `<button class="btn small ghost" data-unack="${esc(c.id)}" title="Show this again">Undo</button>` : "";
+        return `${head}<div class="citem ${c.status}">${ic(CHECK_ICON[c.status])}<div><b>${esc(c.title)}</b> <span class="sub">${esc(c.group)}</span>` +
+          `${c.dismissed ? ' <span class="pill">Dismissed</span>' : ""}
+          <div class="cd">${esc(c.detail)}</div>${c.status !== "ok" && c.help ? `<div class="ch">${esc(c.help)}</div>` : ""}</div><span class="cacts">${fix}${ack}</span></div>`;
       }).join("");
+      $$("[data-ack], [data-unack]", $("#h_list")).forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        const id = b.dataset.ack || b.dataset.unack;
+        try { await api("POST", "diag/ack", { id, detail: ackDetail[id], undo: !!b.dataset.unack }); } catch (e) { toast(e.message, true); }
+        await load();
+      }));
       $$("[data-fix]", $("#h_list")).forEach((b) => (b.onclick = async () => {
         if (b.dataset.fix === "install_ffmpeg") return installFfmpeg(b);
         b.disabled = true;

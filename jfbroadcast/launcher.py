@@ -459,7 +459,7 @@ class Supervisor:
 
     # ---- actions from the panel
     def action(self, act, body):
-        from . import ffinstall, winsetup
+        from . import diagnostics, ffinstall, winsetup
         if act == "start":
             self.wanted, self.retry_at = True, 0
             self.crash_times = []
@@ -525,6 +525,12 @@ class Supervisor:
                                                                     else "You're on the newest version.")}
         elif act == "update_install":
             return self.update_install()
+        elif act == "ack":                             # dismiss a setup check (or show it again): the same file the server reads
+            try:
+                diagnostics.save_ack(self.data_dir, body.get("id"), body.get("detail"), bool(body.get("undo")))
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            return {"ok": True}
         elif act == "open_data":
             winsetup.open_folder(self.data_dir)
         elif act == "open_logs":

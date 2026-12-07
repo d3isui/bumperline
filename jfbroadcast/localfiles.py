@@ -400,9 +400,8 @@ def ffprobe_for(ffmpeg):
             c = p.with_name(name)
             if c.is_file():
                 return str(c)
-        return None
     import shutil
-    return shutil.which("ffprobe")
+    return shutil.which("ffprobe")          # (e.g. ffmpeg in /usr/local/bin, ffprobe from the system's package)
 
 
 def probe(ffmpeg, src, web=False):

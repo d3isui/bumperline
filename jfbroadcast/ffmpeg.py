@@ -73,6 +73,19 @@ TAGS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt70
 COLOR_ARGS = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
+HDR_TRC = {"pq": "smpte2084", "hlg": "arib-std-b67"}
+
+
+def tonemap_chain(hdr):
+    """HDR to SDR. hdr = "pq" / "hlg" when the media server says which kind it is: then the file's own colour tags
+    aren't needed (an HDR file without them made zscale fail and the show didn't play). True = go by the tags.
+    Mobius keeps everything up to normal white as it was mastered and only squeezes the highlights; hable (used
+    before 1.56) left the whole picture about a third darker than the same show in SDR."""
+    tin = f"tin={HDR_TRC[hdr]}:pin=bt2020:min=bt2020nc:rin=tv:p=bt2020:" if hdr in HDR_TRC else ""
+    return (f"zscale={tin}t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+            "tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv")
+
+
 def encoder_args(st):
     """Returns (args before inputs, filter tail, encoder args)."""
     enc = st.get("video_encoder") or "libx264"
@@ -542,8 +555,7 @@ class Builder:
                 # shrink first, then tone-map: the (floating-point) tone mapping at 720p is a small fraction of
                 # the work at 4K
                 chain.append(f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic")
-                chain.append("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
-                             "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv")
+                chain.append(tonemap_chain(hdr))
             chain += [f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic:out_color_matrix=bt709:out_range=tv",
                       "format=yuv420p", f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black", "setsar=1"]
             sub = subtitle or {}

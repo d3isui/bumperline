@@ -316,10 +316,12 @@ class Plex:
                 "IsExternal": external, "IsTextSubtitleStream": kind == "Subtitle" and codec in TEXT_SUBS,
                 "DisplayTitle": s.get("extendedDisplayTitle") or s.get("displayTitle") or s.get("title") or "",
                 "VideoRange": "HDR" if (s.get("DOVIPresent") or trc in ("smpte2084", "arib-std-b67")) else "SDR",
+                "VideoRangeType": "DOVI" if s.get("DOVIPresent") else "", "ColorTransfer": trc,
                 "PlexKey": s.get("key") or "", "Channels": s.get("channels")})
         chapters = [{"StartPositionTicks": int((c.get("startTimeOffset") or 0) * 1e4)} for c in m.get("Chapter") or []]
         return {"Id": str(rating_key), "Name": m.get("title"), "Path": part.get("file") or "", "MediaStreams": streams,
-                "MediaSources": [{"Id": str(part.get("id") or rating_key)}], "PartKey": part.get("key") or "",
+                "MediaSources": [{"Id": str(part.get("id") or rating_key), "Container": media.get("container") or ""}],
+                "PartKey": part.get("key") or "",
                 "ProductionYear": m.get("year"), "Studios": [{"Name": m["studio"]}] if m.get("studio") else [],
                 "Chapters": chapters}
 

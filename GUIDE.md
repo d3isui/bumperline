@@ -39,6 +39,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
   - [In Jellyfin and other apps](#in-jellyfin-and-other-apps)
   - [In a browser](#in-a-browser)
   - [Picking subtitles and skipping](#picking-subtitles-and-skipping)
+  - [Stats for Nerds](#stats-for-nerds)
   - [Screen off and sleep channels](#screen-off-and-sleep-channels)
   - [Phone remote](#phone-remote)
   - [Casting to a Chromecast](#casting-to-a-chromecast)
@@ -137,7 +138,9 @@ only opens on the computer Bumperline runs on.
   After an update, from here or the admin page, the control panel starts again on the new version too; an open
   panel window reloads by itself.
 - **What Bumperline is doing**: what the server prints, live. **Only problems** shows just warnings and errors.
-- The setup check folds what's working away under **Working**, so problems come first.
+- The setup check folds what's working away under **Working**, so problems come first. A yellow or blue one that's
+  nothing to worry about has **Dismiss**: it turns green (marked *Dismissed*, with **Undo**) until what it says changes.
+  Dismissing **Errors in the log** hides the errors so far; a new one brings it back. Red problems can't be dismissed.
 - **Quit Bumperline** stops everything. Closing the window doesn't: Bumperline keeps running in the background.
 
 Because the launcher is separate, the control panel works even when the server can't start, and says why:
@@ -1345,6 +1348,27 @@ click can't waste a skip. How many skips viewers get is set in **Settings → �
 
 Skipping from the admin page never counts against anyone.
 
+### Stats for Nerds
+
+For the technically curious: turn on **Settings → 🤓 Stats for Nerds** and the menu bar of the TV page and the TV app
+gets a **Stats for Nerds** button (or press **N** on a keyboard). It opens a see-through box over the picture that
+updates every second and stays open while you change channels; press it again, **Esc** or **Back** to close it.
+
+<p align="center"><img src="docs/screenshots/stats-for-nerds.png" alt="Stats for Nerds over an HDR10 test show: source, video and audio in, what Bumperline does, what it sends and what the player sees" width="760"></p>
+
+| Part | What it shows |
+| --- | --- |
+| **Now playing** | The channel, what's on (show, filler, commercial, bumper or slate) and how far into it. |
+| **Source** | Where it comes from (Jellyfin, Emby, Plex, a folder, YouTube), how Bumperline reads it (the file directly, streamed from the media server, through the YouTube relay, or a downloaded copy) and the address, with keys and passwords taken out. |
+| **Video in / Audio in** | What ffprobe finds in the file: container and size, codec, profile and level, resolution, frame rate, interlacing, bitrate, dynamic range (SDR, HDR10, HDR10+, HLG, Dolby Vision and its profile, with the mastering brightness and MaxCLL / MaxFALL), colour primaries, transfer, range and bit depth, what the media server says about it, and the audio track in use. |
+| **Bumperline does** | Whether HDR is tone-mapped to SDR, decoding on the CPU or the graphics card, burned-in subtitles, and what happens to the sound. |
+| **Sending** | The encoder, preset, resolution, frame rate and target bitrate, the bitrate actually being sent, the encoding speed (1.00× is real time; below that viewers buffer), and who's watching. |
+| **This player** | What this TV or browser gets: picture size, codecs, screen size, frames shown and dropped, the buffer, the download speed. |
+
+It's off by default, and when it's off the server doesn't answer for it either. Reading a file's details takes a
+moment the first time (the box says *Reading the file…*); YouTube shows what YouTube says about the format instead,
+so the video isn't fetched an extra time.
+
 ### Screen off and sleep channels
 
 **🌙 Screen off** turns the picture pitch black while the sound keeps playing. It's on the control bar, and also the
@@ -1793,7 +1817,12 @@ A new language also needs an entry in `LANGS` and `LOCALES` in `jfbroadcast/i18n
 - **Graphics device (Linux VAAPI)**: **Automatic** picks the AMD graphics if the computer has them, else Intel. On a
   computer with both a processor's built-in graphics and a graphics card, choose the one you want from the list.
 - **Speed preset**: faster presets use less CPU.
-- **Deinterlace old TV recordings** and **Convert HDR to SDR** (tone mapping).
+- **Deinterlace old TV recordings** and **Convert HDR to SDR**: HDR10, HDR10+, HLG and Dolby Vision with an HDR10 or HLG
+  base are tone-mapped so they don't look grey and washed out on the channel (which is SDR, like all TV). Everything up
+  to normal white keeps its brightness and only highlights are squeezed in. When the media server says which kind of HDR
+  a file is, files without colour tags work too. Dolby Vision profile 5 (no HDR10 base, mostly from streaming rips)
+  can't be converted correctly and shows odd colours. [Stats for Nerds](#stats-for-nerds) shows what a show is and
+  what's done to it.
 
 **Media access & tools**
 
@@ -1808,6 +1837,9 @@ A new language also needs an entry in `LANGS` and `LOCALES` in `jfbroadcast/i18n
 
 **⏭ Skip button**: whether viewers can skip, and how often. See [Picking subtitles and
 skipping](#picking-subtitles-and-skipping).
+
+**🤓 Stats for Nerds**: the technical details box on the TV page and in the TV app (off by default). See
+[Stats for Nerds](#stats-for-nerds).
 
 **Chromecast**
 
@@ -2017,6 +2049,13 @@ can't be read, playback problems), the address other devices are given, updates,
 password. Problems have a plain explanation and, where it can, a button that fixes them. The menu's status box shows
 how many problems there are. The check also runs by itself shortly after Bumperline starts, and writes what it finds to
 the log.
+
+A warning that's nothing to worry about can be **dismissed**, here or in the control panel: it shows as working (marked
+*Dismissed*, with **Undo**) until what it says changes. **Errors in the log** only turns yellow for three or more errors
+in a day; one or two (a show that couldn't be read, a server that was down for a moment) show in blue under *Good to
+know*. Dismissing it hides the errors so far, and it comes back when a new one is written. A browser closing the page
+in the middle of a request (for example while **Test connection** was checking a server) is no longer logged as an
+error at all.
 
 <p align="center"><img src="docs/screenshots/admin-help.png" alt="Help: the setup check, Ask for help and the log" width="760"></p>
 

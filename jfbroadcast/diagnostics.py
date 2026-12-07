@@ -377,21 +377,75 @@ def _check_log_errors(data_dir):
     p = Path(data_dir) / "broadcast.log"
     if not p.is_file():
         return None
-    cut = time.time() - 86400
+    ack = load_acks(data_dir).get("log") or {}
+    since = max(time.time() - 86400, float(ack.get("at") or 0))
     errors = []
     for line in tail_lines(p, 20000):
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ (ERROR|CRITICAL)\s+(\S+): (.*)", line)
-        if m:
-            try:
-                if time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) >= cut:
-                    errors.append(f"{m.group(3)}: {m.group(4)}"[:200])
-            except ValueError:
-                pass
+        if not m or m.group(4).startswith("setup check: "):    # (a setup check's own line: it's a check of its own)
+            continue
+        try:
+            if time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) >= since:
+                errors.append(f"{m.group(3)}: {m.group(4)}"[:200])
+        except ValueError:
+            pass
     if not errors:
+        if ack:
+            c = check("log", "Computer", "Errors in the log", OK, "None since you dismissed them.")
+            c["dismissed"] = True
+            return c
         return check("log", "Computer", "Errors in the log", OK, "None in the last day.")
-    return check("log", "Computer", "Errors in the log", WARN, f"{len(errors)} in the last day. Latest: {errors[-1]}",
+    when = "since you dismissed the last ones" if ack and since > time.time() - 86400 else "in the last day"
+    # one or two now and then is normal (a show that couldn't be read, a server that was down for a moment): say so
+    # quietly; only a run of them is worth a yellow light
+    return check("log", "Computer", "Errors in the log", WARN if len(errors) >= 3 else INFO,
+                 f"{len(errors)} {when}. Latest: {errors[-1]}",
                  "Some are harmless (a show that couldn't be read, a server that was down for a moment). If something "
-                 "isn't working, send the diagnostic report.", {"link": "#/help/log", "label": "Show the log"})
+                 "isn't working, send the diagnostic report. Dismiss hides these until a new one comes.",
+                 {"link": "#/help/log", "label": "Show the log"})
+
+
+# ------------------------------------------------------------------------------------------------ dismissed checks
+def _acks_file(data_dir):
+    return Path(data_dir) / "state" / "dismissed.json"
+
+
+def load_acks(data_dir):
+    """Checks the user dismissed: {check id: {"at": time, "detail": what it said then}}."""
+    try:
+        d = json.loads(_acks_file(data_dir).read_text("utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_ack(data_dir, cid, detail="", undo=False):
+    cid = str(cid or "")[:80]
+    if not cid:
+        raise ValueError("which check?")
+    acks = load_acks(data_dir)
+    if undo:
+        acks.pop(cid, None)
+    else:
+        acks[cid] = {"at": time.time(), "detail": str(detail or "")[:2000]}
+    f = _acks_file(data_dir)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(acks, indent=1), "utf-8")
+    os.replace(tmp, f)
+    log.info("setup check %s %s", cid, "shown again" if undo else "dismissed")
+    return acks
+
+
+def apply_acks(data_dir, checks):
+    """A dismissed warning shows as fine (with Undo) for as long as it says the same thing; if what it says changes,
+    it's back. Problems (red) can't be dismissed. The log check keeps its own count (see _check_log_errors)."""
+    acks = load_acks(data_dir)
+    for c in checks:
+        a = acks.get(c.get("id"))
+        if a and c["id"] != "log" and c["status"] in (WARN, INFO) and a.get("detail") == c.get("detail"):
+            c.update(status=OK, dismissed=True, was=c["status"], fix=None)
+    return checks
 
 
 def _check_memory():
@@ -446,7 +500,7 @@ def basic_checks(data_dir, port=8420, settings=None):
     funcs = [_check_python, _check_packages, lambda: _check_ffmpeg(_find_ffmpeg(data_dir, settings)),
              lambda: _check_data(data_dir), lambda: _check_firewall(port), _check_startup, internet, _check_timezone,
              lambda: _check_crashes(data_dir), lambda: _check_log_errors(data_dir), _check_memory]
-    return _parallel(funcs)
+    return apply_acks(data_dir, _parallel(funcs))
 
 
 # ------------------------------------------------------------------------------------------------ server checks
@@ -459,7 +513,7 @@ def app_checks(app):
         funcs.append(lambda kind=kind: _check_server(app, kind))
     if not app.media.configured():
         funcs.append(lambda: _check_nothing(app))
-    out = _parallel(funcs, timeout=25)
+    out = apply_acks(app.store.data_dir, _parallel(funcs, timeout=25))
     order = ["Video", "Shows", "Channels", "Network", "Computer"]
     out.sort(key=lambda c: (order.index(c["group"]) if c["group"] in order else 9,
                             {FAIL: 0, WARN: 1, INFO: 2, OK: 3}[c["status"]]))

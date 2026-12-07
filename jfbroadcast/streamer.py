@@ -317,6 +317,7 @@ class Play:
         self.proc, self.entry, self.offset, self.duration, self.ts, self.kind = proc, entry, offset, duration, ts, kind
         self.next_at = entry["s"] + entry["d"]          # schedule time of the entry that follows this one
         self.local = None                               # a YouTube video playing from its downloaded copy (path)
+        self.detail, self.label = None, kind            # what's playing and how (Stats for Nerds)
 
     def media_elapsed(self, now=None):
         return ((now or time.time()) - self.proc.first_byte) if self.proc.first_byte else 0.0
@@ -334,6 +335,20 @@ def _lang_match(a, b):
     return bool(a and b) and (a == b or _LANG_ALIASES.get(a, a[:2]) == _LANG_ALIASES.get(b, b[:2]))
 
 
+def hdr_kind(video):
+    """From a media server's video stream: False (SDR), "pq" (HDR10, HDR10+, Dolby Vision on PQ), "hlg", or True
+    (HDR of a kind it didn't say: go by the file's own colour tags)."""
+    rng, typ = str(video.get("VideoRange") or "").upper(), str(video.get("VideoRangeType") or "").upper()
+    trc = str(video.get("ColorTransfer") or "").lower()
+    if "WITHSDR" in typ:                      # Dolby Vision on an SDR base layer: the picture is SDR
+        return False
+    if "HLG" in typ or trc == "arib-std-b67":
+        return "hlg"
+    if "HDR10" in typ or "DOVI" in typ or trc == "smpte2084":
+        return "pq"
+    return True if "HDR" in rng or "HDR" in typ else False
+
+
 def pick_music(path):
     if not path:
         return None
@@ -343,6 +358,136 @@ def pick_music(path):
     if p.is_dir():
         files = [str(f) for f in p.rglob("*") if f.suffix.lower() in AUDIO_EXT]
         return random.choice(files) if files else None
+    return None
+
+
+_probes = {}                 # Stats for Nerds: what ffprobe found in a show's file, by address
+_probes_lock = threading.Lock()
+
+
+def public_address(u):
+    """A media address as Stats for Nerds shows it: no user name, password, key or token."""
+    u = scrub(str(u or ""))
+    return re.sub(r"(?i)([?&](?:api_?key|x-plex-token|x-emby-token|token|access_token|sig|signature|key|lsig)=)[^&]+",
+                  r"\1…", u)
+
+
+def _frac(v):
+    try:
+        a, _, b = str(v).partition("/")
+        return round(float(a) / float(b or 1), 3) if float(b or 1) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def hdr_format(v):
+    """The dynamic range of an ffprobe video stream, in the words people look for: SDR, HDR10, HLG, Dolby Vision."""
+    trc = (v.get("color_transfer") or "").lower()
+    sides = {(sd.get("side_data_type") or ""): sd for sd in v.get("side_data_list") or []}
+    dv = sides.get("DOVI configuration record")
+    if dv:
+        base = {1: "HDR10", 2: "SDR", 4: "HLG", 6: "Blu-ray HDR10"}.get(_int(dv.get("dv_bl_signal_compatibility_id")))
+        return f"Dolby Vision {dv.get('dv_profile')}" + (f".{dv.get('dv_bl_signal_compatibility_id')}" if base else "") + \
+            (f" ({base} base)" if base else " (no HDR10 base layer)")
+    if trc == "smpte2084":
+        return "HDR10"
+    if trc == "arib-std-b67":
+        return "HLG"
+    if not trc or trc == "unknown":
+        return "SDR (not tagged)"
+    return "SDR" if trc in ("bt709", "bt601", "smpte170m", "bt470bg", "iec61966-2-1", "gamma22", "gamma28") else trc
+
+
+def summarize_probe(d):
+    fmt = d.get("format") or {}
+    out = {"container": fmt.get("format_long_name") or fmt.get("format_name") or "",
+           "bitrate": _int(fmt.get("bit_rate")), "size": _int(fmt.get("size")), "duration": _frac(fmt.get("duration"))}
+    for st in d.get("streams") or []:
+        t, disp = st.get("codec_type"), st.get("disposition") or {}
+        if t == "video" and not disp.get("attached_pic") and "video" not in out:
+            sides = {(sd.get("side_data_type") or ""): sd for sd in st.get("side_data_list") or []}
+            md, cll = sides.get("Mastering display metadata") or {}, sides.get("Content light level metadata") or {}
+            pix = st.get("pix_fmt") or ""
+            depth = _int(st.get("bits_per_raw_sample")) or (12 if "12" in pix else 10 if "10" in pix else 8 if pix else None)
+            out["video"] = {"codec": st.get("codec_name"), "profile": st.get("profile"), "level": st.get("level"),
+                            "width": st.get("width"), "height": st.get("height"),
+                            "fps": _frac(st.get("avg_frame_rate")) or _frac(st.get("r_frame_rate")),
+                            "pix_fmt": pix, "depth": depth, "bitrate": _int(st.get("bit_rate")),
+                            "range": st.get("color_range"), "primaries": st.get("color_primaries"),
+                            "transfer": st.get("color_transfer"), "matrix": st.get("color_space"),
+                            "scan": st.get("field_order"), "hdr": hdr_format(st),
+                            "max_nits": _frac(md.get("max_luminance")), "max_cll": _int(cll.get("max_content")),
+                            "max_fall": _int(cll.get("max_average"))}
+        elif t == "audio":
+            out.setdefault("audio", []).append({"codec": st.get("codec_name"), "profile": st.get("profile"),
+                                                "channels": st.get("channels"), "layout": st.get("channel_layout"),
+                                                "rate": _int(st.get("sample_rate")), "bitrate": _int(st.get("bit_rate")),
+                                                "lang": (st.get("tags") or {}).get("language") or ""})
+        elif t == "subtitle":
+            out["subtitles"] = out.get("subtitles", 0) + 1
+    return out
+
+
+def frame_hdr(v, d):
+    """Add what the first picture says about its HDR (mastering levels, HDR10+, Dolby Vision) to a probed stream."""
+    for fr in (d.get("frames") or [])[:1]:
+        for sd in fr.get("side_data_list") or []:
+            t = sd.get("side_data_type") or ""
+            if t == "Mastering display metadata" and not v.get("max_nits"):
+                v["max_nits"] = _frac(sd.get("max_luminance"))
+                if v.get("hdr", "").startswith("SDR (not tagged)"):
+                    v["hdr"] = "Not tagged, but has HDR10 metadata"
+            elif t == "Content light level metadata" and not v.get("max_cll"):
+                v["max_cll"], v["max_fall"] = _int(sd.get("max_content")), _int(sd.get("max_average"))
+            elif "2094-40" in t and v.get("hdr") == "HDR10":
+                v["hdr"] = "HDR10+"
+            elif t.startswith("Dolby Vision") and not v.get("hdr", "").startswith("Dolby"):
+                v["hdr"] = "Dolby Vision (" + v.get("hdr", "") + " base)"
+
+
+def probe_source(ffmpeg, src, headers=None):
+    """ffprobe of the address ffmpeg reads (once per address, in the background): None while it runs."""
+    from .localfiles import ffprobe_for
+    key = str(src)
+    with _probes_lock:
+        hit = _probes.get(key)
+        if hit is not None or key in _probes:
+            return hit
+        _probes[key] = None
+        while len(_probes) > 40:
+            _probes.pop(next(iter(_probes)))
+
+    def run():
+        fp = ffprobe_for(ffmpeg)
+        res = {"error": "ffprobe isn't installed next to ffmpeg"}
+        if fp:
+            base = [fp, "-v", "error", "-print_format", "json"]
+            if key.startswith("http"):
+                base += ["-rw_timeout", "15000000"] + (["-headers", headers] if headers else [])
+            cmd = base + ["-show_format", "-show_streams"]
+            try:
+                r = subprocess.run(cmd + ["-i", key], capture_output=True, timeout=40, creationflags=NO_WINDOW)
+                res = summarize_probe(json.loads(r.stdout or b"{}")) if r.returncode == 0 else \
+                    {"error": scrub((r.stderr.decode("utf-8", "replace").strip().splitlines() or ["unreadable"])[-1])[:160]}
+                if res.get("video") and res["video"]["hdr"] != "SDR":
+                    # HDR details are often only in the picture itself (HDR10+, and the mastering levels in many files)
+                    r = subprocess.run(base + ["-select_streams", "v:0", "-read_intervals", "%+#1", "-show_frames",
+                                                   "-show_entries", "frame=side_data_list", "-i", key],
+                                       capture_output=True, timeout=40, creationflags=NO_WINDOW)
+                    if r.returncode == 0:
+                        frame_hdr(res["video"], json.loads(r.stdout or b"{}"))
+            except (subprocess.TimeoutExpired, OSError, ValueError) as e:
+                res = {"error": f"ffprobe: {e}"[:160]}
+        with _probes_lock:
+            _probes[key] = res
+    threading.Thread(target=run, daemon=True, name="nerd-probe").start()
     return None
 
 
@@ -423,6 +568,36 @@ class BaseSession(threading.Thread):
                             "a lower resolution, or a GPU encoder in Settings.", self.ch.get("number"), self.speed)
 
 
+    def nerd_stats(self):
+        """Stats for Nerds: how this channel is being made and sent (raw values; the TV page words them)."""
+        st, b, now = self.app.store.settings, self.app.builder(), time.time()
+        proc = getattr(self, "cur_proc", None)
+        samples = self.__dict__.setdefault("_nerd_rate", deque(maxlen=60))
+        samples.append((now, self.broadcast.total))
+        while len(samples) > 2 and now - samples[0][0] > 10:
+            samples.popleft()
+        rate = None
+        if samples[-1][0] - samples[0][0] >= 1.5:
+            rate = (samples[-1][1] - samples[0][1]) * 8 / (samples[-1][0] - samples[0][0])
+        elif proc and proc.first_byte and now - proc.first_byte > 1:
+            rate = proc.bytes * 8 / (now - proc.first_byte)
+        from .ffmpeg import encoder_args
+        venc = encoder_args(st)[2]
+        preset = next((venc[i + 1] for i, a in enumerate(venc[:-1]) if a in ("-preset", "-quality")), "")
+        waiting = proc.waiting_since if proc else None
+        return {"channel": {"name": self.ch.get("name"), "number": self.ch.get("number"), "type": self.ch.get("type") or ""},
+                "output": {"encoder": st.get("video_encoder") or "libx264", "preset": preset,
+                           "width": b.W, "height": b.H, "fps": b.fps,
+                           "video_kbps": int(st.get("video_bitrate_kbps") or 4000),
+                           "audio_kbps": int(st.get("audio_bitrate_kbps") or 192),
+                           "measured_kbps": round(rate / 1000) if rate else None,
+                           "speed": getattr(self, "speed", None),
+                           "waiting": round(now - waiting, 1) if waiting and proc.first_byte else None,
+                           "hw_decode": bool(st.get("hw_decode")), "deinterlace": bool(st.get("deinterlace", True)),
+                           "uptime": round(now - self.started_at)},
+                "viewers": [w.get("label") if isinstance(w, dict) else str(w) for w in list(self.broadcast.who.values())]}
+
+
 class ChannelSession(BaseSession):
     def __init__(self, app, ch):
         super().__init__(app, ch)
@@ -437,6 +612,51 @@ class ChannelSession(BaseSession):
     # ------------------------------------------------------------------ helpers
     def _channel(self):
         return self.app.store.channel(self.cid) or self.ch
+
+    def nerd_stats(self):
+        out = super().nerd_stats()
+        play = getattr(self, "last_play", None)
+        if not play:
+            return out
+        now = time.time()
+        d = getattr(play, "detail", None)
+        e = play.entry
+        out["playing"] = {"kind": play.kind, "label": getattr(play, "label", ""),
+                          "position": round(play.offset + e.get("o", 0.0) + play.media_elapsed(now), 1),
+                          "segment": round(play.duration, 1), "hw_decode": bool(getattr(play, "hwdec", False))}
+        if not d:
+            out["playing"]["title"] = (e.get("i") or {}).get("title") if e.get("i") else None
+            return out
+        item, info, yt = d["item"], d["info"], d.get("yt") or {}
+        out["playing"].update(title=item.get("title"), id=item.get("id"), year=item.get("year"))
+        st = self.app.store.settings
+        from .mediaservers import split_id
+        server = "youtube" if youtube.is_youtube(item) else split_id(item.get("id"))[0]
+        src, local = str(d["src"] or ""), not str(d["src"] or "").startswith("http")
+        how = ("download" if youtube.is_youtube(item) and getattr(play, "local", None) else
+               "relay" if "/ytrelay/" in src else "youtube" if youtube.is_youtube(item) else
+               "file" if local else "stream")
+        sub = d.get("sub") or {}
+        out["source"] = {"server": server, "how": how, "address": public_address(src),
+                         "audio_address": public_address(d["audio_src"]) if d.get("audio_src") else None,
+                         "server_says": info.get("server_video") or {}, "container": info.get("container") or ""}
+        out["processing"] = {"hdr": d["hdr"], "tonemap": bool(d["hdr"]) and bool(st.get("tonemap_hdr", True)),
+                             "audio_track": info.get("audio_index"), "audio_lang": info.get("audio_lang") or "",
+                             "has_audio": info.get("has_audio", True),
+                             "subtitles": ({"kind": sub.get("kind"), "title": sub.get("title") or sub.get("lang") or ""}
+                                           if sub else None),
+                             "loudnorm": bool(self._channel().get("normalize_audio"))}
+        if yt and how in ("relay", "youtube"):
+            # the relay is this server: don't make it fetch the video once more just to look at it
+            out["probe"] = {"video": {"codec": yt.get("vcodec"), "width": yt.get("width"), "height": yt.get("height"),
+                                      "fps": yt.get("fps"), "bitrate": int(yt["vbr"] * 1000) if yt.get("vbr") else None,
+                                      "hdr": yt.get("dynamic_range") or "SDR"},
+                            "audio": [{"codec": yt.get("acodec"), "bitrate": int(yt["abr"] * 1000) if yt.get("abr") else None,
+                                       "rate": yt.get("asr"), "channels": yt.get("achannels")}],
+                            "container": f"YouTube format {yt.get('format') or ''}".strip()}
+        else:
+            out["probe"] = probe_source(self.app.ffmpeg_path(), src, d.get("headers"))
+        return out
 
     def _item_info(self, item):
         """Which audio track to use, whether there is audio, and whether the video is HDR."""
@@ -479,9 +699,11 @@ class ChannelSession(BaseSession):
                              "path": s.get("Path") or ""}
                             for s in streams if s.get("Type") == "Subtitle"]
             video = next((s for s in streams if s.get("Type") == "Video"), {})
-            vr = f"{video.get('VideoRange', '')} {video.get('VideoRangeType', '')}".upper()
-            info["hdr"] = "HDR" in vr or "DOVI" in vr or "HLG" in vr
+            info["hdr"] = hdr_kind(video)
             info["vcodec"] = (video.get("Codec") or "").lower()
+            info["server_video"] = {k: video.get(k) for k in ("VideoRange", "VideoRangeType", "ColorTransfer",
+                                                                "ColorPrimaries", "BitDepth") if video.get(k)}
+            info["container"] = (src0.get("Container") or "").lower()
             info["meta"] = {"artists": d.get("Artists") or ([d["AlbumArtist"]] if d.get("AlbumArtist") else []),
                             "album": d.get("Album") or "", "year": d.get("ProductionYear"),
                             "studio": ((d.get("Studios") or [{}])[0] or {}).get("Name") or ""}
@@ -826,6 +1048,7 @@ class ChannelSession(BaseSession):
     def _source(self, item, info):
         """(media address, HTTP headers, separate audio address or None, its headers)"""
         self._src_local = None
+        self._src_yt = None
         if youtube.is_youtube(item):
             H = self.app.builder().H
             f = youtube.downloaded(item, H)
@@ -835,6 +1058,7 @@ class ChannelSession(BaseSession):
                 return str(f), None, None, None
             attempt = self._yt_tries.get(item["id"], 0)
             r = youtube.resolve(item, H, attempt=attempt)
+            self._src_yt = r
             if self.app.store.settings.get("youtube_relay", True) and r.get("v_fmt"):
                 # through this server, which fetches in pieces and gets fresh addresses when YouTube refuses one
                 base, vid, cid = self.app.local_base(), youtube.video_id(item), self.cid
@@ -1050,7 +1274,10 @@ class ChannelSession(BaseSession):
                                                                  or ch.get("music_path")),
                                 **common)
                 self.logf(f"start bumper: {bumper['name']} dur={duration:.1f}s ts={ts:.1f}")
-                return Play(Proc(cmd, self.logf, f"bumper: {bumper['name']}"), entry, offset, duration, ts, kind)
+                play = Play(Proc(cmd, self.logf, f"bumper: {bumper['name']}"), entry, offset, duration, ts, kind)
+                play.detail, play.label = None, f"bumper: {bumper['name']}"
+                self.last_play, self.cur_proc = play, play.proc
+                return play
             kind = "slate"
         if kind in ("program", "filler", "commercial", "bumper"):
             item = entry["i"]
@@ -1102,9 +1329,15 @@ class ChannelSession(BaseSession):
                 sub = dict(sub, style=sub["style"].replace("MarginV=22", "MarginV=44"))   # lift subtitles above it
             if (self._channel().get("subtitles") or {}).get("mode", "off") != "off" and kind == "program":
                 self.logf(f"subtitles for {item.get('title')}: {why}")
+            hdr = info["hdr"]
+            yt = getattr(self, "_src_yt", None) or {}
+            if str(yt.get("dynamic_range") or "").upper().startswith("HDR"):     # (YouTube: normally H.264, so SDR)
+                hdr = "hlg" if "HLG" in yt["dynamic_range"].upper() else "pq"
+            detail = {"item": item, "src": src, "headers": headers, "audio_src": audio_src, "info": info, "yt": yt,
+                      "sub": sub, "hdr": hdr}
             cmd = b.segment(ch, source=src, headers=headers, audio_source=audio_src, audio_headers=audio_headers,
                             offset=offset + entry.get("o", 0.0),
-                            audio_index=info["audio_index"], has_audio=info["has_audio"], hdr=info["hdr"],
+                            audio_index=info["audio_index"], has_audio=info["has_audio"], hdr=hdr,
                             up_next=up, initial_burst=burst, subtitle=sub, credits=credits,
                             hw_decode_ok=info.get("vcodec") in HWDEC_CODECS.get(hwdec_kind(b.st), ()) and
                             item["id"] not in self.no_hwdec, **common)
@@ -1131,7 +1364,10 @@ class ChannelSession(BaseSession):
         play.subs = bool(locals().get("sub"))
         play.hwdec = "-hwaccel" in cmd
         play.local = getattr(self, "_src_local", None) if kind in ("program", "filler", "commercial", "bumper") else None
+        play.detail = locals().get("detail") if kind in ("program", "filler", "commercial") else None
+        play.label = label
         self._src_local = None
+        self.last_play, self.cur_proc = play, play.proc
         return play
 
     def _entry_after(self, ch, t):
@@ -1529,7 +1765,7 @@ class GuideSession(BaseSession):
                         self.fixer.boundary()
                     cmd = b.guide(gch, canvas_h, renderer.head_h, renderer.body_view, lay["rows_h"], lay["scroll"],
                                   float(gch.get("guide_scroll_speed") or 40), pick_music(gch.get("music_path")), ts)
-                    proc = Proc(cmd, self.logf, "guide", stdin=True)
+                    proc = self.cur_proc = Proc(cmd, self.logf, "guide", stdin=True)
                     threading.Thread(target=self._pump, args=(proc,), daemon=True).start()
                     layout_key, t_start, k = key, time.time(), 0
                 try:
@@ -1663,7 +1899,7 @@ class WeatherSession(GuideSession):
                                     label_color=hexc(readable(c["chan"], c["accent"], c["chan_text"])),
                                     label_box=hexc(c["chan"]), band=R.crawl_band, band_color=hexc(c["timebar"]),
                                     music=pick_music(ch.get("music_path")), ts_offset=ts)
-                    proc = Proc(cmd, self.logf, "weather", stdin=True)
+                    proc = self.cur_proc = Proc(cmd, self.logf, "weather", stdin=True)
                     threading.Thread(target=self._pump, args=(proc,), daemon=True).start()
                     pkey, t_start, k = pk, time.time(), 0
                 try:

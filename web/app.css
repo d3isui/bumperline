@@ -476,3 +476,7 @@ label.dim { opacity: .45; }
 
 /* ---- language menu (sidebar) */
 .langbox .langsel { width: 100%; font-size: 13px; padding: 7px 10px; }
+.citem .cacts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-self: center; }
+.citem .cacts:empty { display: none; }
+.citem .pill { font-size: 11.5px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+@media (max-width: 640px) { .citem { grid-template-columns: 22px 1fr; } .citem .cacts { grid-column: 2; justify-content: flex-start; } }

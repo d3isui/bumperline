@@ -167,7 +167,9 @@
   .check b { font-weight: 600; }
   .check .d { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
   .check .h { grid-column: 2 / 4; font-size: 13.5px; color: #c9d3ff; }
-  .check > .small, .check > .btn { align-self: center; }
+  .check > .acts { align-self: center; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .check > .acts:empty { display: none; }
+  .check .dis { font-size: 11.5px; font-weight: 600; color: var(--muted); border: 1px solid var(--line2); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
   details.okgrp { margin-top: 8px; }
   details.okgrp > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 44px;
     border-radius: var(--r); background: var(--surface2); color: var(--muted); font-weight: 600; font-size: 14px; }
@@ -245,7 +247,7 @@
     .big { font-size: 22px; }
     .ver { display: none; }
     .check { grid-template-columns: 22px minmax(0, 1fr); }
-    .check > .small, .check > .btn { grid-column: 2; justify-self: start; margin-top: 6px; }
+    .check > .acts { grid-column: 2; justify-content: flex-start; margin-top: 6px; }
     .check .h { grid-column: 2; }
     .hero-actions > * { flex: 1 1 auto; }
   }
@@ -558,6 +560,7 @@ async function poll() {
 }
 
 const LABEL = { ok: "Working", warn: "Needs attention", fail: "Problem", info: "Good to know" };
+const ackDetail = {};
 async function loadChecks() {
   if (checksBusy) return;
   checksBusy = true;
@@ -582,7 +585,13 @@ async function loadChecks() {
         ? `<button class="small" data-upd="1">${esc(c.fix ? c.fix.label : "Update")}</button>`
         : c.fix ? (c.fix.action ? `<button class="small" data-fix="${esc(c.fix.action)}">${esc(c.fix.label)}</button>`
         : S && S.status === "running" ? `<a class="btn small" href="${esc(S.admin + c.fix.link)}" target="_blank" rel="noopener">${esc(c.fix.label)}</a>` : "") : "";
-      return `<div class="check ${c.status}"><span class="ic" role="img" aria-label="${LABEL[c.status]}">${ICON[c.status]}</span><div><b>${esc(c.title)}</b><div class="d">${esc(c.detail)}</div></div>${fix}
+      ackDetail[c.id] = c.detail;
+      // a warning that's nothing to worry about can be dismissed: it turns green until what it says changes
+      const ack = c.status === "warn" || c.status === "info"
+        ? `<button class="small ghost" data-ack="${esc(c.id)}" title="Hide this until something changes">Dismiss</button>`
+        : c.dismissed ? `<button class="small ghost" data-unack="${esc(c.id)}" title="Show this again">Undo</button>` : "";
+      return `<div class="check ${c.status}"><span class="ic" role="img" aria-label="${LABEL[c.status]}">${ICON[c.status]}</span><div><b>${esc(c.title)}</b>` +
+        `${c.dismissed ? ' <span class="dis">Dismissed</span>' : ""}<div class="d">${esc(c.detail)}</div></div><span class="acts">${fix}${ack}</span>
         ${c.status !== "ok" && c.help ? `<div class="h">${esc(c.help)}</div>` : ""}</div>`;
     };
     const sorted = [...cs].sort((a, b) => order[a.status] - order[b.status]);
@@ -597,6 +606,12 @@ async function loadChecks() {
       `<span class="count ok"><b>${oks.length}</b></span><span class="chev">${ICON.chev}</span></summary><div class="checks">${oks.map(item).join("")}</div></details>`;
     $("#checks").innerHTML = html;
     document.querySelectorAll("[data-upd]").forEach((b) => (b.onclick = installUpdate));
+    document.querySelectorAll("[data-ack], [data-unack]").forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      const id = b.dataset.ack || b.dataset.unack;
+      await act("ack", { id, detail: ackDetail[id], undo: !!b.dataset.unack });
+      loadChecks();
+    }));
     document.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = async () => {
       b.disabled = true; b.innerHTML = '<span class="spin"></span> ' + b.textContent;
       const a = b.dataset.fix;

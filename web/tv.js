@@ -583,6 +583,7 @@ function action(a) {
   else if (a === "subs") openSubs();
   else if (a === "viz") openViz();
   else if (a === "skip") doSkip();
+  else if (a === "nerds") toggleNerds();
   else if (a === "profile") profileMenu();
   else if (a === "full") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
 }
@@ -649,6 +650,7 @@ window.tvBack = () => {        // true = handled; false = let the app close
   if ($("#subpick").classList.contains("on")) { closeSubs(); return true; }
   if ($("#vizpick").classList.contains("on")) { closeViz(); return true; }
   if (barOpen() && APP) { hideUI(); return true; }
+  if (nerdsOpen()) { closeNerds(); return true; }
   if (dark) { screenOff(false); return true; }
   if ($("#castpick").classList.contains("on")) { $("#castpick").classList.remove("on"); return true; }
   if ($("#guide").classList.contains("on")) { toggleGuide(false); return true; }
@@ -696,11 +698,12 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.key === "v" || e.key === "V") return closeViz();
     if (e.key === "Enter") return;
   }
+  if (e.key === "Escape" && nerdsOpen() && !$("#guide").classList.contains("on") && !$("#castpick").classList.contains("on")) return closeNerds();
   if (e.key === "Escape") { $("#castpick").classList.remove("on"); return toggleGuide(false); }
   const map = { ArrowUp: "up", PageUp: "up", ArrowDown: "down", PageDown: "down", g: "guide", G: "guide",
     "+": "volup", "=": "volup", "]": "volup", "-": "voldown", "_": "voldown", "[": "voldown",
     AudioVolumeUp: "volup", AudioVolumeDown: "voldown", AudioVolumeMute: "mute",
-    i: "info", I: "info", m: "mute", M: "mute", f: "full", F: "full", c: "cast", C: "cast", s: "subs", S: "subs", v: "viz", V: "viz", Enter: "info" };
+    i: "info", I: "info", m: "mute", M: "mute", f: "full", F: "full", c: "cast", C: "cast", s: "subs", S: "subs", v: "viz", V: "viz", n: "nerds", N: "nerds", Enter: "info" };
   if (/^[0-9]$/.test(e.key)) return numberKey(e.key);
   if (map[e.key]) { e.preventDefault(); action(map[e.key]); }
 });
@@ -708,7 +711,7 @@ $$("#controls button, #remote button[data-a]").forEach((b) => (b.onclick = (e) =
   e.stopPropagation(); haptic();
   const a = b.dataset.a;
   // on the TV app, buttons that open something else put the menu bar away
-  if (APP && ["guide", "info", "subs", "viz", "profile", "screen"].includes(a)) hideUI();
+  if (APP && ["guide", "info", "subs", "viz", "profile", "screen", "nerds"].includes(a)) hideUI();
   else if (b.closest("#controls")) showUI();
   action(a);
 }));
@@ -919,8 +922,8 @@ function drawSubs(d, ch) {
 }
 let skipInfo = null, skipArmed = 0;
 async function loadSkip() {
-  try { skipInfo = (await tvapi("GET", "remote")).skip; } catch { }
-  drawSkip();
+  try { const d = await tvapi("GET", "remote"); skipInfo = d.skip; nerdsAllowed = !!d.nerds; } catch { }
+  drawSkip(); drawNerdsBtn();
 }
 function drawSkip() {
   const off = !skipInfo || skipInfo.mode === "off";
@@ -928,6 +931,165 @@ function drawSkip() {
   $("#rskip").style.display = off ? "none" : "";
   const lbl = skipInfo && skipInfo.mode === "limited" ? `Skip · ${skipInfo.left}` : "Skip";
   $("#skiplbl").textContent = lbl; $("#rskip span").textContent = lbl;
+}
+// ---------------------------------------------------------------- Stats for Nerds (turned on in Settings)
+let nerdsAllowed = false, nerdsData = null, nerdsFor = null, nerdsTimer = null, nerdsFetchAt = 0, nerdsErr = "";
+const nerdsOpen = () => $("#nerds").classList.contains("on");
+function drawNerdsBtn() {
+  $("#nerdsbtn").style.display = nerdsAllowed && !REMOTE_ONLY ? "" : "none";
+  if (!nerdsAllowed && nerdsOpen()) closeNerds();
+}
+function toggleNerds() { nerdsOpen() ? closeNerds() : openNerds(); }
+function openNerds() {
+  if (!nerdsAllowed) return;
+  $("#nerds").classList.add("on");
+  $("#nerds .nh b").textContent = T_("Stats for Nerds"); $("#nerdsx").setAttribute("aria-label", T_("Close"));
+  nerdsData = null; nerdsFetchAt = 0; nerdsErr = "";
+  nerdsTick();
+  clearInterval(nerdsTimer); nerdsTimer = setInterval(nerdsTick, 1000);
+}
+function closeNerds() { $("#nerds").classList.remove("on"); clearInterval(nerdsTimer); nerdsTimer = null; }
+$("#nerdsx").onclick = closeNerds;
+async function nerdsTick() {
+  const ch = tvChannel();
+  if (!ch) return;
+  if (nerdsFor !== ch.id) { nerdsFor = ch.id; nerdsData = null; nerdsFetchAt = 0; }
+  if (Date.now() - nerdsFetchAt > 2000) {
+    nerdsFetchAt = Date.now();
+    try { nerdsData = await tvapi("GET", "stats/" + encodeURIComponent(ch.id)); nerdsErr = ""; }
+    catch (e) { nerdsErr = e.message; if (e.data && /turned off/.test(e.message)) { nerdsAllowed = false; drawNerdsBtn(); return; } }
+  }
+  if (nerdsOpen()) drawNerds();
+}
+const T_ = (s, ...v) => (window.t ? window.t(s, ...v) : s.replace(/\{(\d)\}/g, (m, n) => v[n] ?? m));
+const nEsc = (x) => esc(x == null ? "" : String(x));
+function nRate(bps) {
+  if (!bps && bps !== 0) return "";
+  return bps >= 1e6 ? `${(bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1)} Mb/s` : `${Math.round(bps / 1e3)} kb/s`;
+}
+function nSize(b) { return !b ? "" : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`; }
+function nTime(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+}
+const VCODEC = { h264: "H.264 (AVC)", hevc: "HEVC (H.265)", av1: "AV1", vp9: "VP9", vp8: "VP8", mpeg2video: "MPEG-2", mpeg4: "MPEG-4 Part 2",
+  vc1: "VC-1", wmv3: "WMV 9", prores: "ProRes", mjpeg: "Motion JPEG" };
+const ACODEC = { aac: "AAC", ac3: "Dolby Digital (AC-3)", eac3: "Dolby Digital Plus (E-AC-3)", truehd: "Dolby TrueHD", dts: "DTS",
+  flac: "FLAC", opus: "Opus", mp3: "MP3", mp2: "MP2", vorbis: "Vorbis", alac: "ALAC", pcm_s16le: "PCM 16-bit", pcm_s24le: "PCM 24-bit" };
+const ENC = { libx264: "CPU (libx264)", h264_nvenc: "NVIDIA NVENC", h264_qsv: "Intel Quick Sync", h264_amf: "AMD AMF",
+  h264_vaapi: "VAAPI (Intel/AMD)", h264_videotoolbox: "Apple VideoToolbox" };
+const TRC = { smpte2084: "PQ (SMPTE 2084)", "arib-std-b67": "HLG", bt709: "BT.709", smpte170m: "BT.601", bt470bg: "BT.601", "iec61966-2-1": "sRGB" };
+function vcodec(c) {
+  if (!c) return "";
+  const base = String(c).split(".")[0].toLowerCase();
+  const yt = { avc1: "h264", hev1: "hevc", hvc1: "hevc", vp09: "vp9", av01: "av1" }[base];
+  return VCODEC[yt || base] ? VCODEC[yt || base] + (yt ? ` · ${c}` : "") : String(c);
+}
+function acodec(c) { if (!c) return ""; const base = String(c).split(".")[0].toLowerCase(); return ACODEC[base === "mp4a" ? "aac" : base] || String(c); }
+function channelsText(a) {
+  if (!a) return "";
+  const n = a.channels;
+  const lay = a.layout ? String(a.layout).replace("(side)", "") : n === 1 ? "mono" : n === 2 ? "stereo" : n ? `${n} ch` : "";
+  return lay;
+}
+function drawNerds() {
+  let rows = [];
+  const cols = [rows];
+  const sec = (title) => rows.push(`<tr class="sec"><td colspan="2">${nEsc(T_(title))}</td></tr>`);
+  const nextCol = () => { rows = []; cols.push(rows); };
+  const row = (label, html) => { if (html !== "" && html != null) rows.push(`<tr><th>${nEsc(T_(label))}</th><td>${html}</td></tr>`); };
+  const ch = tvChannel(), d = nerdsData;
+  sec("Now playing");
+  row("Channel", nEsc(`${ch ? ch.number : ""} · ${ch ? ch.name : ""}`));
+  if (nerdsErr) row("Server", `<span class="bad">${nEsc(nerdsErr)}</span>`);
+  if (!d) row("Server", `<span class="dim">${nEsc(T_("Asking the server…"))}</span>`);
+  else if (!d.running) row("Server", `<span class="dim">${nEsc(T_("This channel isn't running right now"))}</span>`);
+  if (d && d.running) {
+    const p = d.playing || {}, s = d.source, pr = d.probe, proc = d.processing || {}, o = d.output || {};
+    const special = (d.channel || {}).type === "guide" ? "guide" : (d.channel || {}).type === "weather" ? "weather" : "";
+    const KIND = { program: "TV show", filler: "Filler", commercial: "Commercial", bumper: "Bumper", slate: "Slate", error: "Slate" };
+    if (special) row("Playing", nEsc(T_(special === "guide" ? "The guide, drawn by Bumperline (one picture a second, scrolled by ffmpeg)"
+      : "The weather, drawn by Bumperline (one picture a second)")));
+    else if (p.kind) row("Playing", `${nEsc(T_(KIND[p.kind] || p.kind))}${p.title ? " · " + nEsc(p.title) : ""}`);
+    if (p.kind && !special) row("Position", nEsc(T_("{0} into this item", nTime(p.position))));
+    if (s) {
+      sec("Source");
+      const FROM = { jellyfin: "Jellyfin", emby: "Emby", plex: "Plex", files: T_("Folders"), youtube: "YouTube" };
+      row("Comes from", nEsc(FROM[s.server] || s.server));
+      const HOW = { file: "Read straight from the file (direct path)", stream: "The original file, streamed from the media server (no transcoding there)",
+        relay: "YouTube, through this server's relay", youtube: "Straight from YouTube", download: "YouTube, from the downloaded copy" };
+      row("How", nEsc(T_(HOW[s.how] || s.how)));
+      row("Location", `<span class="dim">${nEsc(s.address)}</span>`);
+      if (s.audio_address) row("Sound from", `<span class="dim">${nEsc(s.audio_address)}</span>`);
+      if (pr === null) row("File", `<span class="dim">${nEsc(T_("Reading the file…"))}</span>`);
+      else if (pr && pr.error) row("File", `<span class="warn">${nEsc(T_("Couldn't read it: {0}", pr.error))}</span>`);
+      if (pr && !pr.error) {
+        row("Container", nEsc([pr.container, nSize(pr.size), pr.bitrate ? T_("{0} overall", nRate(pr.bitrate)) : ""].filter(Boolean).join(" · ")));
+        const v = pr.video;
+        if (v) {
+          sec("Video in");
+          row("Codec", nEsc([vcodec(v.codec), v.profile, v.level && v.level > 0 && /h264|hevc/.test(v.codec || "") ? `L${(v.level / (v.codec === "hevc" ? 30 : 10)).toFixed(1).replace(/\.0$/, "")}` : ""].filter(Boolean).join(" · ")));
+          row("Resolution", nEsc([v.width && v.height ? `${v.width}×${v.height}` : "", v.fps ? `${+(+v.fps).toFixed(3)} fps` : "",
+            v.scan && v.scan !== "progressive" && v.scan !== "unknown" ? T_("interlaced ({0})", v.scan) : v.scan === "progressive" ? T_("progressive") : ""].filter(Boolean).join(" · ")));
+          if (v.bitrate) row("Bitrate", nEsc(nRate(v.bitrate)));
+          const hdr = v.hdr || "SDR", isHdr = !/^SDR/.test(hdr);
+          const meta = [v.max_nits ? T_("mastered at {0} nits", Math.round(v.max_nits)) : "", v.max_cll ? `MaxCLL ${v.max_cll}` : "", v.max_fall ? `MaxFALL ${v.max_fall}` : ""].filter(Boolean).join(" · ");
+          row("Dynamic range", `<span class="${isHdr ? "warn" : ""}">${nEsc(hdr)}</span>${meta ? ` <span class="dim">${nEsc(meta)}</span>` : ""}`);
+          if (v.transfer || v.primaries || v.pix_fmt) row("Colour", nEsc([v.primaries ? (v.primaries === "bt2020" ? "BT.2020" : v.primaries === "bt709" ? "BT.709" : v.primaries) : "",
+            TRC[v.transfer] || v.transfer || "", v.range ? T_(v.range === "pc" ? "full range" : "limited range") : "",
+            v.depth ? `${v.depth}-bit` : "", v.pix_fmt || ""].filter(Boolean).join(" · ")));
+        }
+        const sv = s.server_says || {};
+        if (sv.VideoRangeType || sv.VideoRange) row("Media server says", nEsc([sv.VideoRange, sv.VideoRangeType].filter(Boolean).join(" · ")));
+        const auds = pr.audio || [];
+        if (auds.length) {
+          sec("Audio in");
+          const used = proc.audio_track != null && auds[proc.audio_track] ? proc.audio_track : 0;
+          const a = auds[used];
+          row("Track", nEsc([`${used + 1}/${auds.length}`, a.lang, acodec(a.codec), a.profile && a.profile !== "LC" ? a.profile : "",
+            channelsText(a), a.rate ? `${(a.rate / 1000).toFixed(a.rate % 1000 ? 1 : 0)} kHz` : "", a.bitrate ? nRate(a.bitrate) : ""].filter(Boolean).join(" · ")));
+        }
+        if (pr.subtitles) row("Subtitle tracks", nEsc(pr.subtitles));
+      }
+      nextCol();
+      sec("Bumperline does");
+      const hdrIn = proc.hdr;
+      row("HDR", hdrIn ? (proc.tonemap ? `<span class="ok">${nEsc(T_("Tone-mapped to SDR (zscale + tonemap mobius)"))}</span>${hdrIn === "pq" || hdrIn === "hlg" ? ` <span class="dim">${nEsc(hdrIn.toUpperCase())}</span>` : ""}`
+        : `<span class="warn">${nEsc(T_("Passed through as is (Convert HDR to SDR is off): colours look washed out"))}</span>`)
+        : nEsc(T_("Nothing to do (SDR)")));
+      row("Decoding", nEsc(p.hw_decode ? T_("Graphics card") : T_("CPU")));
+      row("Subtitles", nEsc(proc.subtitles ? T_("Burned in: {0}", proc.subtitles.title || proc.subtitles.kind) : T_("Off")));
+      row("Sound", nEsc([proc.has_audio === false ? T_("No sound in the file: silence added") : "", proc.loudnorm ? T_("Loudness evened out (−16 LUFS)") : T_("As it is"),
+        T_("re-encoded to AAC stereo 48 kHz")].filter(Boolean).join(" · ")));
+    } else {
+      if (p.kind === "bumper" || p.kind === "slate" || p.kind === "error") row("Source", nEsc(T_("Pictures made by Bumperline")));
+      nextCol();
+    }
+    sec("Sending");
+    row("Video", nEsc([`H.264 ${o.width}×${o.height} @ ${o.fps} fps`, ENC[o.encoder] || o.encoder, o.preset].filter(Boolean).join(" · ")));
+    row("Bitrate", nEsc(T_("{0} video + {1} audio (target)", nRate(o.video_kbps * 1000), nRate(o.audio_kbps * 1000))) +
+      (o.measured_kbps ? ` · <b>${nEsc(T_("sending {0}", nRate(o.measured_kbps * 1000)))}</b>` : ""));
+    if (o.speed != null) row("Encoding speed", `<span class="${o.speed >= 0.98 ? "ok" : o.speed >= 0.9 ? "warn" : "bad"}">${nEsc((+o.speed).toFixed(2))}×</span> ${nEsc(T_("real time"))}`);
+    if (o.waiting > 3) row("Waiting on source", `<span class="warn">${nEsc(o.waiting)} s</span>`);
+    row("Format", nEsc(T_("MPEG-TS over HTTP · running for {0}", nTime(o.uptime))));
+    row("Viewers", nEsc([d.viewer_count, ...(d.viewers || [])].join(" · ")));
+  }
+  if (!castDev && player) {
+    sec("This player");
+    const mi = player.mediaInfo || {}, si = player.statisticsInfo || {};
+    row("Picture", nEsc([video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : "", mi.fps ? `${Math.round(mi.fps * 100) / 100} fps` : "", mi.videoCodec || "", mi.audioCodec || ""].filter(Boolean).join(" · ")));
+    row("Screen", nEsc(`${Math.round(innerWidth * devicePixelRatio)}×${Math.round(innerHeight * devicePixelRatio)}` + (devicePixelRatio !== 1 ? ` (${innerWidth}×${innerHeight} × ${+devicePixelRatio.toFixed(2)})` : "")));
+    const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+    const dropped = q ? q.droppedVideoFrames : si.droppedFrames, total = q ? q.totalVideoFrames : si.decodedFrames;
+    if (total) row("Frames", `${nEsc(total)} ${nEsc(T_("shown"))} · <span class="${dropped ? (dropped / total > 0.01 ? "bad" : "warn") : "ok"}">${nEsc(dropped || 0)} ${nEsc(T_("dropped"))}</span>`);
+    let buf = 0;
+    for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= video.currentTime + 0.5) buf = Math.max(buf, video.buffered.end(i) - video.currentTime);
+    row("Buffer", `<span class="${buf < 1 ? "bad" : buf < 2.5 ? "warn" : "ok"}">${nEsc(buf.toFixed(1))} s</span>`);
+    if (si.speed) row("Download speed", nEsc(nRate(si.speed * 8 * 1024)));
+    row("Player", nEsc(`mpegts.js ${window.mpegts && mpegts.version || ""}${APP ? " · " + T_("TV app") : ""}`));
+  }
+  $("#nerdt").innerHTML = cols.filter((c) => c.length).map((c) => `<table>${c.join("")}</table>`).join("");
 }
 const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
 async function doSkip() {
