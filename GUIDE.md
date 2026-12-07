@@ -2122,7 +2122,17 @@ A new language also needs an entry in `LANGS` and `LOCALES` in `jfbroadcast/i18n
 
 - **Address Jellyfin uses to reach this app**: the LAN address put into the M3U playlist, the guide and Chromecast
   streams. Set it if the automatic one is wrong.
-- **Admin password** (optional): protects the admin page.
+- **Admin password** (optional): protects the admin page and everything that changes settings. Watching needs no
+  password. Set one if anyone you don't fully trust is on your network, and always when Bumperline can be reached
+  from outside your home. With it set:
+  - After ten different wrong passwords from a device, that device waits a minute before it can try again.
+  - People watching get the channel list without the parts that say where things are kept (folders, sources, the
+    plan); those are for the admin page.
+- **Other websites can't change your settings.** A change asked for by a page of another website (one you happen to
+  have open in the same browser) is refused, with or without a password. If you open Bumperline under another name
+  through a reverse proxy and saving says it was "asked for by a page of another website", have the proxy pass the
+  `Host` header on (in nginx: `proxy_set_header Host $host;`), or put that address in **Address Jellyfin uses to reach
+  this app**. Over HTTPS this works without either.
 - **Days of schedule to plan ahead** (3 by default). Upcoming [marathons](#marathons) are always planned, even beyond
   this.
 - **Guide data hours (XMLTV)**: how far ahead Jellyfin's guide gets listings.

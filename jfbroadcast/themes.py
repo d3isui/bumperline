@@ -1449,6 +1449,9 @@ def sheen(img, box, T, s, fill, strength=1.0, mask=None):
     img.alpha_composite(ov, (x0, y0))
 
 
+_SHADOW_CACHE = {}
+
+
 def soft_shadow(img, box, T, s, r=None, strength=1.0):
     """A soft drop shadow under a panel (drawn on img before the panel)."""
     x0, y0, x1, y1 = (int(round(v)) for v in box)
@@ -1458,11 +1461,19 @@ def soft_shadow(img, box, T, s, r=None, strength=1.0):
     if gx1 <= gx0 or gy1 <= gy0:
         return
     r = int(max(T.radius, 10) * s) if r is None else r
-    sh = Image.new("RGBA", (gx1 - gx0, gy1 - gy0), (0, 0, 0, 0))
     a = int((70 if T.light else 150) * strength)
-    ImageDraw.Draw(sh).rounded_rectangle((x0 - gx0, y0 - gy0 + int(8 * s), x1 - gx0, y1 - gy0 + int(8 * s)), radius=r,
-                                         fill=(0, 0, 0, a))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(14 * s)), (gx0, gy0))
+    # the same panels are drawn frame after frame (the guide channel): blur each shape's shadow once
+    key = (gx1 - gx0, gy1 - gy0, x0 - gx0, y0 - gy0, x1 - gx0, y1 - gy0, r, a, round(s, 4))
+    blurred = _SHADOW_CACHE.get(key)
+    if blurred is None:
+        sh = Image.new("RGBA", (gx1 - gx0, gy1 - gy0), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle((x0 - gx0, y0 - gy0 + int(8 * s), x1 - gx0, y1 - gy0 + int(8 * s)), radius=r,
+                                             fill=(0, 0, 0, a))
+        blurred = sh.filter(ImageFilter.GaussianBlur(14 * s))
+        if len(_SHADOW_CACHE) >= 8:
+            _SHADOW_CACHE.pop(next(iter(_SHADOW_CACHE)))
+        _SHADOW_CACHE[key] = blurred
+    img.alpha_composite(blurred, (gx0, gy0))
 
 
 def lit_bar(T, W, h):

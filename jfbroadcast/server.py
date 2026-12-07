@@ -1,6 +1,8 @@
 """HTTP server: admin API + UI, the TV web player, live streams, M3U/XMLTV and HDHomeRun endpoints."""
 import base64
+import gzip
 import hashlib
+import hmac
 import io
 import json
 import logging
@@ -178,10 +180,31 @@ class _BlockLookup:
         return self.app.media.configured()
 
 
+# What a request may carry. The body is read into memory before anything looks at it, so a viewer (who needs no
+# password) can't be allowed to send much: a profile picture is the biggest thing a TV page sends.
+BODY_VIEWER = 256 * 1024
+BODY_PICTURE = 16 * 1024 * 1024
+BODY_ADMIN = 1024 * 1024 * 1024 + 4096          # a backup (backup.MAX_UPLOAD)
+# Wrong admin passwords: after this many different ones from an address, that address waits.
+PW_FAILS, PW_WINDOW, PW_COOLDOWN = 10, 300, 60
+# Channel settings that say where things are on this computer or the media server: for the admin page only.
+CHANNEL_PRIVATE = ("sources", "exclude", "filler_sources", "slots", "blocks", "regular_block", "music_path", "pool",
+                   "error", "session", "balance")
+IMAGE_HEIGHTS = (120, 180, 240, 360, 480, 720, 1080)
+# Text that's sent smaller (gzip) to anything that says it can read it: the pages' scripts, styles and translations
+# shrink to about a quarter, which is most of what a page load sends. (Not pictures, video or playlists.)
+GZIP_TYPES = ("text/", "application/json", "application/javascript", "application/xml", "application/manifest+json")
+_GZ_FILES = {}          # (path, modified, size) -> the file, compressed once
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"Bumperline/{__version__}"
     protocol_version = "HTTP/1.1"
     app = None  # set by serve()
+    timeout = 120       # a connection that sends nothing for two minutes is closed (browsers just open another);
+                        # without it each idle or half-open connection held a thread for good
+    _pw_fails, _pw_lock = {}, threading.Lock()      # address -> {"times": [...], "last": hash, "until": time}
+    _clog = {}                                      # address -> [minute, lines] (the TV page's error reports)
 
     def log_message(self, fmt, *args):
         log.debug("%s %s", self.address_string(), fmt % args)
@@ -195,18 +218,57 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host")
         return f"http://{host}" if host else self.app.default_base()
 
-    def send(self, code, body=b"", ctype="application/json", headers=None):
+    def send(self, code, body=b"", ctype="application/json", headers=None, etag=None, gz_key=None):
+        """etag: True (made from the body) or a string: a browser that already has this copy is told so (304) instead
+        of being sent it again. gz_key: a name for a file's compressed copy, so it's compressed once."""
         if isinstance(body, str):
             body = body.encode("utf-8")
+        headers = dict(headers or {})
+        if etag and code == 200:
+            tag = 'W/"%s"' % (hashlib.md5(body).hexdigest()[:20] if etag is True else etag)
+            have = [t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")]
+            if tag[2:] in have:
+                self.send_response(304)
+                self.send_header("ETag", tag)
+                self.send_header("Cache-Control", headers.get("Cache-Control", "no-cache"))
+                self.end_headers()
+                return
+            headers["ETag"] = tag
+        if (code == 200 and len(body) >= 1400 and ctype.startswith(GZIP_TYPES) and "Content-Encoding" not in headers
+                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()):
+            if gz_key is not None:
+                small = _GZ_FILES.get(gz_key)
+                if small is None:
+                    if len(_GZ_FILES) > 200:
+                        _GZ_FILES.clear()
+                    small = _GZ_FILES[gz_key] = gzip.compress(body, 6, mtime=0)
+            else:
+                small = gzip.compress(body, 3, mtime=0)
+            body = small
+            headers["Content-Encoding"] = "gzip"
+        if ctype.startswith(GZIP_TYPES):
+            headers["Vary"] = "Accept-Encoding"
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for k, v in (headers or {}).items():
+        if "Cache-Control" not in headers:
+            self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(body)
+            if len(body) > 1 << 20:      # a big download (a backup, the TV app) to a slow link gets the time it needs
+                try:
+                    self.connection.settimeout(self.timeout + len(body) / 32768)
+                    self.wfile.write(body)
+                finally:
+                    try:
+                        self.connection.settimeout(self.timeout)
+                    except OSError:
+                        pass
+            else:
+                self.wfile.write(body)
 
     def json(self, obj, code=200):
         self.send(code, json.dumps(obj, default=str))
@@ -218,37 +280,108 @@ class Handler(BaseHTTPRequestHandler):
         # cached, and always read before any reply: an unread body would corrupt the next request on a kept-alive
         # connection (e.g. a refused save followed by the unlock request)
         if not hasattr(self, "_body"):
-            n = int(self.headers.get("Content-Length") or 0)
-            self._body = self.rfile.read(n) if n else b""
+            n = self.body_length()
+            self._body = self.rfile.read(n) if n > 0 else b""
         return self._body
+
+    def body_length(self):
+        """Content-Length as a number; -1 when it isn't one."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return -1
+        return n if n >= 0 else -1
 
     def body_json(self):
         raw = self.body()
         return json.loads(raw) if raw else {}
 
+    def given_password(self):
+        """The admin password this request carries (None when it carries none)."""
+        h = self.headers.get("Authorization", "")
+        if not h.startswith("Basic "):
+            return None
+        try:
+            return base64.b64decode(h[6:]).decode("utf-8", "replace").partition(":")[2]
+        except Exception:
+            return ""
+
+    def is_admin(self):
+        """Does this request carry the admin password (or is none set)? Sends nothing."""
+        pw = self.app.store.settings.get("admin_password") or ""
+        if not pw:
+            return True
+        given = self.given_password()
+        return given is not None and hmac.compare_digest(given.encode("utf-8"), pw.encode("utf-8"))
+
+    def client_key(self):
+        """Who's asking, for counting wrong passwords: the address, or the one a proxy on this computer passes on."""
+        ip = self.client_address[0]
+        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+        return fwd[:60] if fwd and self.app.is_local_client(ip) else ip
+
     def authorized(self):
         pw = self.app.store.settings.get("admin_password") or ""
         if not pw:
             return True
-        h = self.headers.get("Authorization", "")
-        if h.startswith("Basic "):
-            try:
-                _, _, given = base64.b64decode(h[6:]).decode().partition(":")
-                if given == pw:
-                    return True
-            except Exception:
-                pass
+        key, now = self.client_key(), time.time()
+        with self._pw_lock:
+            f = self._pw_fails.get(key)
+            if f and f.get("until", 0) > now:
+                wait = int(f["until"] - now) + 1
+                self.send(429, f"Too many wrong passwords. Try again in {wait} seconds.", "text/plain",
+                          {"Retry-After": str(wait)})
+                return False
+        given = self.given_password()
+        if given is not None and hmac.compare_digest(given.encode("utf-8"), pw.encode("utf-8")):
+            if f:
+                with self._pw_lock:
+                    self._pw_fails.pop(key, None)
+            return True
+        if given is not None:
+            # a browser repeats the password it remembers on every request: only a different one is a new guess
+            h = hashlib.sha256(given.encode("utf-8")).hexdigest()
+            with self._pw_lock:
+                if len(self._pw_fails) > 2000:
+                    self._pw_fails.clear()
+                f = self._pw_fails.setdefault(key, {"times": [], "last": ""})
+                if f["last"] != h:
+                    f["last"] = h
+                    f["times"] = [t for t in f["times"] if now - t < PW_WINDOW] + [now]
+                    if len(f["times"]) >= PW_FAILS:
+                        f["until"], f["times"] = now + PW_COOLDOWN, []
+                        log.warning("%d wrong admin passwords from %s: it waits %d s", PW_FAILS, key, PW_COOLDOWN)
         self.send(401, "Login required", "text/plain",
                   {"WWW-Authenticate": f'Basic realm="{branding.short().replace(chr(34), "")}"'})
         return False
+
+    def same_site(self):
+        """False when a browser says this request was made by a page of another website. Without this, any page
+        open in a browser on the home network could quietly change settings (or, with no admin password, point the
+        updater somewhere else). Programs that aren't browsers send no Origin and are unaffected."""
+        origin = self.headers.get("Origin")
+        if not origin or self.headers.get("Sec-Fetch-Site") == "same-origin":
+            return True
+
+        def host(v):
+            v = (v or "").split(",")[0].strip()
+            try:
+                return (urllib.parse.urlsplit(v if "//" in v else "//" + v).hostname or "").lower()
+            except ValueError:
+                return ""
+        mine = {host(self.headers.get("Host")), host(self.headers.get("X-Forwarded-Host")), host(self.app.public_url())}
+        return bool(host(origin)) and host(origin) in mine - {""}
 
     def static(self, rel):
         p = (WEB / rel).resolve()
         if WEB not in p.parents and p != WEB or not p.is_file():
             return self.error(404, "not found")
         ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+        st = p.stat()
+        # the browser asks each time (so an update shows at once) but only downloads a file that has changed
         self.send(200, p.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text") else ""),
-                  {"Cache-Control": "no-cache"})
+                  {"Cache-Control": "no-cache"}, etag=f"{st.st_mtime_ns:x}-{st.st_size:x}",
+                  gz_key=(str(p), st.st_mtime_ns, st.st_size))
 
     # ------------------------------------------------------------------ routing
     def do_HEAD(self):
@@ -268,10 +401,11 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def do_OPTIONS(self):
+        # other sites' pages (a Chromecast's player, a web player) may read the streams; nothing may be changed
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Range, Content-Type, X-Unlock, X-Profile")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -293,15 +427,30 @@ class Handler(BaseHTTPRequestHandler):
     def _mut(self, method):
         try:
             self.__dict__.pop("_body", None)    # one handler serves every request on a kept-alive connection
+            open_paths = ("/api/cast/", "/api/lock/", "/api/tvprofiles/", "/api/tv/", "/api/client-log", "/lineup.post")
+            viewer = self.path.startswith(open_paths)
+            # how much may come with it: little from viewers and from anyone without the admin password
+            n = self.body_length()
+            limit = (BODY_PICTURE if self.path.startswith("/api/tvprofiles/me/avatar") else BODY_VIEWER) if viewer \
+                else BODY_ADMIN if self.is_admin() else BODY_VIEWER
+            if n < 0 or n > limit:
+                self.close_connection = True         # (the body isn't read, so this connection can't be used again)
+                self._body = b""
+                return self.error(400 if n < 0 else 413, "That's too big to send here." if n > limit else "Bad request")
             self.body()
             if self.path.startswith("/lineup.post"):
                 return self.json({})
             if self.path.startswith("/api/client-log"):
                 return self.client_log()
-            open_paths = ("/api/cast/", "/api/lock/", "/api/tvprofiles/", "/api/tv/")
-            if not self.path.startswith(open_paths):
+            if not viewer:
                 if not self.authorized():
                     return
+                if not self.same_site():
+                    log.warning("refused %s %s from %s: asked by a page of another site (%s)", method,
+                                self.path.split("?")[0], self.client_address[0], str(self.headers.get("Origin"))[:80])
+                    return self.error(403, "This was asked for by a page of another website, so it was refused. If you "
+                                           "open Bumperline under another name (a reverse proxy), have the proxy pass "
+                                           "the Host header on, or put that address in Settings → Station.")
                 # with the channel lock on and no admin password, changing anything needs the lock code
                 lk = self.app.lock
                 if (lk.enabled and not self.app.store.settings.get("admin_password") and not lk.valid(self.unlock_token())
@@ -332,9 +481,10 @@ class Handler(BaseHTTPRequestHandler):
                 # the YouTube relay: only for this computer's own ffmpeg
                 if not app.is_local_client(self.client_address[0]):
                     return self.error(403, "only for this server's own use")
+                self.connection.settimeout(None)       # this computer's own ffmpeg reads at its own pace
                 return ytrelay.serve(self, m.group(1), m.group(2), qs.get("ch", ""), app.channel_say(qs.get("ch", "")))
             if path in ("/", "/index.html"):
-                return self.authorized() and self.page("index.html")
+                return self.authorized() and self.page("index.html", frame=False)
             if path in ("/tv", "/tv/", "/watch", "/remote", "/remote/"):
                 mode = "remote" if path.startswith("/remote") else "tv"
                 return self.page("tv.html", mode)
@@ -374,7 +524,7 @@ class Handler(BaseHTTPRequestHandler):
                 css = themes.css(T, qs.get("font") or app.store.settings.get("ui_font"))
                 if not branding.recolor():      # full-colour logos: never tint or darken them
                     css += "\n.brandart { filter: none !important; }\n"
-                return self.send(200, css, "text/css; charset=utf-8", {"Cache-Control": "no-cache"})
+                return self.send(200, css, "text/css; charset=utf-8", {"Cache-Control": "no-cache"}, etag=True)
             m = re.fullmatch(r"/fonts/custom/([^/\\]+\.(?:ttf|otf|TTF|OTF))", path)
             if m:
                 f = (app.store.data_dir / "fonts" / urllib.parse.unquote(m.group(1)))
@@ -418,7 +568,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.logo(m.group(1), bool(qs.get("v")), qs.get("s"))
             m = re.fullmatch(r"/img/([0-9a-fA-F-]+|(?:emby|plex|files):[A-Za-z0-9_-]{1,64}|yt-[A-Za-z0-9_-]{11})\.jpg", path)
             if m:
-                return self.image(m.group(1), int(qs.get("h", 360)))
+                try:
+                    h = int(qs.get("h", 360))
+                except ValueError:
+                    h = 360
+                return self.image(m.group(1), h)
         if path.startswith("/api/"):
             return self.api(method, path[5:], qs)
         self.error(404, "not found")
@@ -507,9 +661,22 @@ class Handler(BaseHTTPRequestHandler):
             d = self.body_json()
         except Exception:
             d = {}
-        level = log.info if d.get("type") == "note" else log.warning
-        level("%s (%s) on channel %s: %s", "TV app" if d.get("app") else "browser player", self.client_address[0],
-              str(d.get("channel", "?"))[:20], " | ".join(str(d.get(k, ""))[:300] for k in ("type", "detail", "info") if d.get(k)))
+        if not isinstance(d, dict):
+            d = {}
+        # anyone on the network can send these: one line each (no made-up log lines), and 40 a minute per address
+        ip, minute = self.client_address[0], int(time.time() // 60)
+        if len(self._clog) > 500:
+            self._clog.clear()
+        c = self._clog.setdefault(ip, [minute, 0])
+        if c[0] != minute:
+            c[0], c[1] = minute, 0
+        c[1] += 1
+        if c[1] <= 40:
+            def one(v, n):
+                return re.sub(r"[\x00-\x1f\x7f]+", " ", str(v))[:n]
+            level = log.info if d.get("type") == "note" else log.warning
+            level("%s (%s) on channel %s: %s", "TV app" if d.get("app") else "browser player", ip,
+                  one(d.get("channel", "?"), 20), " | ".join(one(d.get(k, ""), 300) for k in ("type", "detail", "info") if d.get(k)))
         self.json({"ok": True})
 
     HLS_TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".m4s": "video/mp4", ".mp4": "video/mp4",
@@ -631,7 +798,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, shrink_png(memo[key], small) if small else memo[key], "image/png", cache)
 
     def image(self, item_id, h):
-        h = max(60, min(h, 1080))
+        h = next((x for x in IMAGE_HEIGHTS if x >= h), IMAGE_HEIGHTS[-1])
         from .mediaservers import fs_name
         p = self.app.store.data_dir / "images" / f"{fs_name(item_id)}-{h}.jpg"
         if not p.exists():
@@ -898,7 +1065,11 @@ class Handler(BaseHTTPRequestHandler):
                 prof = self.viewer_profile(qs)
                 if prof is False:
                     return
-                return self.json([self.channel_summary(c) for c in store.channels() if app.profiles.can_watch(prof, c)])
+                running = app.sessions.status()
+                out = [self.channel_summary(c, status=running) for c in store.channels() if app.profiles.can_watch(prof, c)]
+                if not self.is_admin():          # a viewer (an admin password is set and this isn't the admin)
+                    out = [self.viewer_summary(c) for c in out]
+                return self.json(out)
             if method == "POST":
                 ch = store.add_channel(self.body_json())
                 return self.json(self.channel_summary(ch, deep=False))
@@ -1396,12 +1567,12 @@ class Handler(BaseHTTPRequestHandler):
                               "separate_audio": bool(r.get("audio"))})
         return self.error(404, "unknown YouTube action")
 
-    def channel_summary(self, ch, deep=True):
+    def channel_summary(self, ch, deep=True, status=None):
         out = dict(ch)
         out["logo_url"] = f"/logos/{ch['id']}.png?v={self.logo_version(ch)}"
         out["stream_url"] = f"{self.base}/stream/{ch['id']}.ts"
         out["locked"] = self.app.lock.is_locked(ch)
-        sess = self.app.sessions.status().get(ch["id"])
+        sess = (self.app.sessions.status() if status is None else status).get(ch["id"])
         out["session"] = sess
         out["rebuilding"] = self.app.sched.busy(ch["id"])
         if deep and ch.get("type") == "weather":
@@ -1437,6 +1608,17 @@ class Handler(BaseHTTPRequestHandler):
                                    "video_bumpers": len(pool.bumpers), "error": pool.error, "fetched": pool.fetched}
             except Exception as ex:
                 out["error"] = str(ex)
+        return out
+
+    @staticmethod
+    def viewer_summary(out):
+        """A channel as viewers may see it: what the TV page needs, not folders, sources or the plan."""
+        out = {k: v for k, v in out.items() if k not in CHANNEL_PRIVATE}
+        for k in ("breaks", "bumpers"):
+            if isinstance(out.get(k), dict):
+                out[k] = {a: b for a, b in out[k].items() if a != "sources"}
+        if isinstance(out.get("pictures"), dict):
+            out["pictures"] = {a: b for a, b in out["pictures"].items() if a not in ("paths", "music", "music_path")}
         return out
 
     def channel_api(self, method, cid, action, qs):
@@ -1715,8 +1897,9 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=app.adsplit._refresh_channels, daemon=True).start()
             return self.json(app.adsplit.status(item))
 
-    def page(self, name, mode="tv"):
-        """index.html / tv.html with the station's name filled in."""
+    def page(self, name, mode="tv", frame=True):
+        """index.html / tv.html with the station's name filled in. frame=False: not inside another site's page
+        (the admin page, so nobody can lay it under their own page and have clicks land on it)."""
         short = branding.short()
         title = f"{short} Remote" if mode == "remote" else short
         html = (WEB / name).read_text(encoding="utf-8")
@@ -1728,7 +1911,10 @@ class Handler(BaseHTTPRequestHandler):
                 .replace("%%MODE%%", mode).replace("%%TITLE%%", self._h(title)).replace("%%BRAND%%", self._h(branding.name()))
                 .replace("%%SHORT%%", self._h(short)).replace("%%BRANDV%%", branding.version())
                 .replace("%%BRANDJSON%%", json.dumps(branding.public()).replace("</", "<\\/")))
-        return self.send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+        head = {"Cache-Control": "no-cache"}
+        if not frame:
+            head.update({"Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN"})
+        return self.send(200, html, "text/html; charset=utf-8", head, etag=True)
 
     def cookie(self, name):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -1766,7 +1952,7 @@ class Handler(BaseHTTPRequestHandler):
                          {"Cache-Control": "no-cache"})
 
     def app_page(self):
-        base = self.base
+        base = self._h(self.base)
         short = self._h(branding.short())
         app_name = short if not branding.is_default() else "Bumperline"
         has_apk = (WEB / "app" / "Bumperline.apk").is_file()

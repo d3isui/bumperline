@@ -1090,6 +1090,8 @@ def bumper_needs_weather(b):
 def bumper_time_ok(b, t):
     """Time-of-day conditions, checked against when the bumper will air."""
     when = b.get("when") or ""
+    if when not in ("late_night", "morning", "daytime", "evening", "weekend"):      # (most bumpers: any time)
+        return True
     d = datetime.fromtimestamp(t or time.time())
     h = d.hour
     return {"late_night": h >= 23 or h < 5, "morning": 5 <= h < 11, "daytime": 11 <= h < 17,

@@ -293,6 +293,16 @@ def deep_merge(base, over):
     return out
 
 
+def jcopy(o):
+    """A separate copy of settings-like data (dicts, lists, plain values): what copy.deepcopy gives for these, in
+    about half the time. The channel list is copied for almost everything the server does."""
+    if isinstance(o, dict):
+        return {k: jcopy(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [jcopy(v) for v in o]
+    return o
+
+
 def _atomic_write(path: Path, data: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -438,7 +448,7 @@ class Store:
     @property
     def settings(self):
         with self.lock:
-            return copy.deepcopy(self._settings)
+            return jcopy(self._settings)
 
     def update_settings(self, patch):
         with self.lock:
@@ -451,17 +461,17 @@ class Store:
     # ---------- channels ----------
     def channels(self):
         with self.lock:
-            return sorted(copy.deepcopy(self._channels), key=lambda c: (float(c.get("number") or 0), c["name"]))
+            return sorted(jcopy(self._channels), key=lambda c: (float(c.get("number") or 0), c["name"]))
 
     def channel(self, cid):
         with self.lock:
             for c in self._channels:
                 if c["id"] == cid:
-                    return copy.deepcopy(c)
+                    return jcopy(c)
             # allow lookup by channel number
             for c in self._channels:
                 if str(c.get("number")) == str(cid):
-                    return copy.deepcopy(c)
+                    return jcopy(c)
         return None
 
     def _make_channel(self, data):
@@ -536,11 +546,11 @@ class Store:
 
     def bumpers(self):
         with self.lock:
-            return copy.deepcopy(self._bumpers)
+            return jcopy(self._bumpers)
 
     def bumper(self, bid):
         with self.lock:
-            return copy.deepcopy(next((b for b in self._bumpers if b["id"] == bid), None))
+            return jcopy(next((b for b in self._bumpers if b["id"] == bid), None))
 
     def save_bumper(self, data):
         with self.lock:
@@ -615,13 +625,31 @@ def ffmpeg_usable(path):
     return not os.path.isabs(path) and shutil.which(path) is not None
 
 
+_FF_VERSION = {}
+
+
 def ffmpeg_version(path):
+    """ffmpeg's version line. Asked once per file (the admin page and the control panel ask for the status over and
+    over, and each time used to start ffmpeg just to read this)."""
+    try:
+        real = path if os.path.isfile(path) else shutil.which(path) or path
+        st = os.stat(real)
+        key = (real, st.st_mtime_ns, st.st_size)
+    except (OSError, TypeError):
+        key = None
+    if key in _FF_VERSION:
+        return _FF_VERSION[key]
     try:
         out = subprocess.run([path, "-hide_banner", "-version"], capture_output=True, text=True, timeout=10,
                              creationflags=NO_WINDOW).stdout
-        return out.splitlines()[0] if out else ""
+        line = out.splitlines()[0] if out else ""
     except Exception:
-        return ""
+        line = ""
+    if key and line:
+        if len(_FF_VERSION) > 20:
+            _FF_VERSION.clear()
+        _FF_VERSION[key] = line
+    return line
 
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

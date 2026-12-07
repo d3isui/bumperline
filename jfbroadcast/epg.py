@@ -1,4 +1,5 @@
 """M3U playlist, XMLTV guide data and HDHomeRun emulation, so Jellyfin (or Plex/Emby/any IPTV app) can tune in."""
+import functools
 import os
 import time
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from .i18n import tr
 from . import branding
 
 
+@functools.lru_cache(maxsize=8192)      # (each show's end is the next one's start, and the guide is asked for often)
 def _xmltime(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y%m%d%H%M%S +0000")
 
