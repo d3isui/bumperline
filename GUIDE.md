@@ -1712,7 +1712,7 @@ Bumperline default** removes your logos and name. Uploaded files live in `data/b
 
 ### Languages
 
-Bumperline speaks **English, Spanish, French, German and Japanese**. There are two separate choices:
+Bumperline speaks **English, Spanish, French, German, Portuguese (Brazil) and Japanese**. There are two separate choices:
 
 - **What's drawn on the channels** (the guide and weather channels, Up Next and Please Stand By cards, the "Now On"
   label, dates and times on screen) follows the **station language**: **Settings → Station → Language on the
@@ -1727,7 +1727,7 @@ Your own names are never translated: channel, show, profile, bumper and block na
 The built-in text bumpers ("and now, back to {show}.") are in English in every language for now; write your own in
 the [bumper library](#the-bumper-library) for another language.
 
-Clocks keep the format each channel picks (**12-hour** or **24-hour**). In French and German you'll usually want
+Clocks keep the format each channel picks (**12-hour** or **24-hour**). In French, German and Portuguese you'll usually want
 **24-hour** under **Appearance → On-screen graphics → Clock**.
 
 **Adding or fixing a translation.** Each language is one file, `web/i18n/<code>.json`, mapping the English text to

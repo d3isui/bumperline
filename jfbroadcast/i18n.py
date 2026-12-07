@@ -15,8 +15,8 @@ import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-LANGS = {"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "ja": "日本語"}
-LOCALES = {"en": "", "es": "es", "fr": "fr-FR", "de": "de-DE", "ja": "ja-JP"}
+LANGS = {"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português", "ja": "日本語"}
+LOCALES = {"en": "", "es": "es", "fr": "fr-FR", "de": "de-DE", "pt": "pt-BR", "ja": "ja-JP"}
 _cache = {}
 _station = lambda: "en"      # noqa: E731  (set by the app: the station language)
 
@@ -29,6 +29,8 @@ DAYS = {
            ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]),
     "de": (["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
            ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]),
+    "pt": (["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"],
+           ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]),
     "ja": (["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"], ["月", "火", "水", "木", "金", "土", "日"]),
 }
 MONTHS = {
@@ -41,9 +43,11 @@ MONTHS = {
                                       "nov.", "déc."]),
     "de": (["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
             "Dezember"], ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."]),
+    "pt": (["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+            "novembro", "dezembro"], ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]),
     "ja": ([f"{n}月" for n in range(1, 13)], [f"{n}月" for n in range(1, 13)]),
 }
-AMPM = {"en": ("AM", "PM"), "es": ("a. m.", "p. m."), "fr": ("AM", "PM"), "de": ("AM", "PM"), "ja": ("午前", "午後")}
+AMPM = {"en": ("AM", "PM"), "es": ("a. m.", "p. m."), "fr": ("AM", "PM"), "de": ("AM", "PM"), "pt": ("AM", "PM"), "ja": ("午前", "午後")}
 
 
 def set_station(getter):
@@ -119,10 +123,10 @@ def month_name(dt, short=False, lang=None):
 
 
 def date_long(dt, lang=None):
-    """Sunday, December 6 / domingo, 6 de diciembre / dimanche 6 décembre / Sonntag, 6. Dezember / 12月6日(日)"""
+    """Sunday, December 6 / domingo, 6 de diciembre (and 6 de dezembro) / dimanche 6 décembre / Sonntag, 6. Dezember / 12月6日(日)"""
     lang = lang or station()
     d, m = day_name(dt, lang=lang), month_name(dt, lang=lang)
-    return {"es": f"{d}, {dt.day} de {m}", "fr": f"{d} {dt.day} {m}", "de": f"{d}, {dt.day}. {m}",
+    return {"es": f"{d}, {dt.day} de {m}", "pt": f"{d}, {dt.day} de {m}", "fr": f"{d} {dt.day} {m}", "de": f"{d}, {dt.day}. {m}",
             "ja": f"{dt.month}月{dt.day}日({day_name(dt, True, lang)})"}.get(lang, f"{d}, {m} {dt.day}")
 
 
@@ -131,7 +135,7 @@ def date_short(dt, lang=None, comma=True):
     lang = lang or station()
     d, m = day_name(dt, True, lang), month_name(dt, True, lang)
     sep = ", " if comma else " "
-    return {"es": f"{d}{sep}{dt.day} {m}", "fr": f"{d} {dt.day} {m}", "de": f"{d}{sep}{dt.day}. {m}",
+    return {"es": f"{d}{sep}{dt.day} {m}", "pt": f"{d}{sep}{dt.day} {m}", "fr": f"{d} {dt.day} {m}", "de": f"{d}{sep}{dt.day}. {m}",
             "ja": f"{dt.month}/{dt.day}({d})"}.get(lang, f"{d}{sep}{m} {dt.day}")
 
 
@@ -139,7 +143,7 @@ def month_day(dt, lang=None):
     """Dec 6 / 6 dic / 6 déc. / 6. Dez. / 12/6"""
     lang = lang or station()
     m = month_name(dt, True, lang)
-    return {"es": f"{dt.day} {m}", "fr": f"{dt.day} {m}", "de": f"{dt.day}. {m}", "ja": f"{dt.month}/{dt.day}"}.get(
+    return {"es": f"{dt.day} {m}", "pt": f"{dt.day} {m}", "fr": f"{dt.day} {m}", "de": f"{dt.day}. {m}", "ja": f"{dt.month}/{dt.day}"}.get(
         lang, f"{m} {dt.day}")
 
 

@@ -429,7 +429,8 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
     title, sub = program_label(next_entry["i"]) if next_entry and next_entry.get("i") else ("", "")
     when = fmt_time(next_entry["s"], ch.get("clock", {}).get("format", "12h")) if next_entry else ""
     key = hashlib.md5(repr((kind, W, H, ch.get("name"), ch.get("number"), title, sub, when,
-                            str(logo_path), "brand5", branding.version(), T.key, fonts.id, D.id)).encode()).hexdigest()[:16]
+                            str(logo_path), "brand5", branding.version(), T.key, fonts.id, D.id,
+                            i18n.station())).encode()).hexdigest()[:16]      # the words change with the language
     path = out_dir / f"slate-{key}.png"
     if path.exists():
         return path
