@@ -534,7 +534,7 @@ def _check_encoder(app):
         out.append(check("encoder", "Video", "Video encoder", WARN, f"{want} can't start on this computer, so channels "
                          f"use the processor (libx264) instead: {problem}",
                          "Pick an encoder this computer has, or let Tune for this computer choose.",
-                         {"link": "#/settings/video", "label": "Video settings"}))
+                         {"link": "#/settings/video_encoder", "label": "Video settings"}))
     else:
         out.append(check("encoder", "Video", "Video encoder", OK, f"{use} works."))
     try:
@@ -709,13 +709,13 @@ def _check_address(app):
     if host in ("localhost", "127.0.0.1", "::1") and not is_docker():
         return check("address", "Network", "Address for other devices", WARN, f"Other devices are told to use {base}, "
                      "which only works on this computer.", "Set the address in Settings → Station (this computer's "
-                     "network address, like http://192.168.1.10:8420).", {"link": "#/settings", "label": "Settings"})
+                     "network address, like http://192.168.1.10:8420).", {"link": "#/settings/public_url", "label": "Settings"})
     if is_docker() and not app.public_url() and docker_internal(host):
         return check("address", "Network", "Address for other devices", WARN, f"Other devices are told to use {base}, "
                      "which is an address inside Docker: TVs, phones, Jellyfin and Plex on your network can't reach it, "
                      "and Chromecasts can't be found.", "Use host networking (network_mode: host in docker-compose.yml), "
                      "or set BUMPERLINE_URL to this machine's address, like http://192.168.1.10:8420 (or Settings → "
-                     "Station → Address Jellyfin uses to reach this app).", {"link": "#/settings", "label": "Settings"})
+                     "Station → Address Jellyfin uses to reach this app).", {"link": "#/settings/public_url", "label": "Settings"})
     others = [f"http://{a}:{app.port}" for a in lan_addresses() if a != host][:3]
     return check("address", "Network", "Address for other devices", OK, base + (f" (also: {', '.join(others)})" if others else ""))
 
@@ -751,7 +751,7 @@ def _check_password(app):
         return None
     return check("password", "Network", "Admin password", INFO, "Anyone on your network can open this admin page.",
                  "Set an admin password in Settings → Station if that matters in your home.",
-                 {"link": "#/settings", "label": "Settings"})
+                 {"link": "#/settings/admin_password", "label": "Settings"})
 
 
 def summary(checks):

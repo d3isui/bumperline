@@ -249,8 +249,102 @@ async function route() {
   $$("nav a").forEach((a) => { a.classList.toggle("active", a.dataset.nav === navName); a.toggleAttribute("aria-current", a.dataset.nav === navName); });
   view.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
   view.style.animation = "none"; void view.offsetWidth; view.style.animation = "";
+  advPage = navName === "channels" && name === "channel" ? "channel" : name || "channels";
   try { await fn(arg); } catch (e) { view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p></div>`; }
+  advSetup(arg);
 }
+
+// --------------------------------------------------------------------------- simple view / Advanced options
+// Each page starts with the options most people need. Anything marked class="adv" (a field, a heading with its
+// fields, a whole card) waits behind the page's "Advanced options" switch, which each page remembers on this
+// browser. A card with hidden options says how many and opens them in one click. Nothing is lost by hiding: the
+// fields stay in the page and are saved as they are.
+let advPage = "channels";
+const advKey = (page) => "jfb-adv-" + page;
+const advIsOn = (page = advPage) => { try { return localStorage.getItem(advKey(page)) === "1"; } catch { return false; } };
+function advSet(on, page = advPage) {
+  try { on ? localStorage.setItem(advKey(page), "1") : localStorage.removeItem(advKey(page)); } catch { }
+  document.body.classList.toggle("adv-on", on);
+  const t = $("#advtoggle");
+  if (t) t.setAttribute("aria-checked", String(on));
+}
+const advHidden = (el) => !document.body.classList.contains("adv-on") && !!el.closest(".adv");
+// Would el show if Advanced options were on? (Not when the page hides it for another reason: an editor tab that isn't
+// open, music options while it isn't a music channel...)
+function advWouldShow(el, root) {
+  for (let e = el; e && e !== root.parentElement; e = e.parentElement) {
+    if (e.hidden || e.style.display === "none" || (e.type === "file") || (e.type === "hidden")) return false;
+    if (!e.classList.contains("adv") && e !== el && getComputedStyle(e).display === "none") return false;
+  }
+  return true;
+}
+const advCount = (root) => [...root.querySelectorAll(".adv")].filter((a) => !a.parentElement.closest(".adv") && advWouldShow(a, root))
+  .reduce((n, a) => n + (a.dataset.advn ? +a.dataset.advn : a.matches("input, select, textarea") ? 1
+    : [...a.querySelectorAll("input:not([type=hidden]):not([type=file]), select, textarea")].filter((x) => advWouldShow(x, a)).length), 0);
+function advSetup(arg) {
+  document.body.classList.toggle("adv-on", advIsOn());
+  if (!view.querySelector(".adv")) return;
+  // the switch, at the right of the page's title row
+  const h1 = view.querySelector("h1");
+  if (h1 && !$("#advtoggle")) {
+    let row = h1.parentElement;
+    if (!row.classList.contains("row")) {
+      row = document.createElement("div"); row.className = "row pagehead";
+      h1.replaceWith(row); row.append(h1);
+      const sp = document.createElement("span"); sp.className = "spacer"; row.append(sp);
+    }
+    const t = document.createElement("button");
+    t.type = "button"; t.id = "advtoggle"; t.className = "advtoggle"; t.setAttribute("role", "switch");
+    t.setAttribute("aria-checked", String(advIsOn()));
+    t.title = window.t ? window.t("Show every option on this page") : "Show every option on this page";
+    t.innerHTML = `<span class="sw" aria-hidden="true"></span><span>${esc(window.t ? window.t("Advanced options") : "Advanced options")}</span>`;
+    t.onclick = () => advSet(!advIsOn());
+    const sp = row.querySelector(":scope > .spacer");
+    sp ? sp.after(t) : row.append(t);
+  }
+  advCards();
+  // a link to something hidden (Settings → Station's address, from a health check) opens the advanced view
+  const target = arg && /^[a-z_]+$/.test(arg) && $("#" + arg);
+  if (target && advHidden(target)) advSet(true);
+}
+// "Show 4 more options" at the bottom of each card that has hidden ones (cards are redrawn now and then: run again)
+function advCards() {
+  for (const c of view.querySelectorAll(".card")) {
+    if (c.classList.contains("adv") || c.closest(".adv")) continue;
+    let b = c.querySelector(":scope > .advmore");
+    let n = c.querySelector(".adv") ? advCount(c) : -1;
+    if (n === 0) n = -1;            // only explanations hidden: no need to say so
+    if (n < 0) { if (b) b.remove(); continue; }
+    if (!b) {
+      b = document.createElement("button"); b.type = "button"; b.className = "advmore";
+      b.onclick = () => { const top = c.getBoundingClientRect().top; advSet(true); scrollBy(0, c.getBoundingClientRect().top - top); };
+      c.append(b);
+    }
+    const tr = window.t || ((x) => x);
+    const label = n === 0 ? tr("More options") : n === 1 ? tr("1 more option") : tr("{0} more options", n);
+    if (b.dataset.n !== String(n)) { b.dataset.n = String(n); b.innerHTML = `<span aria-hidden="true">+</span> ${esc(label)}`; }
+  }
+  const hiddenCards = [...view.querySelectorAll(".card.adv")].filter((c) => !c.parentElement.closest(".adv") && advWouldShow(c, view)).length;
+  let f = view.querySelector(":scope > .advfoot");
+  if (hiddenCards && !f) {
+    f = document.createElement("div"); f.className = "advfoot";
+    view.append(f);
+  }
+  if (f) {
+    if (!hiddenCards) { f.remove(); return; }
+    if (f.dataset.n === String(hiddenCards)) return;
+    f.dataset.n = String(hiddenCards);
+    const tr = window.t || ((x) => x);
+    f.innerHTML = `<span>${esc(hiddenCards === 1 ? tr("1 more section is in Advanced options.") : tr("{0} more sections are in Advanced options.", hiddenCards))}</span>
+      <button type="button" class="btn small">${esc(tr("Show advanced options"))}</button>`;
+    f.querySelector("button").onclick = () => advSet(true);
+  }
+}
+let advTick = 0;
+new MutationObserver(() => { if (advTick) return; advTick = requestAnimationFrame(() => { advTick = 0; if (view.querySelector(".adv")) advCards(); }); })
+  .observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden"] });
+// a hidden field the browser wants filled in (or that's wrong) can't be left out of sight
+document.addEventListener("invalid", (e) => { if (e.target.closest && advHidden(e.target)) advSet(true); }, true);
 window.addEventListener("hashchange", route);
 window.addEventListener("hashchange", () => loadStatus());                  // also notices a server update
 setInterval(() => { if (!document.hidden) loadStatus(); }, 120000);
@@ -451,8 +545,8 @@ function cornerPicker(id, value) {
   return `<div class="corners" data-corner="${id}">${["top-left", "top-right", "bottom-left", "bottom-right"]
     .map((p) => `<button type="button" title="${p}" data-pos="${p}" class="${p === value ? "on" : ""}"></button>`).join("")}</div>`;
 }
-function sourcePicker(id, title, help) {
-  return `<div class="wide"><h3>${title}</h3>${help ? `<p class="sub" style="margin-top:-4px">${help}</p>` : ""}
+function sourcePicker(id, title, help, cls = "") {
+  return `<div class="wide${cls}" data-advn="1"><h3>${title}</h3>${help ? `<p class="sub" style="margin-top:-4px">${help}</p>` : ""}
     <div class="chips" id="${id}-chips"></div>
     <div class="searchbox" style="margin-top:8px">
       <select id="${id}-srv" class="srvpick" aria-label="Media server" style="display:none"></select>
@@ -577,8 +671,24 @@ function wireSourcePicker(id, list, onChange = () => { }) {
   draw(); load();
 }
 
+// What an untouched setting is, so the simple view only hides options nobody has changed.
+let DEFS = null;
+const loadDefs = async () => DEFS || (DEFS = await api("GET", "defaults").catch(() => ({ settings: {}, channel: {} })));
+// " adv" (hidden until Advanced options) when every named setting of obj is still at its default: whatever has been
+// changed stays in view. With no keys it's simply " adv".
+function advAt(obj, def, keys) {
+  for (const k of keys || []) {
+    const v = obj ? obj[k] : undefined;
+    if (v === undefined || v === null) continue;
+    const d = def ? def[k] : undefined;
+    if (d === undefined ? v !== "" && v !== false && v !== 0 && !(Array.isArray(v) && !v.length) && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length)
+      : JSON.stringify(v) !== JSON.stringify(d)) return "";
+  }
+  return " adv";
+}
 async function showChannel(id) {
-  const [ch, TH] = await Promise.all([api("GET", "channels/" + id), loadThemes(), STATUS ? null : loadStatus()]);   // status: which media servers
+  const [ch, TH] = await Promise.all([api("GET", "channels/" + id), loadThemes(), STATUS ? null : loadStatus(), loadDefs()]);   // status: which media servers
+  const CD = DEFS.channel || {}, A = (obj, def, ...keys) => advAt(obj, def, keys);
   const stationTheme = TH.current || "classic";
   const chTheme = () => TH.themes.find((t) => t.id === ($("#theme")?.value || stationTheme)) || TH.themes[0];
   const weather = ch.type === "weather";
@@ -621,19 +731,19 @@ async function showChannel(id) {
     <div class="card" data-tab="appearance"><h2>Channel</h2><div class="form">
       <label class="f">Name<input type="text" id="name" value="${esc(ch.name)}"></label>
       <label class="f">Number<input type="number" id="number" step="0.1" value="${esc(ch.number)}"></label>
-      <label class="f">Group (shown in Jellyfin)<input type="text" id="group" value="${esc(ch.group || "")}" placeholder="e.g. Kids"></label>
+      <label class="f${A(ch, CD, "group")}">Group (shown in Jellyfin)<input type="text" id="group" value="${esc(ch.group || "")}" placeholder="e.g. Kids"></label>
       <label class="f">Type<select id="type"><option value="standard">Regular channel</option><option value="guide" ${ch.type === "guide" ? "selected" : ""}>Guide channel</option><option value="weather" ${weather ? "selected" : ""}>Weather channel</option><option value="pictures" ${pictures ? "selected" : ""}>Pictures channel</option></select></label>
       <label class="check"><input type="checkbox" id="enabled" ${ch.enabled ? "checked" : ""}> On the air</label>
       <label class="check wide"><input type="checkbox" id="kids" ${ch.kids ? "checked" : ""}> 🧸 Kids channel: always watchable, even when the channel lock is on</label>
-      ${guide ? "" : `<label class="f wide">🌙 Sleep channel: turn the screen off by itself (picture goes black, sound keeps playing)
+      ${guide ? "" : `<label class="f wide${A(ch, CD, "screen_off_minutes")}">🌙 Sleep channel: turn the screen off by itself (picture goes black, sound keeps playing)
         <select id="screen_off">${[[0, "Never"], [1, "After 1 minute"], [2, "After 2 minutes"], [5, "After 5 minutes"], [10, "After 10 minutes"], [15, "After 15 minutes"], [30, "After 30 minutes"]]
           .map(([v, l]) => `<option value="${v}" ${(+ch.screen_off_minutes || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <span class="sub">Counts from when you tune in or last press a button, on the TV page and the TV app. Any button brings the picture back.</span></label>`}
-      ${guide ? "" : `<label class="f">📋 In the guide<select id="guide_listing">${GUIDE_LISTING.map(([v, l]) => `<option value="${v}" ${(ch.guide_listing || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="f gl_blk">Block title<input type="text" id="guide_block_title" value="${esc(ch.guide_block_title || "")}" placeholder="${(ch.music || {}).enabled ? "Music Videos" : esc(ch.name)}"></label>
-      <label class="f gl_blk">Block length<select id="guide_block_minutes">${[[30, "Half an hour"], [60, "An hour"], [120, "Two hours"]].map(([v, l]) => `<option value="${v}" ${(+ch.guide_block_minutes || 30) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <p class="sub wide gl_note" style="margin:0"></p>`}
-      <label class="f wide">Theme ${weather ? "(the whole weather channel)" : guide ? "(the whole guide channel)" : "(Up Next / standby cards, Up Next banner, default clock font)"}
+      ${guide ? "" : `<label class="f${A(ch, CD, "guide_listing", "guide_block_title", "guide_block_minutes")}">📋 In the guide<select id="guide_listing">${GUIDE_LISTING.map(([v, l]) => `<option value="${v}" ${(ch.guide_listing || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="f gl_blk${A(ch, CD, "guide_listing", "guide_block_title", "guide_block_minutes")}">Block title<input type="text" id="guide_block_title" value="${esc(ch.guide_block_title || "")}" placeholder="${(ch.music || {}).enabled ? "Music Videos" : esc(ch.name)}"></label>
+      <label class="f gl_blk${A(ch, CD, "guide_listing", "guide_block_title", "guide_block_minutes")}">Block length<select id="guide_block_minutes">${[[30, "Half an hour"], [60, "An hour"], [120, "Two hours"]].map(([v, l]) => `<option value="${v}" ${(+ch.guide_block_minutes || 30) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <p class="sub wide gl_note${A(ch, CD, "guide_listing", "guide_block_title", "guide_block_minutes")}" style="margin:0"></p>`}
+      <label class="f wide${guide ? "" : A(ch, CD, "theme")}">Theme ${weather ? "(the whole weather channel)" : guide ? "(the whole guide channel)" : "(Up Next / standby cards, Up Next banner, default clock font)"}
         <select id="theme"><option value="">Station theme (${esc(themeName(stationTheme))})</option>
         ${TH.themes.map((t) => `<option value="${t.id}" ${ch.theme === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
     </div>
@@ -656,11 +766,11 @@ async function showChannel(id) {
         ${sel("px_order", "Order", [["shuffle", "Shuffled (each picture once a round)"], ["name", "By folder and file name"], ["oldest", "Oldest first (date taken)"],
           ["newest", "Newest first (date taken)"], ["memories", "Memories: this week in other years first"]], PXC.order || "shuffle")}
         ${sel("px_trans", "Transition", PX_TRANS, PXC.transition || "fade")}
-        <label class="f">Transition length: <span id="px_tlen_val">${PXC.transition_seconds ?? 1} s</span><input type="range" id="px_tlen" min="0.25" max="3" step="0.25" value="${PXC.transition_seconds ?? 1}"></label>
-        ${sel("px_motion", "Movement", [["kenburns", "Slow zoom and pan (Ken Burns)"], ["none", "Still"]], PXC.motion || "kenburns")}
-        ${sel("px_fit", "Framing", [["blur", "Whole picture, blurred copy behind"], ["black", "Whole picture, black bars"], ["fill", "Fill the screen (crops the edges)"]], PXC.fit || "blur")}
-        ${sel("px_cap", "Caption", [["none", "None"], ["date", "Date taken"], ["folder", "Folder name"], ["folder_date", "Folder and date"], ["name", "File name"]], PXC.caption || "none")}
-        ${sel("px_cap_pos", "Caption position", [["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["top-left", "Top left"], ["top-right", "Top right"]], PXC.caption_position || "bottom-left")}
+        <label class="f${A(PXC, CD.pictures, "transition_seconds")}">Transition length: <span id="px_tlen_val">${PXC.transition_seconds ?? 1} s</span><input type="range" id="px_tlen" min="0.25" max="3" step="0.25" value="${PXC.transition_seconds ?? 1}"></label>
+        ${sel("px_motion", "Movement", [["kenburns", "Slow zoom and pan (Ken Burns)"], ["none", "Still"]], PXC.motion || "kenburns", A(PXC, CD.pictures, "motion").trim())}
+        ${sel("px_fit", "Framing", [["blur", "Whole picture, blurred copy behind"], ["black", "Whole picture, black bars"], ["fill", "Fill the screen (crops the edges)"]], PXC.fit || "blur", A(PXC, CD.pictures, "fit").trim())}
+        ${sel("px_cap", "Caption", [["none", "None"], ["date", "Date taken"], ["folder", "Folder name"], ["folder_date", "Folder and date"], ["name", "File name"]], PXC.caption || "none", A(PXC, CD.pictures, "caption").trim())}
+        ${sel("px_cap_pos", "Caption position", [["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["top-left", "Top left"], ["top-right", "Top right"]], PXC.caption_position || "bottom-left", A(PXC, CD.pictures, "caption", "caption_position").trim())}
       </div>
       <h3>Music</h3><div class="form">
         <label class="f wide">A song or a folder of music on the same computer (optional)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="e.g. /music/Relaxing or D:\\Music\\Piano"></label>
@@ -680,35 +790,35 @@ async function showChannel(id) {
       <div class="wide row"><button class="btn small" id="wx_check">📍 Check location &amp; weather</button><span class="sub" id="wx_result">Save first if you changed the location.</span></div>
       <label class="f">Units<select id="wx_units">${[["auto", "Automatic (°F in the US)"], ["imperial", "°F, mph, inches"], ["metric", "°C, km/h, hPa"]]
         .map(([v, l]) => `<option value="${v}" ${(WX.units || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="f">Clock format<select id="guide_clock_fmt">${Object.entries(TH.clock_formats).map(([k, v]) => `<option value="${k}" ${(clock.format || "12h") === k ? "selected" : ""}>${{"12h": "12-hour", "12h_plain": "12-hour, no AM/PM", "12h_sec": "12-hour with seconds", "24h": "24-hour", "24h_sec": "24-hour with seconds"}[k]} (${v})</option>`).join("")}</select></label>
+      <label class="f${A(clock, CD.clock, "format")}">Clock format<select id="guide_clock_fmt">${Object.entries(TH.clock_formats).map(([k, v]) => `<option value="${k}" ${(clock.format || "12h") === k ? "selected" : ""}>${{"12h": "12-hour", "12h_plain": "12-hour, no AM/PM", "12h_sec": "12-hour with seconds", "24h": "24-hour", "24h_sec": "24-hour with seconds"}[k]} (${v})</option>`).join("")}</select></label>
       <div class="wide"><h3>Screens, in order</h3><div class="row">${WX_SLIDES.map(([k, l]) =>
         `<label class="check"><input type="checkbox" data-wxslide="${k}" ${(WX.slides || WX_SLIDES.map((x) => x[0])).includes(k) ? "checked" : ""}> ${l}</label>`).join("")}</div></div>
-      <label class="f">Seconds per screen<input type="number" id="wx_secs" min="5" max="60" value="${WX.slide_seconds || 10}"></label>
-      <div class="wide zooms"><h3>Radar maps: how far in or out</h3><div class="zoomgrid">
+      <label class="f${A(WX, CD.weather, "slide_seconds")}">Seconds per screen<input type="number" id="wx_secs" min="5" max="60" value="${WX.slide_seconds || 10}"></label>
+      <div class="wide zooms${A(WX, CD.weather, "radar_zoom_local", "radar_zoom_regional", "radar_zoom_future")}" data-advn="1"><h3>Radar maps: how far in or out</h3><div class="zoomgrid">
         ${[["local", "Local radar", 4, 10, 7], ["regional", "Regional radar", 3, 8, 5], ["future", "Future radar", 4, 9, 6]].map(([k, l, lo, hi, d]) =>
           `<label class="f">${l}: <b data-zv="${k}"></b><input type="range" id="wx_z_${k}" min="${lo}" max="${hi}" step="1" value="${+WX["radar_zoom_" + k] || d}">
            <span class="row sub" style="justify-content:space-between"><span>zoomed out</span><span>zoomed in</span></span></label>`).join("")}</div>
         <p class="sub" style="margin:0">Zoomed in closer than the standard local view, the street map keeps getting sharper while the radar
           picture is enlarged (radar services don't offer finer detail). After you save, the new maps are fetched straight away and show within a minute.</p></div>
-      <label class="f">Radar loop length<select id="wx_frames">${[3, 6, 9, 12].map((n) => `<option value="${n}" ${(WX.radar_frames || 6) === n ? "selected" : ""}>${n * 10} minutes</option>`).join("")}</select></label>
-      <label class="f">Radar: hide weak echoes (US)<select id="wx_mindbz">${[["all", "Show everything (raw, incl. clear-air static)"], [5, "Below 5 dBZ"],
+      <label class="f${A(WX, CD.weather, "radar_frames")}">Radar loop length<select id="wx_frames">${[3, 6, 9, 12].map((n) => `<option value="${n}" ${(WX.radar_frames || 6) === n ? "selected" : ""}>${n * 10} minutes</option>`).join("")}</select></label>
+      <label class="f${A(WX, CD.weather, "radar_min_dbz")}">Radar: hide weak echoes (US)<select id="wx_mindbz">${[["all", "Show everything (raw, incl. clear-air static)"], [5, "Below 5 dBZ"],
         [10, "Below 10 dBZ (recommended)"], [15, "Below 15 dBZ"], [20, "Below 20 dBZ (rain only)"]].map(([v, l]) =>
         `<option value="${v}" ${String(WX.radar_min_dbz ?? 10) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="check"><input type="checkbox" id="wx_alerts" ${WX.alerts !== false ? "checked" : ""}> Severe weather alerts (US)</label>
-      <label class="check"><input type="checkbox" id="wx_crawl" ${WX.crawl !== false ? "checked" : ""}> Scrolling crawl along the bottom</label>
-      <label class="f">Crawl speed<input type="range" id="wx_speed" min="40" max="250" value="${WX.crawl_speed || 110}"></label>
-      <label class="f wide">Background music (file or folder on the Broadcast server)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="D:\\Music\\Smooth Jazz"></label>
-      <label class="f">Text font<select id="guide_font">${fontOptions(ch.guide_font, chTheme().fonts.guide)}</select></label>
-      <label class="f">Big numbers &amp; headings font<select id="guide_display_font">${fontOptions(ch.guide_display_font, chTheme().fonts.guide_display)}</select></label>
-      <div class="fontsample wide" id="guide_sample">72° Partly Cloudy · High 75° · Low 58°</div>
-    </div><p class="sub">Forecasts from Open-Meteo, alerts from the US National Weather Service, radar from RainViewer, maps © OpenStreetMap contributors / CARTO.
+      <label class="check${A(WX, CD.weather, "crawl")}"><input type="checkbox" id="wx_crawl" ${WX.crawl !== false ? "checked" : ""}> Scrolling crawl along the bottom</label>
+      <label class="f${A(WX, CD.weather, "crawl", "crawl_speed")}">Crawl speed<input type="range" id="wx_speed" min="40" max="250" value="${WX.crawl_speed || 110}"></label>
+      <label class="f wide${A(ch, CD, "music_path")}">Background music (file or folder on the Broadcast server)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="D:\\Music\\Smooth Jazz"></label>
+      <label class="f${A(ch, CD, "guide_font", "guide_display_font")}">Text font<select id="guide_font">${fontOptions(ch.guide_font, chTheme().fonts.guide)}</select></label>
+      <label class="f${A(ch, CD, "guide_font", "guide_display_font")}">Big numbers &amp; headings font<select id="guide_display_font">${fontOptions(ch.guide_display_font, chTheme().fonts.guide_display)}</select></label>
+      <div class="fontsample wide${A(ch, CD, "guide_font", "guide_display_font")}" id="guide_sample">72° Partly Cloudy · High 75° · Low 58°</div>
+    </div><p class="sub adv">Forecasts from Open-Meteo, alerts from the US National Weather Service, radar from RainViewer, maps © OpenStreetMap contributors / CARTO.
       Free for personal use, no accounts or keys. The channel keeps showing the last good forecast if the internet drops.</p></div>` : guide ? `<div class="card" data-tab="content"><h2>Guide channel</h2><div class="form">
-      <label class="f wide">Background music (file or folder on the Broadcast server)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="D:\\Music\\Smooth Jazz"></label>
-      <label class="f">Scroll speed<input type="range" id="guide_scroll_speed" min="10" max="120" value="${ch.guide_scroll_speed || 40}"></label>
-      <label class="f">Clock format<select id="guide_clock_fmt">${Object.entries(TH.clock_formats).map(([k, v]) => `<option value="${k}" ${(clock.format || "12h") === k ? "selected" : ""}>${{"12h": "12-hour", "12h_plain": "12-hour, no AM/PM", "12h_sec": "12-hour with seconds", "24h": "24-hour", "24h_sec": "24-hour with seconds"}[k]} (${v})</option>`).join("")}</select></label>
-      <label class="f">Listings font<select id="guide_font">${fontOptions(ch.guide_font, chTheme().fonts.guide)}</select></label>
-      <label class="f">Clock &amp; channel numbers font<select id="guide_display_font">${fontOptions(ch.guide_display_font, chTheme().fonts.guide_display)}</select></label>
-      <div class="fontsample wide" id="guide_sample">Tokyo Night Drive · となりのアニメ</div>
+      <label class="f wide${A(ch, CD, "music_path")}">Background music (file or folder on the Broadcast server)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="D:\\Music\\Smooth Jazz"></label>
+      <label class="f${A(ch, CD, "guide_scroll_speed")}">Scroll speed<input type="range" id="guide_scroll_speed" min="10" max="120" value="${ch.guide_scroll_speed || 40}"></label>
+      <label class="f${A(clock, CD.clock, "format")}">Clock format<select id="guide_clock_fmt">${Object.entries(TH.clock_formats).map(([k, v]) => `<option value="${k}" ${(clock.format || "12h") === k ? "selected" : ""}>${{"12h": "12-hour", "12h_plain": "12-hour, no AM/PM", "12h_sec": "12-hour with seconds", "24h": "24-hour", "24h_sec": "24-hour with seconds"}[k]} (${v})</option>`).join("")}</select></label>
+      <label class="f${A(ch, CD, "guide_font", "guide_display_font")}">Listings font<select id="guide_font">${fontOptions(ch.guide_font, chTheme().fonts.guide)}</select></label>
+      <label class="f${A(ch, CD, "guide_font", "guide_display_font")}">Clock &amp; channel numbers font<select id="guide_display_font">${fontOptions(ch.guide_display_font, chTheme().fonts.guide_display)}</select></label>
+      <div class="fontsample wide${A(ch, CD, "guide_font", "guide_display_font")}" id="guide_sample">Tokyo Night Drive · となりのアニメ</div>
     </div><p class="sub">The guide lists every regular channel that's on the air, with a spotlight on what's playing now.</p>
       <h3>What the guide lists</h3>
       <p class="sub" style="margin-top:0">How each channel appears here, on the Guide page and in Jellyfin's guide. <b>One block</b> folds short videos into
@@ -717,35 +827,35 @@ async function showChannel(id) {
     <div class="card" data-tab="scheduling"><h2>Programming</h2>
       <div class="warnbox" id="reg_blk_note" style="display:none;margin-bottom:12px"></div><div class="form">
       ${sourcePicker("src", "What plays on this channel", "Mix and match libraries, folders, genres, collections, single shows, playlists, tags, studios/networks and YouTube links.")}
-      ${sourcePicker("exc", "Never play", "Optional: anything matching these is removed (e.g. exclude the Horror genre from a kids channel).")}
-      <div class="wide"><h3>Item types</h3><div class="row">${["Movie", "Episode", "MusicVideo", "Video"].map((t) =>
+      ${sourcePicker("exc", "Never play", "Optional: anything matching these is removed (e.g. exclude the Horror genre from a kids channel).", A(ch, CD, "exclude"))}
+      <div class="wide${A(ch, CD, "item_types", "include_specials")}" data-advn="2"><h3>Item types</h3><div class="row">${["Movie", "Episode", "MusicVideo", "Video"].map((t) =>
         `<label class="check"><input type="checkbox" data-itype="${t}" ${(ch.item_types || []).includes(t) ? "checked" : ""}> ${t === "MusicVideo" ? "Music videos" : t === "Video" ? "Home videos" : t + "s"}</label>`).join("")}
         <label class="check"><input type="checkbox" id="include_specials" ${ch.include_specials ? "checked" : ""}> Include specials (season 0)</label></div></div>
-      <label class="f">Shortest item (minutes, 0 = any)<input type="number" id="min_minutes" min="0" value="${ch.min_minutes || 0}"></label>
-      <label class="f">Longest item (minutes, 0 = any)<input type="number" id="max_minutes" min="0" value="${ch.max_minutes || 0}"></label>
+      <label class="f${A(ch, CD, "min_minutes", "max_minutes")}">Shortest item (minutes, 0 = any)<input type="number" id="min_minutes" min="0" value="${ch.min_minutes || 0}"></label>
+      <label class="f${A(ch, CD, "min_minutes", "max_minutes")}">Longest item (minutes, 0 = any)<input type="number" id="max_minutes" min="0" value="${ch.max_minutes || 0}"></label>
       <label class="f wide">Order<select id="order">${Object.entries(ORDERS).map(([k, v]) => `<option value="${k}" ${ch.order === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-      <label class="check wide"><input type="checkbox" id="no_repeat_show" ${ch.no_repeat_show !== false ? "checked" : ""}> Never play the same show twice in a row
+      <label class="check wide${A(ch, CD, "no_repeat_show")}"><input type="checkbox" id="no_repeat_show" ${ch.no_repeat_show !== false ? "checked" : ""}> Never play the same show twice in a row
         <span class="sub">(another show always airs in between, when the channel has more than one)</span></label>
       <label class="f">Start times<select id="padding_minutes">${[[0, "Back-to-back"], [15, "On the quarter hour"], [30, "On the half hour (:00 / :30)"], [60, "On the hour"]]
         .map(([v, l]) => `<option value="${v}" ${+ch.padding_minutes === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="f">Audio language<select id="audio_language">${LANGS.map(([v, l]) => `<option value="${v}" ${ch.audio_language === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="check"><input type="checkbox" id="normalize_audio" ${ch.normalize_audio ? "checked" : ""}> Even out loudness</label>
-      ${sourcePicker("fil", "Filler for the gaps", "When shows start on the hour/half hour, gaps are filled with these (commercials, music videos, shorts ≤ 15 min). Anything left over shows an “Up Next” card.")}
-      <label class="f wide">Music under “Up Next” cards (file or folder on the Broadcast server, optional)<input type="text" id="music_path" value="${esc(ch.music_path || "")}"></label>
+      <label class="f${A(ch, CD, "audio_language")}">Audio language<select id="audio_language">${LANGS.map(([v, l]) => `<option value="${v}" ${ch.audio_language === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="check${A(ch, CD, "normalize_audio")}"><input type="checkbox" id="normalize_audio" ${ch.normalize_audio ? "checked" : ""}> Even out loudness</label>
+      ${sourcePicker("fil", "Filler for the gaps", "When shows start on the hour/half hour, gaps are filled with these (commercials, music videos, shorts ≤ 15 min). Anything left over shows an “Up Next” card.", A(ch, CD, "filler_sources"))}
+      <label class="f wide${A(ch, CD, "music_path")}">Music under “Up Next” cards (file or folder on the Broadcast server, optional)<input type="text" id="music_path" value="${esc(ch.music_path || "")}"></label>
     </div></div>
-    <div class="card" data-tab="scheduling" id="slotcard"><h2>📅 Time slots</h2>
+    <div class="card${(ch.slots || []).some((x) => x.kind !== "marathon") ? "" : " adv"}" data-tab="scheduling" id="slotcard"><h2>📅 Time slots</h2>
       <p class="sub" style="margin-top:0">Shows, movies or collections that air at set times, like “The Simpsons, Mon–Fri 8–9 PM” or
         “a movie every Friday at 8”. Regular programming fills the rest of the day. Changes apply when you save.</p>
       <div id="slotlist"></div>
       <div id="sloted" class="slotedit" style="display:none"></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="slot_add">+ Add a time slot</button></div></div>
-    <div class="card" data-tab="scheduling" id="maracard"><h2>🏃 Marathons</h2>
+    <div class="card${(ch.slots || []).some((x) => x.kind === "marathon") ? "" : " adv"}" data-tab="scheduling" id="maracard"><h2>🏃 Marathons</h2>
       <p class="sub" style="margin-top:0">One show back to back, for 1 to 24 hours. Schedule one up to 7 days ahead. While it's on it takes over
         the channel, including any time slots. Changes apply when you save.</p>
       <div id="maralist"></div>
       <div id="maraed" class="slotedit" style="display:none"></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="mara_add">+ Schedule a marathon</button></div></div>
-    <div class="card" data-tab="scheduling" id="blockcard"><details id="blk_adv" ${blocks.length || ch.regular_block ? "open" : ""}>
+    <div class="card${A(ch, CD, "blocks", "regular_block")}" data-tab="scheduling" id="blockcard"><details id="blk_adv" ${blocks.length || ch.regular_block ? "open" : ""}>
       <summary><h2 style="display:inline">🧩 Programming blocks</h2> <span class="badge">Advanced</span></summary>
       <p class="sub">Optional. A block is a sequence that repeats, like “1 episode of one show, a promo, 2 cartoons”, with each show
         keeping its own place. Use one as the regular programming, or have a time slot play it. Without blocks, the channel schedules
@@ -762,17 +872,17 @@ async function showChannel(id) {
       <div class="form" id="mu_opts" style="margin-top:12px">
         <label class="f">Show<select id="mu_style">${[["both", "Corner credits and a ticker"], ["corner", "Corner credits (like music video channels)"], ["ticker", "A Now Playing ticker"]]
           .map(([v, l]) => `<option value="${v}" ${(mu.style || "both") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f mu_c">Corner<select id="mu_cpos">${[["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"], ["top-left", "Top left"], ["top-right", "Top right"]]
+        <label class="f mu_c${A(mu, CD.music, "corner_position", "corner_when", "corner_details", "ticker_position", "show_next")}">Corner<select id="mu_cpos">${[["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"], ["top-left", "Top left"], ["top-right", "Top right"]]
           .map(([v, l]) => `<option value="${v}" ${(mu.corner_position || "bottom-left") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f mu_c">Corner credits show<select id="mu_when"><option value="start_end">At the start and near the end of each video</option>
+        <label class="f mu_c${A(mu, CD.music, "corner_position", "corner_when", "corner_details", "ticker_position", "show_next")}">Corner credits show<select id="mu_when"><option value="start_end">At the start and near the end of each video</option>
           <option value="always" ${mu.corner_when === "always" ? "selected" : ""}>The whole time</option></select></label>
-        <label class="check mu_c"><input type="checkbox" id="mu_details" ${mu.corner_details !== false ? "checked" : ""}> Include album, year and record label</label>
-        <label class="f mu_t">Ticker<select id="mu_tpos"><option value="bottom">Along the bottom</option><option value="top" ${mu.ticker_position === "top" ? "selected" : ""}>Along the top</option></select></label>
-        <label class="check mu_t"><input type="checkbox" id="mu_next" ${mu.show_next !== false ? "checked" : ""}> Ticker also says what's up next</label>
+        <label class="check mu_c${A(mu, CD.music, "corner_position", "corner_when", "corner_details", "ticker_position", "show_next")}"><input type="checkbox" id="mu_details" ${mu.corner_details !== false ? "checked" : ""}> Include album, year and record label</label>
+        <label class="f mu_t${A(mu, CD.music, "corner_position", "corner_when", "corner_details", "ticker_position", "show_next")}">Ticker<select id="mu_tpos"><option value="bottom">Along the bottom</option><option value="top" ${mu.ticker_position === "top" ? "selected" : ""}>Along the top</option></select></label>
+        <label class="check mu_t${A(mu, CD.music, "corner_position", "corner_when", "corner_details", "ticker_position", "show_next")}"><input type="checkbox" id="mu_next" ${mu.show_next !== false ? "checked" : ""}> Ticker also says what's up next</label>
         <label class="check wide"><input type="checkbox" id="mu_viz" ${mu.visualizer !== false ? "checked" : ""}> Viewers can switch to a visualizer
           (Winamp / Media Player style, on the TV page and the TV app)</label>
       </div>
-      <h3>⏱ Song progress</h3>
+      <div class="${A(pg, (CD.music || {}).progress, ...Object.keys((CD.music || {}).progress || {})).trim()}"><h3>⏱ Song progress</h3>
       <label class="check"><input type="checkbox" id="pg_on" ${pg.enabled !== false ? "checked" : ""}> Show how far into the song it is</label>
       <div class="form" id="pg_opts" style="margin-top:10px">
         ${sel("pg_style", "Show", [["bar_time", "A bar with the times"], ["bar", "Just the bar"], ["time", "Just the time"]], pg.style || "bar_time")}
@@ -793,10 +903,8 @@ async function showChannel(id) {
           ["end", "Last 30 seconds"]], pg.when || "always")}
       </div>
       <p class="sub">Drawn into the picture like the ticker, so every TV and app shows it; the visualizer shows its own bar too. The logo, clock and
-        credits make room for it.</p>
-      <div>
-      </div>
-      <p class="sub">Song details come from Jellyfin (artist, album, year and studio/label on music videos) or, for YouTube videos, from YouTube's
+        credits make room for it.</p></div>
+      <p class="sub adv">Song details come from Jellyfin (artist, album, year and studio/label on music videos) or, for YouTube videos, from YouTube's
         music info or the video title (“Artist - Song”). Only shows and videos get them, not commercials or bumpers. With the ticker on, the
         logo and clock move clear of it. Click <b>Preview</b> above to see it.</p></div>`}
     <div class="card" data-tab="appearance"><h2>Subtitles</h2>
@@ -806,19 +914,19 @@ async function showChannel(id) {
           ["forced", "Only “forced” subtitles (signs, songs and foreign-language lines)"]].map(([v, l]) =>
           `<option value="${v}" ${(sub.mode || "off") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f">Subtitle language<select id="sub_lang">${LANGS.filter(([v]) => v).map(([v, l]) => `<option value="${v}" ${(sub.language || "eng") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f">Size<select id="sub_size">${["small", "medium", "large", "huge"].map((x) => `<option ${(sub.size || "medium") === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
-        <label class="f">Font (plain-text subtitles)<select id="sub_font"><option value="">Standard</option>${fontOptions(sub.font || "", undefined, { noSystem: true })}</select></label>
-        <label class="f">Look<select id="sub_style"><option value="outline">White with black outline</option><option value="box" ${sub.style === "box" ? "selected" : ""}>On a dark box</option></select></label>
-        <label class="f wide">YouTube videos<select id="sub_yt">${[["manual", "Only subtitles made by the uploader"],
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Size<select id="sub_size">${["small", "medium", "large", "huge"].map((x) => `<option ${(sub.size || "medium") === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Font (plain-text subtitles)<select id="sub_font"><option value="">Standard</option>${fontOptions(sub.font || "", undefined, { noSystem: true })}</select></label>
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Look<select id="sub_style"><option value="outline">White with black outline</option><option value="box" ${sub.style === "box" ? "selected" : ""}>On a dark box</option></select></label>
+        <label class="f wide${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">YouTube videos<select id="sub_yt">${[["manual", "Only subtitles made by the uploader"],
           ["auto", "Also YouTube's auto-generated captions (when there are no others)"],
           ["translate", "Also auto-translated captions (when the video has none in my language)"]].map(([v, l]) =>
           `<option value="${v}" ${(sub.youtube || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="check wide"><input type="checkbox" id="sub_prog" ${sub.programs_only !== false ? "checked" : ""}> Shows and movies only (no subtitles on commercials and filler)</label>
+        <label class="check wide${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}"><input type="checkbox" id="sub_prog" ${sub.programs_only !== false ? "checked" : ""}> Shows and movies only (no subtitles on commercials and filler)</label>
       </div>
-      <div class="row" style="margin-top:10px"><button class="btn small" id="sub_check">🔍 Check subtitles on what's on now</button>
+      <div class="row adv" style="margin-top:10px"><button class="btn small" id="sub_check">🔍 Check subtitles on what's on now</button>
         <span class="sub">Save first if you changed anything.</span></div>
       <div id="sub_result" class="sub" style="margin-top:8px"></div>
-      <p class="sub">Subtitles are drawn into the picture, so they show on every TV, browser and Chromecast. Text subtitles (SRT, ASS) and
+      <p class="sub adv">Subtitles are drawn into the picture, so they show on every TV, browser and Chromecast. Text subtitles (SRT, ASS) and
         Blu-ray/DVD picture subtitles both work; styled anime (ASS) subtitles keep their own fonts and colours. Japanese, Chinese and Korean
         subtitles automatically use a font that has those characters.</p></div>
     <div class="card" data-tab="commercials"><h2>Commercial breaks</h2>
@@ -827,15 +935,15 @@ async function showChannel(id) {
         ${sourcePicker("brk", "Commercials come from", "Make a library in Jellyfin (e.g. “Commercials”, Home Videos type) full of short clips and pick it here.")}
         <label class="f">Minutes of show between breaks<input type="number" id="br_interval" min="1" step="0.5" value="${br.interval_minutes ?? 8}"></label>
         <label class="f">Break length (seconds)<input type="number" id="br_len" min="5" step="5" value="${br.length_seconds ?? 120}"></label>
-        <label class="f">No breaks in the last … minutes<input type="number" id="br_tail" min="0" step="0.5" value="${br.min_tail_minutes ?? 3}"></label>
-        <label class="f">Max breaks per show (0 = no limit)<input type="number" id="br_max" min="0" value="${br.max_per_program || 0}"></label>
-        <div class="wide row">
+        <label class="f${A(br, CD.breaks, "min_tail_minutes", "max_per_program", "episodes", "movies", "use_chapters", "show_graphics")}">No breaks in the last … minutes<input type="number" id="br_tail" min="0" step="0.5" value="${br.min_tail_minutes ?? 3}"></label>
+        <label class="f${A(br, CD.breaks, "min_tail_minutes", "max_per_program", "episodes", "movies", "use_chapters", "show_graphics")}">Max breaks per show (0 = no limit)<input type="number" id="br_max" min="0" value="${br.max_per_program || 0}"></label>
+        <div class="wide row${A(br, CD.breaks, "min_tail_minutes", "max_per_program", "episodes", "movies", "use_chapters", "show_graphics")}">
           <label class="check"><input type="checkbox" id="br_eps" ${br.episodes !== false ? "checked" : ""}> During episodes</label>
           <label class="check"><input type="checkbox" id="br_movies" ${br.movies !== false ? "checked" : ""}> During movies</label>
           <label class="check"><input type="checkbox" id="br_ch" ${br.use_chapters !== false ? "checked" : ""}> Snap to chapter marks (act breaks) when the file has them</label>
           <label class="check"><input type="checkbox" id="br_gfx" ${br.show_graphics ? "checked" : ""}> Keep logo &amp; clock on commercials</label></div>
-        <label class="check wide"><input type="checkbox" id="br_split" ${br.split !== false ? "checked" : ""}> Find the separate ads inside long commercial videos (compilations)</label>
-        <label class="f">…in videos longer than (seconds)<input type="number" id="br_split_over" min="20" step="10" value="${br.split_over_seconds ?? 90}"></label>
+        <label class="check wide${A(br, CD.breaks, "split", "split_over_seconds")}"><input type="checkbox" id="br_split" ${br.split !== false ? "checked" : ""}> Find the separate ads inside long commercial videos (compilations)</label>
+        <label class="f${A(br, CD.breaks, "split", "split_over_seconds")}">…in videos longer than (seconds)<input type="number" id="br_split_over" min="20" step="10" value="${br.split_over_seconds ?? 90}"></label>
         <div class="wide" id="br_comp"></div>
       </div>
       <p class="sub">Breaks are filled with whole commercials up to the length you set. The guide still lists each show as one block, like real TV.</p></div>
@@ -845,12 +953,12 @@ async function showChannel(id) {
         <label class="check"><input type="checkbox" id="bu_into" ${bu.into_break !== false ? "checked" : ""}> Going into a break</label>
         <label class="check"><input type="checkbox" id="bu_out" ${bu.out_of_break !== false ? "checked" : ""}> Coming back from a break</label>
         <label class="check"><input type="checkbox" id="bu_between" ${bu.between_programs !== false ? "checked" : ""}> Between shows (“next: …”)</label>
-        <label class="check"><input type="checkbox" id="bu_gfx" ${bu.show_graphics ? "checked" : ""}> Keep logo &amp; clock on bumpers</label></div>
-      <div class="form" style="margin-top:10px"><label class="f">Bumpers around commercial breaks<select id="bu_every">${[[1, "Every break"], [2, "Every 2nd break"], [3, "Every 3rd break"], [4, "Every 4th break"]].map(([v, l]) => `<option value="${v}" ${(bu.every_breaks || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
-      <h3>Text bumpers to use <a href="#/bumpers" style="font-size:12px;text-transform:none;letter-spacing:0">edit bumpers →</a></h3>
+        <label class="check${A(bu, CD.bumpers, "show_graphics")}"><input type="checkbox" id="bu_gfx" ${bu.show_graphics ? "checked" : ""}> Keep logo &amp; clock on bumpers</label></div>
+      <div class="form" style="margin-top:10px"><label class="f${A(bu, CD.bumpers, "every_breaks")}">Bumpers around commercial breaks<select id="bu_every">${[[1, "Every break"], [2, "Every 2nd break"], [3, "Every 3rd break"], [4, "Every 4th break"]].map(([v, l]) => `<option value="${v}" ${(bu.every_breaks || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <div class="${A(bu, CD.bumpers, "ids").trim()}" data-advn="1"><h3>Text bumpers to use <a href="#/bumpers" style="font-size:12px;text-transform:none;letter-spacing:0">edit bumpers →</a></h3>
       <div class="row" id="bu_list" style="max-height:240px;overflow:auto"><span class="sub">Loading…</span></div>
-      <p class="sub">None ticked = use all of them. “Going into a break” only applies when commercial breaks are on.</p>
-      <div class="form">${sourcePicker("bmp", "Video bumpers from Jellyfin (optional)", "Short clips (under 5 minutes) mixed in with the text bumpers at any spot.")}</div></div>`}
+      <p class="sub">None ticked = use all of them. “Going into a break” only applies when commercial breaks are on.</p></div>
+      <div class="form">${sourcePicker("bmp", "Video bumpers from Jellyfin (optional)", "Short clips (under 5 minutes) mixed in with the text bumpers at any spot.", A(bu, CD.bumpers, "sources"))}</div></div>`}
    </div>
    <div class="stack">
     ${guide ? "" : `<div class="card" data-tab="scheduling"><h2>Schedule</h2><div class="row" style="margin-bottom:10px">
@@ -864,13 +972,13 @@ async function showChannel(id) {
       <div class="row"><div class="seg" id="pool_mode">${[["items", "Items"], ["hours", "Hours"], ["plan", "Airtime goal"], ["sched", "Scheduled"]]
         .map(([k, l]) => `<button class="btn small" data-pm="${k}">${l}</button>`).join("")}</div><span class="spacer"></span><span class="sub" id="pool_total">Loading…</span></div>
       <div class="poolwrap"><svg id="pool_pie" viewBox="-110 -110 220 220" aria-label="Pool breakdown"></svg><div id="pool_legend"></div></div>
-      <h3>Balance the airtime</h3>
+      <div class="${A(ch, CD, "balance").trim()}"><h3>Balance the airtime</h3>
       <p class="sub" style="margin-top:0">Off by default: every episode and movie gets its turn, so a show with 300 episodes airs far more than one with 10.
         Slide right to even things out, or give single shows more or less time with their own sliders. Saving rebuilds the schedule after what's on now.</p>
       <div class="form"><label class="f wide">Even out the shows: <b id="bal_val"></b>
         <input type="range" id="bal_strength" min="0" max="100" step="5" value="${+((ch.balance || {}).strength) || 0}">
         <span class="row sub" style="justify-content:space-between"><span>Off (as the pool is)</span><span>Equal time for every show</span></span></label></div>
-      <div class="row"><button class="btn small" id="bal_reset">Reset balancing</button><span class="sub" id="bal_note"></span></div></div>`}
+      <div class="row"><button class="btn small" id="bal_reset">Reset balancing</button><span class="sub" id="bal_note"></span></div></div></div>`}
     <div class="card" data-tab="appearance"><h2>On-screen graphics</h2>
       <div class="preview" id="pv"><div class="hint">Click “Preview” to render a frame with your logo and clock.</div></div>
       <div class="row" style="margin-top:10px"><button class="btn small" id="preview">Preview</button>${weather ? `<select id="pv_slide">${WX_SLIDES.map(([k, l]) => `<option value="${k}">${l.replace(/ \(.*/, "")}</option>`).join("")}</select>` : ""}<span class="sub">${guide && !weather ? "Shows your changes before you save them." : "Save first to preview changes."}</span></div>
@@ -879,14 +987,14 @@ async function showChannel(id) {
       <p class="sub" style="margin-top:0">What sits in the top-left corner of the ${weather ? "weather" : "guide"} screen.</p>
       <div class="form">
         <label class="f">Show<select id="hl_mode">${HL_MODES.map(([v, l]) => `<option value="${v}" ${(hl.mode || "station") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f">Size: <span id="hl_size_val">${hl.size || 100}%</span><input type="range" id="hl_size" min="50" max="160" step="10" value="${hl.size || 100}"></label>
+        <label class="f${A(hl, CD.header_logo, "size")}">Size: <span id="hl_size_val">${hl.size || 100}%</span><input type="range" id="hl_size" min="50" max="160" step="10" value="${hl.size || 100}"></label>
         <div class="row wide" id="hl_custom">${hl.file ? `<img src="/api/channels/${ch.id}/header_logo?v=${Date.now()}" class="hlthumb" alt="">` : ""}
           <input type="file" id="hlfile" accept="image/*" style="display:none">
           <button class="btn small" id="hl_upload">${hl.file ? "Replace image…" : "Upload image…"}</button>
           ${hl.file ? '<button class="btn small" id="hl_rm">Remove</button>' : '<span class="sub">PNG with a transparent background looks best.</span>'}</div>
-        <label class="check wide" id="hl_recolor_l"><input type="checkbox" id="hl_recolor" ${hl.recolor ? "checked" : ""}> Recolour it to match the theme <span class="sub">(for one-colour logos on a transparent background)</span></label>
+        <label class="check wide${A(hl, CD.header_logo, "recolor")}" id="hl_recolor_l"><input type="checkbox" id="hl_recolor" ${hl.recolor ? "checked" : ""}> Recolour it to match the theme <span class="sub">(for one-colour logos on a transparent background)</span></label>
       </div>
-      ${weather ? "" : guideLayoutHTML(ch.guide_header)}
+      ${weather ? "" : `<div class="${A(ch.guide_header, CD.guide_header, ...Object.keys(CD.guide_header || {})).trim()}">${guideLayoutHTML(ch.guide_header)}</div>`}
       <h3>Channel logo</h3>
       <p class="sub" style="margin-top:0">Shown next to this channel in the guide listings, the TV page and app, and Jellyfin's Live TV.</p>
       <div class="row"><img src="${ch.logo_url}" style="height:48px;background:#0005;border-radius:6px;padding:4px" id="logoimg">
@@ -902,7 +1010,7 @@ async function showChannel(id) {
         <div><div class="sub">Corner</div>${cornerPicker("logo", logo.position || "top-right")}</div>
         <div class="stack" style="gap:8px;flex:1">
           <label class="f">Size <input type="range" id="logo_size" min="4" max="30" value="${logo.size_percent || 12}"></label>
-          <label class="f">Opacity <input type="range" id="logo_opacity" min="10" max="100" value="${Math.round((logo.opacity ?? 0.85) * 100)}"></label></div></div>
+          <label class="f${A(logo, CD.logo, "opacity")}">Opacity <input type="range" id="logo_opacity" min="10" max="100" value="${Math.round((logo.opacity ?? 0.85) * 100)}"></label></div></div>
       <h3>Clock</h3>
       <label class="check"><input type="checkbox" id="clock_on" ${clock.enabled ? "checked" : ""}> Show the time on screen</label>
       <div class="row" style="margin-top:10px;align-items:flex-start">
@@ -910,9 +1018,9 @@ async function showChannel(id) {
         <div class="stack" style="gap:8px;flex:1">
           <label class="f">Format<select id="clock_fmt">${Object.entries(TH.clock_formats).map(([k, v]) => `<option value="${k}" ${(clock.format || "12h") === k ? "selected" : ""}>${{"12h": "12-hour", "12h_plain": "12-hour, no AM/PM", "12h_sec": "12-hour with seconds", "24h": "24-hour", "24h_sec": "24-hour with seconds"}[k]} (${v})</option>`).join("")}</select></label>
           <label class="f">Size <input type="range" id="clock_size" min="2" max="9" step="0.5" value="${clock.size_percent || 4.5}"></label></div></div>
-      <div class="sub" style="margin-top:10px">Quick styles</div>
-      <div class="presets">${Object.entries(CLOCK_PRESETS).map(([k, p]) => `<button class="btn small" data-preset="${k}">${p.label}</button>`).join("")}</div>
-      <div class="form" style="margin-top:12px">
+      <div class="sub${A(clock, CD.clock, "font", "color", "opacity", "bg_opacity", "outline", "shadow")}" style="margin-top:10px">Quick styles</div>
+      <div class="presets${A(clock, CD.clock, "font", "color", "opacity", "bg_opacity", "outline", "shadow")}">${Object.entries(CLOCK_PRESETS).map(([k, p]) => `<button class="btn small" data-preset="${k}">${p.label}</button>`).join("")}</div>
+      <div class="form${A(clock, CD.clock, "font", "color", "opacity", "bg_opacity", "outline", "shadow")}" style="margin-top:12px">
         <label class="f">Font<select id="clock_font">${fontOptions(clock.font, chTheme().fonts.clock, { clock: true })}</select></label>
         <label class="f">Colour<input type="color" id="clock_color" value="${esc(clock.color || "#ffffff")}"></label>
         <div class="fontsample wide" id="clock_sample" style="background:#000 linear-gradient(135deg,#2a3a5a,#556b2f);justify-content:center;font-size:34px"><span></span></div>
@@ -922,10 +1030,10 @@ async function showChannel(id) {
           <input type="range" id="clock_bg" min="0" max="100" step="5" value="${clock.bg_opacity ?? 35}"></label>
         <label class="f">Outline<select id="clock_outline">${[["none", "None"], ["thin", "Thin"], ["thick", "Thick (Japanese TV style)"]].map(([v, l]) => `<option value="${v}" ${(clock.outline || "none") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="check"><input type="checkbox" id="clock_shadow" ${clock.shadow !== false ? "checked" : ""}> Drop shadow</label></div>
-      <p class="sub">The clock uses the Broadcast server's time zone. The 7-segment faces only have digits: pair them with 24-hour or “no AM/PM”.</p>
+      <p class="sub adv">The clock uses the Broadcast server's time zone. The 7-segment faces only have digits: pair them with 24-hour or “no AM/PM”.</p>
       <div ${pictures ? 'style="display:none"' : ""}><h3>“Up next” banner</h3>
       <label class="check"><input type="checkbox" id="un_on" ${un.enabled ? "checked" : ""}> Show the next show's title near the end of each program</label>
-      <div class="form" style="margin-top:10px">
+      <div class="form${A(un, CD.up_next, "seconds_before_end", "duration")}" style="margin-top:10px">
         <label class="f">Seconds before the end<input type="number" id="un_before" min="10" value="${un.seconds_before_end || 90}"></label>
         <label class="f">Show for (seconds)<input type="number" id="un_dur" min="3" value="${un.duration || 12}"></label></div></div>`}
     </div>
@@ -1994,13 +2102,13 @@ async function showBumpers() {
         <input type="text" id="bmusic" value="${esc(settings.bumper_music_path || "")}" placeholder="e.g. D:\\Music\\Bumper Beds"></label>
       <button class="btn" id="bmusic_save">Save</button></div>
       <div class="sub" id="bmusic_info" style="margin-top:6px">Used by every text bumper that doesn't pick its own music. With nothing set, bumpers use the channel's music, or play silent.</div>
-      <div class="row" style="align-items:flex-end;gap:16px;margin-top:12px;flex-wrap:wrap">
+      <div class="row${settings.music_match_loudness !== false && !+settings.music_volume_db ? " adv" : ""}" style="align-items:flex-end;gap:16px;margin-top:12px;flex-wrap:wrap">
         <label class="check" style="flex:1;min-width:260px"><input type="checkbox" id="mlevel_match" ${settings.music_match_loudness !== false ? "checked" : ""}>
           Match music to the shows' volume <span class="sub">(recommended: music is mastered much louder than TV, so each track is measured once and turned down to match)</span></label>
         <label class="f" style="min-width:260px">🔊 Music volume: <b id="mlevel_val"></b>
           <input type="range" id="mlevel" min="-30" max="10" step="1" value="${+settings.music_volume_db || 0}">
           <span class="row sub" style="justify-content:space-between"><span>quieter</span><span>louder</span></span></label></div>
-      <div class="sub" style="margin-top:4px">Applies to all background music: bumpers, “Up Next” cards, the guide and the weather channel. Changes apply from the next bumper or card.</div></div>
+      <div class="sub${settings.music_match_loudness !== false && !+settings.music_volume_db ? " adv" : ""}" style="margin-top:4px">Applies to all background music: bumpers, “Up Next” cards, the guide and the weather channel. Changes apply from the next bumper or card.</div></div>
     <div class="presets" style="margin:12px 0 16px">${FILTERS.map(([k, l]) => `<button class="btn small ${bumperFilter === k ? "primary" : ""}" data-bf="${k}">${l} <span class="sub">${list.filter((b) => matchF(k, b)).length}</span></button>`).join("")}</div>
     <div class="bgrid"></div>`;
   $$("[data-bf]").forEach((x) => {
@@ -2060,13 +2168,14 @@ loadStatus();
 
 async function showBumper(id) {
   let b;
-  await loadThemes();
+  await Promise.all([loadThemes(), loadDefs()]);
   if (id === "new") b = { name: "New bumper", kind: "any", gap: 0.35, music_path: "", cards: [{ text: "you're watching {channel}.", seconds: 3 }],
     style: { bg: "#000000", fg: "#ffffff", font: "regular", size: "medium", align: "center", case: "lower", tag: "[{channel}]", tag_pos: "bottom-right", font_path: "", font_id: "" } };
   else b = (await api("GET", "bumpers")).find((x) => x.id === id);
   if (!b) { view.innerHTML = '<div class="card">Bumper not found.</div>'; return; }
   let sel = 0, playing = null;
   const st = b.style;
+  const BS = (...keys) => advAt(st, DEFS.bumper_style, keys);
   const defMusic = ((await api("GET", "settings").catch(() => ({}))).bumper_music_path || "");
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><a href="#/bumpers" class="btn small">← Bumpers</a>
       <h1 style="margin:0">${id === "new" ? "New bumper" : nm(b.name)}</h1><span class="spacer"></span><button class="btn primary" id="save">Save</button></div>
@@ -2081,23 +2190,23 @@ async function showBumper(id) {
       </div></div>
       <div class="card"><h2>Cards</h2><div id="cards"></div>
         <div class="row" style="margin-top:8px"><button class="btn small" id="addcard">+ Add card</button><span class="spacer"></span>
-          <label class="f" style="flex-direction:row;align-items:center;gap:8px">Black between cards (s)<input type="number" id="b_gap" min="0" max="3" step="0.05" value="${b.gap}" style="width:80px"></label></div>
+          <label class="f${+b.gap === 0.35 ? " adv" : ""}" style="flex-direction:row;align-items:center;gap:8px">Black between cards (s)<input type="number" id="b_gap" min="0" max="3" step="0.05" value="${b.gap}" style="width:80px"></label></div>
         <div class="vars sub" style="margin-top:10px">Insert: ${VARS.map(([v, d]) => `<code data-var="${v}" title="${d}">{${v}}</code>`).join("")}</div>
-        <div class="vars sub" style="margin-top:6px">Weather: ${WX_VARS.map(([v, d]) => `<code data-var="${v}" title="${d}">{${v}}</code>`).join("")}
+        <div class="vars sub${WX_VARS.some(([v]) => JSON.stringify(b.cards).includes("{" + v)) ? "" : " adv"}" style="margin-top:6px">Weather: ${WX_VARS.map(([v, d]) => `<code data-var="${v}" title="${d}">{${v}}</code>`).join("")}
           <br><span>Weather words come from your weather channel. A bumper that uses them is skipped when there's no forecast.</span></div></div>
-      <div class="card"><h2>Font</h2><input type="hidden" id="s_fontid" value="${esc(st.font_id || "")}">
+      <div class="card${BS("font_id", "font_path")}"><h2>Font</h2><input type="hidden" id="s_fontid" value="${esc(st.font_id || "")}">
         <div class="fontgrid" id="fontgrid"></div>
         <p class="sub">Your own .ttf/.otf files show up here after you drop them in the fonts folder (see Appearance). Or point to any font file under Look.</p></div>
       <div class="card"><h2>Look</h2><div class="form">
         <label class="f">Background<input type="color" id="s_bg" value="${esc(st.bg)}"></label>
         <label class="f">Text<input type="color" id="s_fg" value="${esc(st.fg)}"></label>
-        <label class="f">Weight<select id="s_font"><option value="regular">Regular</option><option value="bold" ${st.font === "bold" ? "selected" : ""}>Bold</option></select></label>
-        <label class="f">Size<select id="s_size">${["small", "medium", "large", "huge"].map((x) => `<option ${st.size === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
-        <label class="f">Alignment<select id="s_align"><option value="center">Centered</option><option value="left" ${st.align === "left" ? "selected" : ""}>Left</option></select></label>
-        <label class="f">Letter case<select id="s_case"><option value="lower">all lowercase</option><option value="asis" ${st.case === "asis" ? "selected" : ""}>As typed</option><option value="upper" ${st.case === "upper" ? "selected" : ""}>ALL CAPS</option></select></label>
-        <label class="f">Corner tag<input type="text" id="s_tag" value="${esc(st.tag)}" placeholder="[{channel}]"></label>
-        <label class="f">Tag corner<select id="s_tagpos">${["bottom-right", "bottom-left", "top-right", "top-left"].map((x) => `<option ${st.tag_pos === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
-        <label class="f wide">Or a font file (any .ttf/.otf on the Broadcast server — overrides the font above)<input type="text" id="s_fontpath" value="${esc(st.font_path || "")}" placeholder="auto"></label>
+        <label class="f${BS("font")}">Weight<select id="s_font"><option value="regular">Regular</option><option value="bold" ${st.font === "bold" ? "selected" : ""}>Bold</option></select></label>
+        <label class="f${BS("size")}">Size<select id="s_size">${["small", "medium", "large", "huge"].map((x) => `<option ${st.size === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label class="f${BS("align")}">Alignment<select id="s_align"><option value="center">Centered</option><option value="left" ${st.align === "left" ? "selected" : ""}>Left</option></select></label>
+        <label class="f${BS("case")}">Letter case<select id="s_case"><option value="lower">all lowercase</option><option value="asis" ${st.case === "asis" ? "selected" : ""}>As typed</option><option value="upper" ${st.case === "upper" ? "selected" : ""}>ALL CAPS</option></select></label>
+        <label class="f${BS("tag", "tag_pos")}">Corner tag<input type="text" id="s_tag" value="${esc(st.tag)}" placeholder="[{channel}]"></label>
+        <label class="f${BS("tag", "tag_pos")}">Tag corner<select id="s_tagpos">${["bottom-right", "bottom-left", "top-right", "top-left"].map((x) => `<option ${st.tag_pos === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label class="f wide${BS("font_path")}">Or a font file (any .ttf/.otf on the Broadcast server — overrides the font above)<input type="text" id="s_fontpath" value="${esc(st.font_path || "")}" placeholder="auto"></label>
         <label class="f wide">Music (file or folder on the Broadcast server, optional)<input type="text" id="b_music" value="${esc(b.music_path || "")}"
           placeholder="${defMusic ? "default: " + esc(defMusic) : "default: the channel's music, or silence"}">
           <span class="sub">${defMusic ? `Leave empty to use the default bumper music (<a href="#/bumpers">change</a>).` : `Leave empty to use the channel's music. Set a default for all bumpers on the <a href="#/bumpers">Bumpers page</a>.`}</span></label>
@@ -2191,7 +2300,8 @@ async function showGuide() {
 
 // --------------------------------------------------------------------------- appearance
 async function showAppearance() {
-  const [TH, s] = await Promise.all([loadThemes(true), api("GET", "settings")]);
+  const [TH, s] = await Promise.all([loadThemes(true), api("GET", "settings"), loadDefs()]);
+  const S = (...keys) => advAt(s, DEFS.settings, keys);
   let cur = s.theme || "classic", uiFont = s.ui_font || "theme", saved = { cur, uiFont };
   const T = () => TH.themes.find((t) => t.id === cur) || TH.themes[0];
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><h1 style="margin:0">Appearance</h1><span class="spacer"></span>
@@ -2203,9 +2313,9 @@ async function showAppearance() {
         the TV page and remote, this page, browser and phone icons, and the name Jellyfin shows for the tuner. Leave everything as it is for the Bumperline look.</p>
       <div class="form">
         <label class="f">Station name<input type="text" id="br_name" value="${esc(s.station_name || BRAND.name)}" maxlength="80"></label>
-        <label class="f">Short name (app name, tab title)<input type="text" id="br_short" value="${esc(s.station_short || "")}" placeholder="${esc(BRAND.short)}" maxlength="30"></label>
-        <label class="f">Brand colour (app icon &amp; TV app background)<input type="color" id="br_color" value="${esc(BRAND.color || "#0b1a4a")}"></label>
-        <label class="check wide"><input type="checkbox" id="br_recolor" ${BRAND.recolor ? "checked" : ""}> Recolour the logos to match each theme
+        <label class="f${S("station_short")}">Short name (app name, tab title)<input type="text" id="br_short" value="${esc(s.station_short || "")}" placeholder="${esc(BRAND.short)}" maxlength="30"></label>
+        <label class="f${S("brand_color")}">Brand colour (app icon &amp; TV app background)<input type="color" id="br_color" value="${esc(BRAND.color || "#0b1a4a")}"></label>
+        <label class="check wide${S("brand_recolor")}"><input type="checkbox" id="br_recolor" ${BRAND.recolor ? "checked" : ""}> Recolour the logos to match each theme
           <span class="sub">(for one-colour logos on a transparent background; untick for full-colour logos)</span></label>
       </div>
       <div class="brandgrid">
@@ -2218,7 +2328,7 @@ async function showAppearance() {
               <button class="btn small" data-brandrm="${k}" ${BRAND.custom && BRAND.custom[k] ? "" : "disabled"}>Use default</button></div></div>`).join("")}
       </div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="br_save">Save branding</button>
-        <a class="btn" href="/api/brand/tvapp-kit.zip" title="Icon, banner and name for building the Android TV app with your branding">⬇ TV app branding kit</a>
+        <a class="btn adv" href="/api/brand/tvapp-kit.zip" title="Icon, banner and name for building the Android TV app with your branding">⬇ TV app branding kit</a>
         <span class="spacer"></span><button class="btn small danger" id="br_reset">Back to the Bumperline default</button></div></div>
     <div class="card"><h2>Station theme</h2>
       <p class="sub" style="margin-top:0">One look for the guide channel, the “Up Next” and standby cards, the Up Next banner, this admin page, the TV page and the phone remote.
@@ -2231,7 +2341,7 @@ async function showAppearance() {
           <b style="font-size:34px;line-height:1">＋</b><b>Create a theme</b><small>Start from the current theme and change anything: colours, fonts, boxes, decorations.</small></a></div></div>
     <div class="card"><h2>Preview: <span id="pvname"></span></h2>
       <div class="prevpair"><div><div class="sub">Guide channel</div><img id="pv_guide" alt=""></div><div><div class="sub">Up Next card</div><img id="pv_slate" alt=""></div></div></div>
-    <div class="card"><h2>Fonts</h2><div class="form">
+    <div class="card${(s.ui_font || "theme") === "theme" ? " adv" : ""}" id="fonts"><h2>Fonts</h2><div class="form">
       <label class="f">Admin page, TV page &amp; remote<select id="ui_font">${fontOptions(uiFont, T().fonts.ui)}</select></label>
       <div class="fontsample wide" id="ui_sample">The quick brown fox · 8:30 PM · となりのアニメ</div></div>
       <p class="sub">Guide channel fonts are set on the guide channel itself (Channels → TV Guide). Clock fonts are per channel, under On-screen graphics → Clock.</p>
@@ -2579,8 +2689,8 @@ async function showProfiles() {
   <div class="card"><h2>Who's watching?</h2>
     <div class="stack" style="gap:10px">
       <label class="check"><input type="checkbox" id="pf-enabled" ${s.enabled ? "checked" : ""}> Show <b>Who's watching?</b> on the TV page and in the TV app</label>
-      <label class="check"><input type="checkbox" id="pf-ask" ${s.ask_each_time ? "checked" : ""}> Ask every time the TV is turned on (otherwise each TV remembers who was watching)</label>
-      <label class="check"><input type="checkbox" id="pf-create" ${s.allow_create ? "checked" : ""}> Let people add their own profiles from the TV</label>
+      <label class="check${s.ask_each_time === false ? "" : " adv"}"><input type="checkbox" id="pf-ask" ${s.ask_each_time ? "checked" : ""}> Ask every time the TV is turned on (otherwise each TV remembers who was watching)</label>
+      <label class="check${s.allow_create === false ? "" : " adv"}"><input type="checkbox" id="pf-create" ${s.allow_create ? "checked" : ""}> Let people add their own profiles from the TV</label>
     </div>
     <p class="sub">Each profile has its own picture, an optional PIN or password, and its own list of channels. A <b>Kids</b> profile only shows
       channels marked as Kids channels, and its code (if it has one) is asked to <i>leave</i> it, so a TV left on Kids stays on Kids.
@@ -2592,7 +2702,7 @@ async function showProfiles() {
       <span class="sub">${esc(seen(p))}</span></div>
       <button class="btn small" data-pedit="${esc(p.id)}">Edit</button></div>`).join("")}</div></div>
 
-  <div class="card"><div class="row"><h2 style="margin:0">Pictures to choose from</h2><span class="spacer"></span>
+  <div class="card adv"><div class="row"><h2 style="margin:0">Pictures to choose from</h2><span class="spacer"></span>
       <label class="btn">Upload a picture<input type="file" id="pf-gal" accept="image/*" hidden></label></div>
     <p class="sub">Everyone picks from these when they set up a profile. Pictures you upload are added after the built-in ones.</p>
     <div class="avlist">${d.gallery.map((g) => `<span class="avitem"><img src="${esc(g.url)}" alt="">${g.uploaded ? `<button title="Remove" data-gdel="${esc(g.ref.slice(2))}">×</button>` : ""}</span>`).join("")}</div></div>
@@ -2708,7 +2818,8 @@ function profileDialog(p, d, chans) {
 }
 
 async function showSettings(arg) {
-  const [s, st] = await Promise.all([api("GET", "settings"), loadStatus()]);
+  const [s, st, chans] = await Promise.all([api("GET", "settings"), loadStatus(), api("GET", "channels").catch(() => []), loadDefs()]);
+  const S = (...keys) => advAt(s, DEFS.settings, keys);
   const enc = [["libx264", "CPU (libx264) — works everywhere"], ["h264_nvenc", "NVIDIA (NVENC) — Windows / Linux"],
     ["h264_vaapi", "AMD or Intel graphics — Linux (VAAPI)"], ["h264_amf", "AMD (AMF) — Windows"], ["h264_qsv", "Intel Quick Sync (QSV)"],
     ["h264_videotoolbox", "Apple VideoToolbox — Mac"]];
@@ -2728,14 +2839,14 @@ async function showSettings(arg) {
     <h3>Jellyfin</h3><div class="form">
     <label class="f">Jellyfin URL<input type="url" id="jellyfin_url" value="${esc(s.jellyfin_url)}" placeholder="http://192.168.1.10:8096"></label>
     <label class="f">API key<input type="password" id="jellyfin_api_key" value="${esc(s.jellyfin_api_key)}" placeholder="Dashboard → API Keys → +"></label>
-    <label class="f">Browse library as user<select id="jellyfin_user_id"><option value="">First administrator</option>
+    <label class="f${S("jellyfin_user_id")}">Browse library as user<select id="jellyfin_user_id"><option value="">First administrator</option>
       ${s.jellyfin_user_id ? `<option value="${esc(s.jellyfin_user_id)}" selected>${esc(s.jellyfin_user_id)}</option>` : ""}</select></label>
     <div class="row wide"><button class="btn" id="test" data-test="jellyfin">Test connection</button><span id="testres" class="sub"></span></div>
   </div><p class="sub">Create the key in Jellyfin: <b>Dashboard → API Keys → +</b>. Picking a user applies that user's parental controls and library access to every channel.</p>
     <h3>Emby</h3><div class="form">
     <label class="f">Emby URL<input type="url" id="emby_url" value="${esc(s.emby_url || "")}" placeholder="http://192.168.1.10:8096"></label>
     <label class="f">API key<input type="password" id="emby_api_key" value="${esc(s.emby_api_key || "")}" placeholder="Settings → Advanced → API Keys"></label>
-    <label class="f">Browse library as user<select id="emby_user_id"><option value="">First administrator</option>
+    <label class="f${S("emby_user_id")}">Browse library as user<select id="emby_user_id"><option value="">First administrator</option>
       ${s.emby_user_id ? `<option value="${esc(s.emby_user_id)}" selected>${esc(s.emby_user_id)}</option>` : ""}</select></label>
     <div class="row wide"><button class="btn" data-test="emby">Test connection</button><span id="testres_emby" class="sub"></span></div>
   </div><p class="sub">Create the key in Emby: <b>Settings → Advanced → API Keys → New API Key</b>.</p>
@@ -2751,25 +2862,25 @@ async function showSettings(arg) {
     <label class="f">Language on the channels<select id="language" data-noi18n>${Object.entries(I18N.langs).map(([k, n]) =>
       `<option value="${k}" ${(s.language || "en") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
       <span class="sub">What the guide and weather channels, Up Next and other on-screen text are written in. Each device chooses its own language for these pages (the menu at the bottom left).</span></label>
-    <label class="f">Address Jellyfin uses to reach this app<input type="url" id="public_url" value="${esc(s.public_url)}" placeholder="auto: ${esc(st?.base_url || "")}"></label>
+    <label class="f${S("public_url")}">Address Jellyfin uses to reach this app<input type="url" id="public_url" value="${esc(s.public_url)}" placeholder="auto: ${esc(st?.base_url || "")}"></label>
     <label class="f">Admin password (optional)<input type="password" id="admin_password" value="${esc(s.admin_password)}" placeholder="none"></label>
-    <label class="f">Days of schedule to plan ahead<input type="number" id="schedule_days" min="1" max="14" value="${s.schedule_days}"></label>
-    <label class="f">Guide data hours (XMLTV)<input type="number" id="epg_hours" min="6" max="168" value="${s.epg_hours}"></label>
-    <label class="f">Re-scan libraries every (hours)<input type="number" id="library_refresh_hours" min="1" value="${s.library_refresh_hours}"></label>
-    <label class="f">Stop a channel after nobody watches for (s)<input type="number" id="idle_timeout_seconds" min="5" value="${s.idle_timeout_seconds}"></label>
+    <label class="f${S("schedule_days")}">Days of schedule to plan ahead<input type="number" id="schedule_days" min="1" max="14" value="${s.schedule_days}"></label>
+    <label class="f${S("epg_hours")}">Guide data hours (XMLTV)<input type="number" id="epg_hours" min="6" max="168" value="${s.epg_hours}"></label>
+    <label class="f${S("library_refresh_hours")}">Re-scan libraries every (hours)<input type="number" id="library_refresh_hours" min="1" value="${s.library_refresh_hours}"></label>
+    <label class="f${S("idle_timeout_seconds")}">Stop a channel after nobody watches for (s)<input type="number" id="idle_timeout_seconds" min="5" value="${s.idle_timeout_seconds}"></label>
   </div></div>
 
-  <div class="card"><h2>Video</h2><div class="form">
+  <div class="card" id="video"><h2>Video</h2><div class="form">
     <label class="f">Resolution<select id="resolution">${["854x480", "1280x720", "1920x1080"].map((r) => `<option ${s.resolution === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
-    <label class="f">Frame rate<select id="framerate">${[24, 25, 30, 50, 60].map((r) => `<option ${+s.framerate === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+    <label class="f${S("framerate")}">Frame rate<select id="framerate">${[24, 25, 30, 50, 60].map((r) => `<option ${+s.framerate === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
     <label class="f">Encoder<select id="video_encoder">${enc.map(([v, l]) => `<option value="${v}" ${s.video_encoder === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-    <label class="f">Speed preset<select id="encoder_preset">${["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"].map((p) => `<option ${s.encoder_preset === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+    <label class="f${S("encoder_preset")}">Speed preset<select id="encoder_preset">${["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"].map((p) => `<option ${s.encoder_preset === p ? "selected" : ""}>${p}</option>`).join("")}</select>
       <span class="sub" id="preset_note"></span></label>
-    <label class="f">Video bitrate (kbps)<input type="number" id="video_bitrate_kbps" min="500" value="${s.video_bitrate_kbps}"></label>
-    <label class="f">Audio bitrate (kbps)<input type="number" id="audio_bitrate_kbps" min="64" value="${s.audio_bitrate_kbps}"></label>
-    <label class="check wide" id="hwdec_wrap"><input type="checkbox" id="hw_decode" ${s.hw_decode ? "checked" : ""}> Decode the video on the graphics card too
+    <label class="f${S("video_bitrate_kbps")}">Video bitrate (kbps)<input type="number" id="video_bitrate_kbps" min="500" value="${s.video_bitrate_kbps}"></label>
+    <label class="f${S("audio_bitrate_kbps")}">Audio bitrate (kbps)<input type="number" id="audio_bitrate_kbps" min="64" value="${s.audio_bitrate_kbps}"></label>
+    <label class="check wide${S("hw_decode")}" id="hwdec_wrap"><input type="checkbox" id="hw_decode" ${s.hw_decode ? "checked" : ""}> Decode the video on the graphics card too
       <span class="sub">(leaves the processor free for more channels; checked when channels start, and skipped if the card can't)</span></label>
-    <label class="f" id="vaapi_wrap">Graphics device (Linux VAAPI)<select id="vaapi_device"><option value="">Automatic (AMD first)</option>
+    <label class="f${S("vaapi_device")}" id="vaapi_wrap">Graphics device (Linux VAAPI)<select id="vaapi_device"><option value="">Automatic (AMD first)</option>
       ${s.vaapi_device ? `<option value="${esc(s.vaapi_device)}" selected>${esc(s.vaapi_device)}</option>` : ""}</select></label>
     <div class="wide tunebox"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
         <button class="btn primary small" id="tune_go" type="button">⚡ Tune for this computer</button>
@@ -2777,17 +2888,17 @@ async function showSettings(arg) {
         <span class="sub" style="flex:1;min-width:220px">Tests every encoder here at 720p and 1080p (two to four minutes), then suggests the
           encoder, speed preset, resolution and bitrate that look best while keeping up. Best run while nobody's watching.</span></div>
       <div id="tune_res"></div></div>
-    <div class="wide row" style="gap:8px"><button class="btn small" id="enc_find" type="button">🔍 Find encoders that work here</button>
+    <div class="wide row adv" style="gap:8px"><button class="btn small" id="enc_find" type="button">🔍 Find encoders that work here</button>
       <span class="sub">Only checks which graphics-card encoders start (a few seconds each).</span></div>
     <div class="wide" id="enc_res"></div>
-    <label class="check"><input type="checkbox" id="deinterlace" ${s.deinterlace ? "checked" : ""}> Deinterlace old TV recordings</label>
-    <label class="check"><input type="checkbox" id="tonemap_hdr" ${s.tonemap_hdr ? "checked" : ""}> Convert HDR to SDR</label>
+    <label class="check${S("deinterlace")}"><input type="checkbox" id="deinterlace" ${s.deinterlace ? "checked" : ""}> Deinterlace old TV recordings</label>
+    <label class="check${S("tonemap_hdr")}"><input type="checkbox" id="tonemap_hdr" ${s.tonemap_hdr ? "checked" : ""}> Convert HDR to SDR</label>
   </div>${st?.encoder?.problem ? `<div class="warnbox" style="margin-top:12px"><b>⚠ ${esc((enc.find(([v]) => v === st.encoder.wanted) || [0, st.encoder.wanted])[1])}
     can't start on this computer</b>, so channels are using the CPU (libx264) instead.<br><span class="sub">${esc(st.encoder.problem)}</span><br>
     Pick an encoder this computer has (for example CPU, or VAAPI for Intel/AMD graphics on Linux) and save. A backup restored from another
     computer keeps that computer's encoder.</div>` : ""}<p class="sub">Each channel that someone is watching uses one encoder. A modern CPU handles a few 720p channels; use your GPU for more.</p></div>
 
-  <div class="card"><h2>Media access &amp; tools</h2><div class="form">
+  <div class="card${S("media_access", "path_mappings", "ffmpeg_path", "font_path", "font_bold_path", "cjk_font_path")}" id="tools"><h2>Media access &amp; tools</h2><div class="form">
     <label class="f">How to read media<select id="media_access"><option value="stream">Stream from the media server (works anywhere)</option>
       <option value="direct" ${s.media_access === "direct" ? "selected" : ""}>Read files directly (same machine / shared drive — faster)</option></select></label>
     <label class="f wide">Path mappings for direct mode, one per line: <code>media server path =&gt; local path</code>
@@ -2804,8 +2915,8 @@ async function showSettings(arg) {
     <div class="form" style="margin-top:12px">
       <label class="f">${s.lock_has_code ? "Change lock code" : "Lock code"} (4–8 digits)<input type="password" inputmode="numeric" id="lock_new_code" autocomplete="new-password" placeholder="${s.lock_has_code ? "leave blank to keep" : "e.g. 4321"}"></label>
       <label class="f">Repeat the code<input type="password" inputmode="numeric" id="lock_new_code2" autocomplete="new-password"></label>
-      <label class="f">One code entry unlocks a device for (minutes)<input type="number" id="lock_unlock_minutes" min="1" max="1440" value="${s.lock_unlock_minutes || 60}"></label>
-      <label class="check wide"><input type="checkbox" id="lock_hide_in_jellyfin" ${s.lock_hide_in_jellyfin ? "checked" : ""}> Also hide locked channels from Jellyfin
+      <label class="f${S("lock_unlock_minutes")}">One code entry unlocks a device for (minutes)<input type="number" id="lock_unlock_minutes" min="1" max="1440" value="${s.lock_unlock_minutes || 60}"></label>
+      <label class="check wide${S("lock_hide_in_jellyfin")}"><input type="checkbox" id="lock_hide_in_jellyfin" ${s.lock_hide_in_jellyfin ? "checked" : ""}> Also hide locked channels from Jellyfin
         <span class="sub">(Jellyfin can't ask for a code; otherwise it shows every channel. Refresh Jellyfin's guide after changing this.)</span></label>
     </div>
     <p class="sub">Mark kids channels with the 🧸 switch in each channel's settings. With the lock on, the TV page and the phone remote ask for the code
@@ -2818,24 +2929,24 @@ async function showSettings(arg) {
     <label class="check wide skiplim"><input type="checkbox" id="skip_per_profile" ${s.skip_per_profile !== false ? "checked" : ""}> With profiles on, each profile gets its own skips (otherwise everyone shares them)</label>
   </div><p class="sub">Skip ends the show that's on (or cuts an ad or bumper short) and starts the next one, like <b>⏭ Skip what's on</b> in a channel's
     settings. A skip that's been used frees up again that many hours later. Skipping from this admin page never counts.</p></div>
-  <div class="card"><h2>🤓 Stats for Nerds</h2><div class="form">
+  <div class="card${S("stats_for_nerds")}" id="nerds"><h2>🤓 Stats for Nerds</h2><div class="form">
     <label class="check wide"><input type="checkbox" id="stats_for_nerds" ${s.stats_for_nerds ? "checked" : ""}> Show Stats for Nerds in the menu bar of the TV page and the TV app</label>
   </div><p class="sub">A see-through box over the picture with the technical side of what's on: where the file is, its container, codecs,
     resolution, bitrate and HDR format, what Bumperline does to it (tone mapping, subtitles, hardware decoding) and what it sends
     (encoder, bitrate, encoding speed), plus what the player sees (dropped frames, buffer, download speed).</p></div>
   <div class="card"><h2>Chromecast</h2><div class="form">
-    <label class="f">Chromecast IP addresses (optional)<input type="text" id="cast_hosts" value="${esc(s.cast_hosts || "")}" placeholder="192.168.1.50, 192.168.1.51"></label>
-    <label class="f">Stream format for Chromecast<select id="cast_hls_format"><option value="fmp4">HLS fMP4 (recommended)</option>
+    <label class="f${S("cast_hosts")}">Chromecast IP addresses (optional)<input type="text" id="cast_hosts" value="${esc(s.cast_hosts || "")}" placeholder="192.168.1.50, 192.168.1.51"></label>
+    <label class="f${S("cast_hls_format")}">Stream format for Chromecast<select id="cast_hls_format"><option value="fmp4">HLS fMP4 (recommended)</option>
       <option value="ts" ${s.cast_hls_format === "ts" ? "selected" : ""}>HLS MPEG-TS (legacy — older Cast players only)</option></select></label>
-    <label class="check wide"><input type="checkbox" id="cast_watchdog" ${s.cast_watchdog !== false ? "checked" : ""}> Restart the stream automatically if a TV's picture freezes or gets stuck loading</label>
+    <label class="check wide${S("cast_watchdog")}"><input type="checkbox" id="cast_watchdog" ${s.cast_watchdog !== false ? "checked" : ""}> Restart the stream automatically if a TV's picture freezes or gets stuck loading</label>
   </div><p class="sub">Chromecasts are found automatically on your network. Only add IP addresses if a TV doesn't show up (for example when it's on a different subnet, or Windows Firewall blocks discovery).</p>
   <div id="castdevs" class="sub">Looking for Chromecasts…</div></div>
-  <div class="card"><h2>🌤 Weather maps</h2><div class="form">
+  <div class="card${s.map_api_key || chans.some((c) => c.type === "weather") ? "" : " adv"}" id="maps"><h2>🌤 Weather maps</h2><div class="form">
     <label class="f">CARTO map key<input type="password" id="map_api_key" value="${esc(s.map_api_key || "")}" placeholder="needed for radar maps" autocomplete="off"></label>
   </div><p class="sub">The street maps under the weather channel's radar come from CARTO, which needs a free key
     (<a href="https://carto.com/basemaps/apikey/" target="_blank" rel="noopener">get one here</a>; leave “website” blank so it works from this server).
     Changes apply at the next radar refresh, within 10 minutes.</p></div>
-  <div class="card"><h2>▶ YouTube</h2>
+  <div class="card" id="youtube"><h2>▶ YouTube</h2>
     <p class="sub" style="margin-top:0">Add YouTube videos, playlists and whole channels to any channel: <b>Edit channel → Scheduling → What plays →
       ▶ YouTube link</b>. They never include YouTube's ads.</p>
     <div id="yt_status" class="sub">Checking…</div>
@@ -2853,11 +2964,11 @@ async function showSettings(arg) {
     <p class="sub" style="margin-top:2px">While a channel plays a YouTube video, this server checks now and then whether that video's YouTube channel is
       streaming live. If it is, the TV page and the TV app show the stream's title and how long it's been live, with <b>Watch live</b>,
       <b>Open in YouTube</b> and <b>Dismiss</b>. Only checked while someone's watching.</p>
-    <div class="form" style="margin-top:6px">
+    <div class="form${S("youtube_live_minutes", "youtube_live_dismiss_seconds")}" style="margin-top:6px">
       <label class="f">Check every (minutes)<input type="number" id="youtube_live_minutes" min="2" max="120" value="${s.youtube_live_minutes || 5}"></label>
       <label class="f">The alert goes away after (seconds, 0 = when dismissed)<input type="number" id="youtube_live_dismiss_seconds" min="0" max="600" value="${s.youtube_live_dismiss_seconds ?? 20}"></label>
     </div>
-    <h3>Smooth playback</h3>
+    <div class="${S("youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb").trim()}"><h3>Smooth playback</h3>
     <label class="check"><input type="checkbox" id="youtube_relay" ${s.youtube_relay !== false ? "checked" : ""}> Stream YouTube through this server</label>
     <p class="sub" style="margin-top:2px">This server fetches the video from YouTube in pieces, like a browser does. When YouTube refuses a piece
       (the "403" that used to skip a video), it gets a fresh address and carries on, so the picture doesn't stop.</p>
@@ -2871,8 +2982,8 @@ async function showSettings(arg) {
       <label class="f wide yt_dl">Download folder <span class="sub">(blank = the data folder; a fast drive such as an SSD works best)</span>
         <input type="text" id="youtube_cache_dir" value="${esc(s.youtube_cache_dir || "")}" placeholder="e.g. D:\\YouTube or /mnt/ssd/youtube"></label>
       <label class="f yt_dl">Download folder size limit (GB)<input type="number" id="youtube_cache_gb" min="1" max="500" value="${esc(s.youtube_cache_gb ?? 10)}"></label></div>
-    <div class="sub" id="yt_stats"></div></div>
-  <div class="card"><h2>🗄 Backup &amp; restore</h2>
+    <div class="sub" id="yt_stats"></div></div></div>
+  <div class="card" id="backups"><h2>🗄 Backup &amp; restore</h2>
     <p class="sub" style="margin-top:0">A backup holds everything you've set up: settings, channels, bumpers, themes, profiles and their pictures,
       logos, branding, fonts, the YouTube sign-in, split commercials and each channel's schedule. Your videos and music stay where they are
       (in Jellyfin and on disk); a backup only points at them.</p>
@@ -2886,8 +2997,8 @@ async function showSettings(arg) {
     <div class="form">
       <label class="f">Back up automatically<select id="backup_auto">${[["daily", "Every day"], ["weekly", "Every week"], ["off", "Off"]]
         .map(([v, l]) => `<option value="${v}" ${(s.backup_auto || "daily") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="f">Keep the last<input type="number" id="backup_keep" min="1" max="100" value="${s.backup_keep || 7}"></label>
-      <label class="f wide">Also copy them to this folder (optional: another drive or a NAS share)<input type="text" id="backup_folder" value="${esc(s.backup_folder || "")}" placeholder="e.g. D:\\Backups\\Bumperline or \\\\NAS\\backups"></label>
+      <label class="f${S("backup_keep")}">Keep the last<input type="number" id="backup_keep" min="1" max="100" value="${s.backup_keep || 7}"></label>
+      <label class="f wide${S("backup_folder")}">Also copy them to this folder (optional: another drive or a NAS share)<input type="text" id="backup_folder" value="${esc(s.backup_folder || "")}" placeholder="e.g. D:\\Backups\\Bumperline or \\\\NAS\\backups"></label>
     </div>
     <h3>Backups on this server</h3>
     <div id="bk_list" class="sub">Loading…</div></div>
@@ -2898,18 +3009,18 @@ async function showSettings(arg) {
         .map(([v, l]) => `<option value="${v}" ${(s.update_mode || "notify") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f up_auto">Install at<select id="update_hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${+(s.update_hour ?? 4) === h ? "selected" : ""}>${
         new Date(2000, 0, 1, h).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" })}</option>`).join("")}</select></label>
-      <label class="f">Which versions<select id="update_source">${[["branch", "Every new version (the main branch)"], ["releases", "Published releases only"]]
+      <label class="f${S("update_source", "update_repo")}">Which versions<select id="update_source">${[["branch", "Every new version (the main branch)"], ["releases", "Published releases only"]]
         .map(([v, l]) => `<option value="${v}" ${(s.update_source || "branch") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="f wide">Get updates from (GitHub owner/repo; leave empty for the official project)<input type="text" id="update_repo" value="${esc(s.update_repo || "")}" placeholder="d3isui/bumperline"></label>
+      <label class="f wide${S("update_source", "update_repo")}">Get updates from (GitHub owner/repo; leave empty for the official project)<input type="text" id="update_repo" value="${esc(s.update_repo || "")}" placeholder="d3isui/bumperline"></label>
     </div>
     <p class="sub up_auto">Updates install at that hour once nobody is watching, then the server restarts (about 10 seconds). A backup of your settings is made first,
       and <b>Roll back</b> puts the previous version back.</p>
-    <h3>${ic("tv")} TV app</h3>
-    <div id="up_tv" class="sub">Loading…</div>
-    <label class="check"><input type="checkbox" id="tvapp_prompt" ${s.tvapp_prompt !== false ? "checked" : ""}> Offer the newer app on the TVs (the TV asks before installing)</label>
-    <label class="check"><input type="checkbox" id="tvapp_rebuild" ${s.tvapp_rebuild !== false ? "checked" : ""}> Rebuild the app on this computer after an update brings a new version</label>
+    <div class="${S("tvapp_prompt", "tvapp_rebuild").trim()}" data-advn="1"><h3>${ic("tv")} TV app</h3>
+    <div id="up_tv" class="sub">Loading…</div></div>
+    <label class="check${S("tvapp_prompt")}"><input type="checkbox" id="tvapp_prompt" ${s.tvapp_prompt !== false ? "checked" : ""}> Offer the newer app on the TVs (the TV asks before installing)</label>
+    <label class="check${S("tvapp_rebuild")}"><input type="checkbox" id="tvapp_rebuild" ${s.tvapp_rebuild !== false ? "checked" : ""}> Rebuild the app on this computer after an update brings a new version</label>
   </div>
-  <div class="card"><h2>🧹 Maintenance</h2>
+  <div class="card adv" id="maintenance"><h2>🧹 Maintenance</h2>
     <div class="row"><button class="btn danger" id="restart_server">↻ Restart server</button>
       <span class="sub" style="flex:1;min-width:260px">Stops every channel, stream and Chromecast connection and starts the server fresh, like closing and reopening it.
         Takes about 10 seconds. TVs that were casting come back on the same channel; browser viewers reconnect by themselves.</span></div></div>
@@ -2968,7 +3079,12 @@ async function showSettings(arg) {
   const upAuto = () => $$(".up_auto").forEach((el) => (el.style.display = $("#update_mode").value === "auto" ? "" : "none"));
   $("#update_mode").addEventListener("change", upAuto); upAuto();
   drawUpdates();
-  if (arg && /^[a-z]+$/.test(arg) && $("#" + arg)) setTimeout(() => $("#" + arg).scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  if (arg && /^[a-z_]+$/.test(arg) && $("#" + arg)) setTimeout(() => {      // a card, or one setting (opened, and pointed at)
+    const el = $("#" + arg);
+    if (advHidden(el)) advSet(true);
+    el.scrollIntoView({ behavior: "smooth", block: el.classList.contains("card") ? "start" : "center" });
+    if (!el.classList.contains("card")) { const f = el.closest("label") || el; f.classList.add("pointat"); setTimeout(() => f.classList.remove("pointat"), 2600); el.focus({ preventScroll: true }); }
+  }, 50);
   wireBackups();
   wireEncoders(enc);
   // ---- YouTube

@@ -483,3 +483,33 @@ label.dim { opacity: .45; }
 /* pictures channel: a few of the pictures the folders hold */
 .pxthumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; margin-top: 10px; }
 .pxthumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--panel2); }
+/* simple view: options marked .adv wait behind the page's Advanced options switch */
+body:not(.adv-on) #view .adv { display: none !important; }
+body.adv-on #view .advmore, body.adv-on #view .advfoot { display: none; }
+.pagehead { margin-bottom: 8px; }
+.pagehead h1 { margin: 0; }
+.advtoggle { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 14px 6px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+.advtoggle:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.advtoggle:focus-visible { outline: none; box-shadow: var(--ring); }
+.advtoggle .sw { position: relative; width: 36px; height: 20px; border-radius: 999px; flex: none; background: var(--panel2);
+  border: 1px solid var(--line); transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.advtoggle .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted);
+  transition: transform var(--mid) var(--ease), background var(--fast) var(--ease); }
+.advtoggle[aria-checked="true"] { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.advtoggle[aria-checked="true"] .sw { background: var(--accent); border-color: var(--accent); }
+.advtoggle[aria-checked="true"] .sw::after { transform: translateX(16px); background: var(--on-accent); }
+.advmore { display: flex; align-items: center; gap: 8px; width: 100%; margin: 16px 0 -6px; padding: 10px 2px 2px; min-height: 40px;
+  border: 0; border-top: 1px dashed color-mix(in srgb, var(--line) 85%, transparent); background: none; color: var(--muted);
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; transition: color var(--fast) var(--ease); }
+.advmore span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line); font-weight: 700; line-height: 1; }
+.advmore:hover, .advmore:focus-visible { color: var(--accent); outline: none; }
+.advmore:focus-visible span { box-shadow: var(--ring); }
+.advfoot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding: 14px 18px; border-radius: var(--radius);
+  border: 1px dashed var(--line); color: var(--muted); font-size: 14px; }
+.advfoot span { flex: 1; min-width: 200px; }
+.pointat { animation: pointat 2.4s var(--ease); border-radius: 10px; }
+@keyframes pointat { 0%, 60% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .advtoggle, .advtoggle .sw, .advtoggle .sw::after, .advmore { transition: none; } .pointat { animation: none; outline: 3px solid var(--accent); } }

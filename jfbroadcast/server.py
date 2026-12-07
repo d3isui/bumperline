@@ -747,6 +747,13 @@ class Handler(BaseHTTPRequestHandler):
         if m and method == "DELETE":
             store.delete_theme(m.group(1))
             return self.json({"ok": True})
+        if path == "defaults" and method == "GET":       # what an untouched setting is (the admin's simple view)
+            from .config import BUMPER_STYLE_DEFAULT, CHANNEL_DEFAULT, DEFAULT_SETTINGS
+            # (plus what the channel editor saves for settings that are only defaulted where they're read)
+            chd = {**CHANNEL_DEFAULT, "guide_listing": "auto", "guide_block_title": "", "guide_block_minutes": 30,
+                   "subtitles": {**CHANNEL_DEFAULT["subtitles"], "youtube": "auto"}}
+            return self.json({"settings": {k: v for k, v in DEFAULT_SETTINGS.items() if "key" not in k and "password" not in k
+                                           and "token" not in k}, "channel": chd, "bumper_style": BUMPER_STYLE_DEFAULT})
         if path == "settings":
             if method == "GET":
                 st = store.settings

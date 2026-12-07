@@ -617,6 +617,23 @@ fields, with a highlight showing where you are.
 The version number in the menu is the server's version. After you update the server, an open admin
 page reloads itself the next time you change pages, or shows a note asking you to reload if you have unsaved changes.
 
+#### Advanced options
+
+Each page starts simple, with the options most people need. The rest wait behind the **Advanced options** switch at
+the top right of the page:
+
+- A card with options hidden ends with **+ 6 more options**. Click it to open them all without losing your place.
+- Whole sections that are hidden are listed at the bottom of the page, with a **Show advanced options** button.
+- Turn the switch on to see every option on the page. Each page remembers it on this browser, so you can keep
+  Settings fully open and the channel editor simple.
+- Nothing you've changed is ever hidden: an option that isn't at its default value stays in view. A time slot,
+  marathon or programming block a channel already has keeps its card in view too.
+- Hidden options are still saved as they are; hiding one doesn't reset it.
+- A link from a health check to a setting that's hidden (for example the address Jellyfin uses to reach this app)
+  opens Advanced options and points at it.
+
+This guide describes every option, so some of what it mentions is under Advanced options.
+
 ---
 
 ## Building a channel
