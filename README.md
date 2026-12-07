@@ -49,6 +49,7 @@ ffmpeg that already comes with Jellyfin.
 - Drop in hour-long commercial compilations as they are: the separate ads are found automatically.
 - 60+ built-in bumpers in a deadpan late-night style ("and now, back to {show}."), some that quote the local weather,
   plus your own text or video bumpers.
+- A recap card between shows: "That was X. Up next, Y. After that, Z. Only on (your channel)."
 
 **📺 On screen**
 - A channel logo ("bug") and a clock in any corner, with one-click styles from Japanese broadcast to VCR 7-segment.
@@ -72,7 +73,9 @@ ffmpeg that already comes with Jellyfin.
 - A channel lock with kids channels that stay watchable.
 
 **🎨 Make it yours**
-- 28 station themes, from Retro Cable to Synthwave to Street Mural and Vapor Plaza, plus a theme builder (your own header picture, import and export).
+- 28 station themes, from Retro Cable to Synthwave to Street Mural and Vapor Plaza, plus a friendly theme builder: pick four colours
+  and the rest follows, then restyle the guide, the Up Next cards and the weather channel with your own pictures, wording and layout.
+  Themes import and export.
 - 29 bundled fonts, or bring your own.
 - Rebrand the whole station with your own name and logos, all the way into the TV app.
 - Share channels as a file: export one, and anyone can import it (YouTube channels work on any server).

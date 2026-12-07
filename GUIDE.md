@@ -1007,6 +1007,32 @@ Bumpers are the short text cards between shows and around breaks. Write and edit
 If you edit a bumper's text, the change shows up the next time it airs. New bumpers are added to the schedule straight
 away.
 
+#### The recap card
+
+The recap card sits between a bumper and an Up Next card: a short card between shows that says what just aired and
+what's coming, then signs off with the channel:
+
+> **That was** Space Pups · **Up next** Tokyo Night Drive · **After that** The Long Weekend · **Only on** Cartoon Corner
+
+Each line arrives after the one before, and the card ends on the channel's logo, its name or both. It's drawn in the
+channel's theme, with the bumper music if you've set any. The logo and clock step aside while it's up, unless
+**Keep logo & clock on bumpers** is ticked.
+
+In the **Recap card** card on the Bumpers tab:
+
+- **Show a recap card between shows** turns it on for this channel. Bumpers don't need to be on.
+- **How often**: after every show, or every 2nd, 3rd or 4th.
+- **Seconds on screen**: 5 to 30 (10 by default).
+- **Preview** shows the card with this channel's next shows, as last saved.
+
+The card takes the place of the "between shows" bumper. If you choose every 2nd show or less often, a bumper still
+plays at the other show changes when those are on. When the same show runs back to back, the card says "more" of it
+("Up next: More Space Pups"). The guide still lists each show as one block.
+
+The wording, the sign-off and the look belong to the theme: see the [theme builder](#theme-builder).
+
+<p align="center"><img src="docs/screenshots/recap-card.jpg" alt="The recap card: That was, Up next, After that, and Only on with the channel's name" width="760"></p>
+
 ### Music channels
 
 Tick **This is a music channel** on a channel's **Appearance** tab and it shows what's playing, the way music video
@@ -2028,7 +2054,35 @@ when it asks for less transparency.
 
 ### Theme builder
 
-On **Appearance**, click **Create a theme**, or **Copy** on any theme to start from it. You can change:
+On **Appearance**, click **Create a theme**, or **Copy** on any theme to start from it. The builder has a tab for each
+screen a theme dresses, and the preview on the right follows the tab you're on:
+
+| Tab | What you set there |
+|-----|--------------------|
+| **Basics** | The theme's name, **Quick colours**, font pairings and the overall look. Most themes can be made on this tab alone. |
+| **Guide** | The guide channel: header picture, programme boxes, header decoration and each of the guide's colours. |
+| **Up Next card** | The card between shows: background picture, where the box sits, what it shows, its wording and its own colours. |
+| **Recap card** | The wording and sign-off of the [recap card](#the-recap-card). |
+| **Weather** | The weather channel: background picture, title and its own colours. |
+| **Pages** | The admin page, the TV page and the phone remote. |
+
+**Quick colours.** Pick four colours (background, programme boxes, highlight and a second highlight) and every other
+colour is worked out from them, about 25 in all; a pale background gives a light theme. Or click one of the
+**ready-made sets** to try it. **↶ Put my colours back** undoes it. You can still change any single colour on the
+other tabs afterwards.
+
+**Fonts.** Click a pairing (Clean, Broadcast, Retro, Friendly, Future, Elegant, Terminal, Cartoon) to set the five
+fonts together.
+
+**Help as you go.** Point at an option, or click it, and the line under the preview says what it does in plain words.
+When the option changes one part of the picture, a frame in the preview shows where. The buttons above the preview
+switch it to the guide, the Up Next card, the recap card or the weather screen from any tab.
+
+**Advanced options.** Each tab starts with the options most people want. The **Advanced options** switch at the top
+right shows the rest (each font by itself, every colour, picture position and blur, corner rounding and so on), and a
+card with hidden options says how many it has.
+
+What you can change in all:
 
 - **Colours** for every part of the guide channel (background, header, channel column, up to four alternating
   programme-box colours, time bar, spotlight, "now" line), the text and highlight colours, and the admin/TV page
@@ -2038,30 +2092,64 @@ On **Appearance**, click **Create a theme**, or **Copy** on any theme to start f
   glossy, pixel…), a header decoration from any built-in theme, corner rounding, spacing, neon glow, scanlines, ALL
   CAPS, genre-coloured boxes, light or dark, the logo's colour, and how the admin/TV pages look.
 - **Finish**: how polished it all looks (see below), and **soft shadows** under panels.
-- **Guide header picture**: your own picture across the top of the guide (see below).
+- **Pictures**: your own picture across the guide's header, behind the cards and behind the weather screens.
+- **The cards and the weather channel**: their layout, wording and colours (see below).
 
-The guide and "Up Next" previews redraw a moment after each change, and the admin page restyles itself live. Click
-**Save & use for the station** to put it on air, or **Save** to keep it for later. Your themes appear alongside the
-built-in ones everywhere, including each channel's **Theme** menu. A running guide channel picks up edits to the
-theme it's showing within a few seconds. Deleting a theme sends anything that used it back to the station theme.
+The preview redraws a moment after each change, and the admin page restyles itself live (turn that off on the
+**Pages** tab). Click **Save & use for the station** to put it on air, or **Save** to keep it for later. Your themes
+appear alongside the built-in ones everywhere, including each channel's **Theme** menu. A running guide channel picks
+up edits to the theme it's showing within a few seconds. Deleting a theme sends anything that used it back to the
+station theme.
+
+<p align="center"><img src="docs/screenshots/theme-builder-tabs.jpg" alt="The theme builder's Basics tab: quick colours, ready-made colour sets and font pairings beside the guide preview" width="860"></p>
+
+#### The Up Next card
+
+The **Up Next card** tab changes the card a channel shows while it waits for the next show (and the standby card when
+there's nothing to play):
+
+- **Background picture**: your own picture behind the card, filling the screen (1920 × 1080 is ideal). It takes the
+  place of the theme's colours and decoration there. **Blend into the background colour** keeps the text readable.
+- **Layout**: put the box on the **left**, in the **middle** or on the **right**, and set how wide it is. Tick what it
+  shows: the channel's logo or name, the episode line, the start time and the station artwork in the corner. Under
+  Advanced options, **How solid the box is** lets the background show through.
+- **Wording**: your own heading in place of UP NEXT, and your own start-time line. Write `{time}` where the time goes,
+  for example `Tune in at {time}`. Leave a box empty for the usual words, which follow the station's language.
+- **Colours**: the card wears the theme's colours until you give it its own. **↺** beside a colour goes back to the
+  theme's.
+
+#### The recap card's wording
+
+The **Recap card** tab sets the four phrases ("That was", "Up next", "After that", "Only on") and how the card signs
+off: with the channel's **logo and name**, just the **logo** or just the **name**. A channel without a logo shows its
+name. The card uses the Up Next card's background, box and colours. Turn it on per channel
+([the recap card](#the-recap-card)).
+
+#### The weather channel's look
+
+The **Weather** tab gives the weather channel its own **background picture**, its own **title** in place of "Local
+Weather", the dots that show which screen is up, and its own **colours** (top band, panel, highlights and, under
+Advanced options, the rest).
 
 #### Your own picture in the guide's header
 
 The top of the guide (behind the logo, the clock and the "Now on" box) normally shows the theme's colours and its
-decoration. In the theme builder, the **Guide header picture** card puts your own picture there instead:
+decoration. In the theme builder, the **Header picture** card on the **Guide** tab puts your own picture there instead:
 
 1. Click **Upload a picture…** and pick one. A wide picture works best (about 1920 × 450); JPEG, PNG and WebP all work.
    A picture with see-through parts (a PNG) is laid over the header's colours.
-2. Choose **How it fits**: **Fill the header** crops what doesn't fit (the two sliders choose which part shows),
-   **Stretch** squeezes it to the header's shape, and **Repeat** tiles a pattern.
+2. Choose **How it fits**: **Fill it** crops what doesn't fit, **Stretch to fit** squeezes it to the header's shape,
+   and **Repeat** tiles a pattern.
 3. **Blend into the header colour** fades the picture toward the theme's header colour, which keeps the logo and
-   clock readable over a busy picture. **Blur** softens it.
+   clock readable over a busy picture. Under Advanced options, two sliders choose which part of a cropped picture
+   shows, and **Blur** softens it.
 4. **Show through the "Now on" box** makes the box see-through, so the picture carries on behind the listing. At 0 the
    box is solid, as before.
 
 The preview redraws after each change. Uploading a picture sets the **Header decoration** (under Style) to None; turn
 it back on to draw a decoration over the picture. The picture is saved with the theme, is included in backups, and
-travels with the theme when you export it. Up Next cards and the weather channel keep the theme's own background.
+travels with the theme when you export it. The Up Next cards and the weather channel have background pictures of
+their own, on their tabs.
 
 <p align="center"><img src="docs/screenshots/theme-header-picture.jpg" alt="The theme builder with a skyline picture across the guide's header, showing through the Now on box" width="860"></p>
 
@@ -2085,7 +2173,7 @@ your own.
 #### Sharing themes: export and import
 
 - **Export:** click **⬇** on a theme's card, or **Export** in the builder. You get a `.bumperline-theme.json` file with
-  everything the builder sets and, if the theme has a header picture, the picture too. The file holds the theme as
+  everything the builder sets and the theme's own pictures (header, cards, weather). The file holds the theme as
   last saved.
 - **Import:** click **Import a theme** at the end of the list and pick a file. The theme is added as one of your own
   (with a number after its name if you already have one called that) and opens in the builder.

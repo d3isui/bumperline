@@ -1,5 +1,6 @@
 """Station themes: one palette + font set + decoration style applied to the guide channel, the on-air slates
 (Up Next / Programming will resume), the admin page, the TV page and the phone remote."""
+import copy
 import hashlib
 import io
 import json
@@ -392,6 +393,17 @@ BANNER_DIR = None    # data/themes: pictures uploaded for the guide's header (se
 BANNER_FITS = ("cover", "stretch", "tile")
 BANNER_NAME = re.compile(r"[a-f0-9]{16}\.(?:jpg|png)")
 BANNER_MAX = (2560, 1440)
+# The parts of a theme that can look different from the guide: the Up Next / stand-by cards ("slate", which the recap
+# card shares) and the weather channel. Each has its own background picture, wording and layout, and colours that
+# stand in for the theme's ("" = the theme's own). name here -> the theme colour it replaces.
+PART_COLORS = {
+    "slate": {"bg1": "head1", "bg2": "head2", "panel": "spot_bg", "border": "spot_border", "text": "text",
+              "muted": "muted", "accent": "accent"},
+    "weather": {"bg1": "head1", "bg2": "head2", "band": "chan", "band_text": "chan_text", "panel": "spot_bg",
+                "border": "spot_border", "text": "text", "muted": "muted", "accent": "accent", "bar": "timebar"},
+}
+SLATE_POS = ("left", "center", "right")
+RECAP_SIGNS = ("both", "logo", "name")
 COLOR_KEYS = ["bg", "head1", "head2", "page", "panel", "panel2", "line", "input", "text", "muted", "accent", "accent2",
               "on_accent", "now", "chan", "chan_text", "num", "filler", "cell_border", "cell_text", "timebar",
               "timebar_text", "spot_bg", "spot_border", "track"]
@@ -440,9 +452,42 @@ def normalize(data, tid=None):
               "dim": num("dim", 0, 90, 30, b_in), "blur": num("blur", 0, 30, 0, b_in),
               "through": num("through", 0, 85, 0, b_in)}
     builtin = bool(tid) and tid in THEMES            # an edited built-in theme keeps its id, name badge and page look
+
+    def pic(b_in, through=False):
+        b_in = b_in if isinstance(b_in, dict) else {}
+        out = {"file": b_in.get("file") if BANNER_NAME.fullmatch(str(b_in.get("file") or "")) else "",
+               "fit": b_in.get("fit") if b_in.get("fit") in BANNER_FITS else "cover",
+               "x": num("x", 0, 100, 50, b_in), "y": num("y", 0, 100, 50, b_in),
+               "dim": num("dim", 0, 90, 30, b_in), "blur": num("blur", 0, 30, 0, b_in)}
+        if through:
+            out["through"] = num("through", 0, 85, 0, b_in)
+        return out
+
+    def words(src, k, n=60):
+        return str((src or {}).get(k) or "").strip()[:n]
+
+    def part_colors(name, src):
+        src = (src or {}).get("colors") if isinstance((src or {}).get("colors"), dict) else {}
+        return {k: _color(src.get(k), "") for k in PART_COLORS[name]}
+    sl_in = data.get("slate") if isinstance(data.get("slate"), dict) else {}
+    slate = {"banner": pic(sl_in.get("banner")), "colors": part_colors("slate", sl_in),
+             "pos": sl_in.get("pos") if sl_in.get("pos") in SLATE_POS else "left",
+             "width": num("width", 40, 92, 70, sl_in), "panel": num("panel", 0, 100, 91, sl_in),
+             "channel": bool(sl_in.get("channel", True)), "episode": bool(sl_in.get("episode", True)),
+             "time": bool(sl_in.get("time", True)), "mark": bool(sl_in.get("mark", True)),
+             "label": words(sl_in, "label", 30), "starting": words(sl_in, "starting", 50)}
+    wx_in = data.get("weather") if isinstance(data.get("weather"), dict) else {}
+    weather = {"banner": pic(wx_in.get("banner")), "colors": part_colors("weather", wx_in),
+               "title": words(wx_in, "title", 30), "dots": bool(wx_in.get("dots", True)),
+               "panel": num("panel", 0, 100, 97, wx_in)}
+    rc_in = data.get("recap") if isinstance(data.get("recap"), dict) else {}
+    recap = {"was": words(rc_in, "was", 40), "next": words(rc_in, "next", 40), "after": words(rc_in, "after", 40),
+             "only": words(rc_in, "only", 40), "sign": rc_in.get("sign") if rc_in.get("sign") in RECAP_SIGNS else "both",
+             "center": bool(rc_in.get("center", True))}
     return {
         "id": tid or data.get("id") or "", "base": tid if builtin else base_id, "custom": True, "builtin": builtin,
         "banner": banner, "timebar_gloss": bool(data.get("timebar_gloss")),
+        "slate": slate, "weather": weather, "recap": recap,
         "name": (str(data.get("name") or "My theme").strip()[:40]) or "My theme",
         "desc": str(data.get("desc") or "").strip()[:160],
         "fonts": fonts, "c": c,
@@ -490,7 +535,8 @@ def set_builtin(overrides, hidden):
 
 def banner_files():
     """The header pictures any theme uses."""
-    return {(sp.get("banner") or {}).get("file") for sp in list(CUSTOM.values()) + list(OVERRIDES.values())} - {"", None}
+    return {((sp.get(k) or {}).get("banner") or {}).get("file") if k else (sp.get("banner") or {}).get("file")
+            for sp in list(CUSTOM.values()) + list(OVERRIDES.values()) for k in ("", "slate", "weather")} - {"", None}
 
 
 def save_banner(data):
@@ -544,9 +590,10 @@ def prune_banners(max_age=86400):
 _BANNER_CACHE = {}
 
 
-def banner_layer(T, W, H):
-    """The theme's own header picture, sized for a W x H header (RGBA), or None."""
-    b = T.spec.get("banner") or {}
+def banner_layer(T, W, H, part=None):
+    """The theme's own picture for the guide's header (or, with part, for its Up Next cards or weather channel),
+    sized W x H (RGBA), or None."""
+    b = ((T.spec.get(part) or {}).get("banner") if part else T.spec.get("banner")) or {}
     f = banner_path(b.get("file"))
     if not f:
         return None
@@ -673,14 +720,111 @@ def background(T, W, H, s, kind="header", gutter=None):
     guide header's gap between the logo + clock and the Now On box is, for decorations that peek out of it."""
     img = gradient(W, H, T.c["head1"], T.c["head2"]).convert("RGBA")
     img.info["gutter"] = gutter if gutter is not None else 0.34 + 13 * s / max(1, W)
-    if kind == "header":                 # the theme's own picture across the guide's header
-        pic = banner_layer(T, W, H)
-        if pic is not None:
-            img.alpha_composite(pic)
+    # the theme's own picture: across the guide's header, behind its cards, or behind the weather channel. Behind
+    # a card or the weather the picture stands in for the decoration (which was drawn for that same space).
+    pic = banner_layer(T, W, H, None if kind == "header" else kind)
+    if pic is not None:
+        img.alpha_composite(pic)
     fn = DECOS.get(T.deco)
-    if fn:
-        fn(img, T, s, kind)
+    if fn and (pic is None or kind == "header"):
+        fn(img, T, s, "header" if kind == "header" else "slate")
     return img
+
+
+def part(T, name):
+    """The theme as its Up Next cards ("slate") or its weather channel ("weather") use it: the same theme, with
+    that part's own colours in place of the theme's where it has any."""
+    made = T.__dict__.setdefault("_parts", {})
+    if name not in made:
+        own = ((T.spec.get(name) or {}).get("colors") or {})
+        over = {dst: own[src] for src, dst in PART_COLORS[name].items() if own.get(src)}
+        P = copy.copy(T)
+        P.__dict__["_parts"] = {name: P}
+        P.hex = dict(T.hex, **over)
+        P.c = dict(T.c, **{k: rgb(v) for k, v in over.items()})
+        P.key = T.key + "-" + name
+        P.part = name
+        made[name] = P
+    return made[name]
+
+
+_PART_DEFAULTS = {}
+
+
+def part_opts(T, name):
+    """A part's settings (wording, layout), with the defaults for themes that never set any."""
+    if name in T.spec:
+        return T.spec[name]
+    if not _PART_DEFAULTS:
+        _PART_DEFAULTS.update(normalize({}))
+    return _PART_DEFAULTS[name]
+
+
+# ------------------------------------------------------------------ quick start: a whole palette from four colours
+
+def _hexs(c):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v)))) for v in c[:3])
+
+
+def _lum(c):
+    return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255
+
+
+def _on(c):
+    """Black-ish or white, whichever reads on c."""
+    return (18, 18, 22) if _lum(c) > 0.6 else (255, 255, 255)
+
+
+def derive(bg, main, accent, accent2=None):
+    """Every colour a theme needs, worked out from four: the background, the programme boxes, the highlight and a
+    second highlight. Light backgrounds give a light theme. Returns {"c": {...}, "light": bool}."""
+    B, M, A = rgb(_color(bg, "#081238")), rgb(_color(main, "#1d4ed8")), rgb(_color(accent, "#ffd23f"))
+    A2 = rgb(_color(accent2, "")) if _color(accent2, "") else mix(M, (255, 255, 255), 0.25)
+    light = _lum(B) > 0.6
+    W, K = (255, 255, 255), (0, 0, 0)
+    text = mix(B, K, 0.86) if light else W
+    c = {
+        "bg": B, "head1": mix(B, M, 0.45 if not light else 0.3), "head2": B if not light else mix(B, M, 0.08),
+        "page": mix(B, W, 0.35) if light else mix(B, K, 0.14),
+        "panel": W if light else mix(B, W, 0.06), "panel2": mix(B, M, 0.1) if light else mix(B, W, 0.12),
+        "line": mix(B, K, 0.16) if light else mix(B, W, 0.22), "input": W if light else mix(B, K, 0.28),
+        "text": text, "muted": mix(text, B, 0.36), "accent": A, "accent2": A2, "on_accent": _on(A),
+        "now": (239, 68, 68) if abs(_lum(A) - _lum((239, 68, 68))) > 0.12 or A[0] < 200 else A2,
+        "chan": mix(B, M, 0.38), "chan_text": None, "num": None,
+        "filler": mix(M, B, 0.5), "cell_border": mix(M, K, 0.4) if light else mix(M, W, 0.45), "cell_text": _on(M),
+        "timebar": M if light else mix(M, K, 0.4), "timebar_text": None,
+        "spot_bg": W if light else mix(B, K, 0.32), "spot_border": mix(M, W, 0.25) if not light else mix(M, K, 0.2),
+        "track": mix(B, K, 0.12) if light else mix(B, W, 0.16),
+    }
+    c["chan_text"] = _on(c["chan"]) if light else W
+    c["num"] = A if abs(_lum(A) - _lum(c["chan"])) > 0.3 else c["chan_text"]
+    c["timebar_text"] = _on(c["timebar"])
+    out = {k: _hexs(v) for k, v in c.items()}
+    out["cells"] = [_hexs(M), _hexs(mix(M, W, 0.22) if light else mix(M, K, 0.16))]
+    return {"c": out, "light": light}
+
+
+# One-click starting points for the quick start: (name, background, boxes, highlight, second highlight)
+PALETTES = [
+    ("Midnight Gold", "#081238", "#1d4ed8", "#ffd23f", "#3b82f6"), ("Deep Forest", "#0b1f17", "#1f7a4d", "#f2c14e", "#58c4a0"),
+    ("Sunset Strip", "#2a1020", "#c2410c", "#ffb347", "#ff5d8f"), ("Ocean Floor", "#06202e", "#0e7490", "#7dd3fc", "#34d399"),
+    ("Grape Soda", "#1a1033", "#6d28d9", "#f0abfc", "#22d3ee"), ("Cherry Cola", "#1c0b0b", "#991b1b", "#fde68a", "#fb7185"),
+    ("Graphite & Lime", "#111418", "#334155", "#a3e635", "#38bdf8"), ("Espresso", "#1e1611", "#7c4a21", "#f5c16c", "#d97757"),
+    ("Paper & Ink", "#f7f3ea", "#e3d6ba", "#c2410c", "#1d4ed8"), ("Fresh Mint", "#eefaf5", "#b7ead6", "#0f766e", "#f59e0b"),
+    ("Bubblegum", "#fff0f7", "#ffc2de", "#db2777", "#7c3aed"), ("Sky Blue", "#eef6ff", "#bfdbfe", "#1d4ed8", "#ea580c"),
+]
+# Fonts that go together: (name, pages, headings, guide listings, guide clock + numbers, on-screen clock)
+FONT_PAIRS = [
+    ("Clean", "inter", "inter", "inter", "inter", "system"), ("Broadcast", "franklin", "oswald", "franklin", "oswald", "oswald"),
+    ("Retro", "rubik", "bebas", "rubik", "bebas", "bebas"), ("Friendly", "fredoka", "righteous", "fredoka", "righteous", "righteous"),
+    ("Future", "rajdhani", "orbitron", "rajdhani", "orbitron", "orbitron"), ("Elegant", "josefin", "playfair", "josefin", "playfair", "playfair"),
+    ("Terminal", "sharetech", "sharetech", "sharetech", "vt323", "vt323"), ("Cartoon", "nunito", "luckiest", "nunito", "luckiest", "luckiest"),
+]
+
+
+def quick_options():
+    return {"palettes": [{"name": n, "bg": b, "main": m, "accent": a, "accent2": a2} for n, b, m, a, a2 in PALETTES],
+            "fonts": [{"name": n, "fonts": dict(zip(FONT_ROLES, f))} for n, *f in FONT_PAIRS]}
 
 
 def _column(img, s):

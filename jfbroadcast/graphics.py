@@ -422,12 +422,145 @@ class _Text:
         img.alpha_composite(lay, at)
 
 
+def _slate_box(P, W, s):
+    """(left edge, width) of a card's box: the theme says which side it sits on and how wide it is."""
+    bw = W * P["width"] / 100
+    return {"left": 46 * s, "center": (W - bw) / 2, "right": W - 46 * s - bw}[P["pos"]], bw
+
+
+RECAP = "~recap"          # a timeline entry's "b" for the recap card (where a text bumper has its id)
+
+
+def recap_lines(P, prev, nxt, after):
+    """[(small label, title)] for the recap card: what was on, what's next, what's after that (those there are)."""
+    out = []
+    for key, default, title in (("was", "That was", prev), ("next", "Up next", nxt), ("after", "After that", after)):
+        if title:
+            out.append((P[key] or tr(default), title))
+    return out
+
+
+def render_recap(fonts, out_dir: Path, W, H, ch, prev, nxt, after, logo_path=None, theme=None, dfonts=None, total=10.0,
+                 still=False):
+    """The recap card that can air between shows: "That was X. Up next, Y. After that, Z. Only on <channel>", each
+    line arriving after the last. Drawn like the theme's Up Next cards (same background, box and colours). Returns
+    an ffconcat playlist of its frames, or with still the finished card as an image."""
+    base = theme or themes.get(themes.DEFAULT_THEME)
+    T = themes.part(base, "slate")
+    P, R = themes.part_opts(T, "slate"), themes.part_opts(T, "recap")
+    D = dfonts or fonts
+    s = H / 720
+    lines = recap_lines(R, prev, nxt, after)
+    only = R["only"] or tr("Only on")
+    name = fonts.text(str(ch.get("name") or ""), True)
+    logo = Path(logo_path) if logo_path and Path(logo_path).exists() else None
+    sign = R["sign"] if logo else "name"
+    key = hashlib.md5(repr((W, H, lines, only, name, sign, str(logo), logo.stat().st_mtime if logo else 0, R["center"],
+                            branding.version(), T.key, fonts.id, D.id, round(total, 1), "r4")).encode()).hexdigest()[:16]
+    folder = out_dir / f"recap-{key}"
+    playlist = folder / "recap.ffconcat"
+    if not still and playlist.exists():
+        return playlist
+    c = T.c
+    ell = fonts.ellipsis(True)
+    bx0, bw = _slate_box(P, W, s)
+    if R["center"]:
+        bw = min(bw, W * 0.78)
+        bx0 = (W - bw) / 2
+    x, maxw = bx0 + 44 * s, bw - 88 * s
+    row, sign_h = 116 * s, 112 * s
+    bh = 40 * s + len(lines) * row + sign_h
+    by0 = (H - bh) / 2
+    bg = themes.background(T, W, H, s, "slate")
+    veil = Image.new("RGBA", bg.size, (0, 0, 0, 0))
+    panel(ImageDraw.Draw(veil), (bx0, by0, bx0 + bw, by0 + bh), T, s, fill=c["spot_bg"] + (round(255 * P["panel"] / 100),),
+          outline=c["spot_border"] + (255,), img=bg if bg.mode == "RGBA" else None)
+    bg.alpha_composite(veil)
+    anchor, tx_ = ("ma", bx0 + bw / 2) if R["center"] else ("la", x)
+    states = [bg.convert("RGB")]
+
+    def draw(n):
+        """The card with its first n parts (lines, then the sign-off)."""
+        img = bg.copy()
+        tx = _Text(img.size, T, s)
+        td = tx.d
+        y = by0 + 34 * s
+        for i, (label, title) in enumerate(lines[:n]):
+            lab = _case(T, label)
+            td.text((tx_, y), lab, font=D.get(24 * s, True, lab), fill=c["accent"], anchor=anchor)
+            ttl = _case(T, fonts.text(title, True))
+            tf = fonts.get((46 if i else 52) * s, True, ttl)
+            td.text((tx_, y + 34 * s), ellipsize(td, ttl, tf, maxw, ell), font=tf, fill=c["text"] if i < 2 else c["muted"], anchor=anchor)
+            y += row
+        if n > len(lines):                   # "Only on" and the channel: its logo, its name, or both
+            y = by0 + 34 * s + len(lines) * row
+            ImageDraw.Draw(img).line((bx0 + 40 * s, y - 8 * s, bx0 + bw - 40 * s, y - 8 * s),
+                                     fill=themes.mix(c["spot_border"], c["spot_bg"], 0.5), width=max(1, int(2 * s)))
+            lab = _case(T, only)
+            lf = D.get(24 * s, True, lab)
+            lg = None
+            if sign in ("logo", "both") and logo:
+                lg = Image.open(logo).convert("RGBA")
+                lg.thumbnail((int(220 * s), int(74 * s)))
+            nm = _case(T, name) if sign in ("name", "both") or lg is None else ""
+            nf = D.get(40 * s, True, nm) if nm else None
+            parts_w = text_w(td, lab, lf) + (18 * s + lg.width if lg else 0) + (18 * s + text_w(td, nm, nf) if nm else 0)
+            if parts_w > maxw and nm:        # a long name: shrink it to fit
+                nf = D.get(28 * s, True, nm)
+                nm = ellipsize(td, nm, nf, maxw - text_w(td, lab, lf) - (18 * s + lg.width if lg else 0) - 18 * s, ell)
+                parts_w = text_w(td, lab, lf) + (18 * s + lg.width if lg else 0) + 18 * s + text_w(td, nm, nf)
+            cx = (bx0 + (bw - parts_w) / 2) if R["center"] else x
+            cy = y + 48 * s
+            td.text((cx, cy), lab, font=lf, fill=c["accent"], anchor="lm")
+            cx += text_w(td, lab, lf) + 18 * s
+            if lg:
+                img.alpha_composite(lg, (int(cx), int(cy - lg.height / 2)))
+                cx += lg.width + 18 * s
+            if nm:
+                td.text((cx, cy), nm, font=nf, fill=c["text"], anchor="lm")
+        tx.onto(img)
+        return img.convert("RGB")
+    n_states = len(lines) + 1
+    final = draw(n_states)
+    if still:                              # (previews: nothing is kept)
+        return final
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _cleanup(out_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    states += [draw(n) for n in range(1, n_states)] + [final]
+    # each part arrives in turn (a short fade), the finished card holds for the rest
+    step = max(0.85, min(2.4, total * 0.62 / n_states))
+    fade, fn = 0.4, 4
+    lead = 0.4
+    out = ["ffconcat version 1.0"]
+
+    def put(img, name, dur):
+        img.save(folder / name, quality=92)
+        out.extend([f"file {name}", f"duration {dur:.3f}"])
+    put(states[0], "s0.jpg", lead)
+    used = lead
+    for k in range(1, len(states)):
+        for j in range(1, fn):
+            put(Image.blend(states[k - 1], states[k], j / fn), f"s{k}f{j}.jpg", fade / fn)
+        hold = step - fade * (fn - 1) / fn if k < len(states) - 1 else max(1.0, total - used - fade * (fn - 1) / fn)
+        put(states[k], f"s{k}.jpg", hold)
+        used += fade * (fn - 1) / fn + hold
+    out.append(f"file s{len(states) - 1}.jpg")          # the concat demuxer needs the final entry repeated
+    playlist.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return playlist
+
+
 def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_path=None, theme=None, dfonts=None):
     """kind: upnext | nocontent | error. Returns a PNG path (cached by content)."""
-    T = theme or themes.get(themes.DEFAULT_THEME)
+    T = themes.part(theme or themes.get(themes.DEFAULT_THEME), "slate")      # (the cards' own colours, if any)
+    P = themes.part_opts(T, "slate")
     D = dfonts or fonts
     title, sub = program_label(next_entry["i"]) if next_entry and next_entry.get("i") else ("", "")
     when = fmt_time(next_entry["s"], ch.get("clock", {}).get("format", "12h")) if next_entry else ""
+    if not P["episode"]:
+        sub = ""
+    if not P["time"]:
+        when = ""
     key = hashlib.md5(repr((kind, W, H, ch.get("name"), ch.get("number"), title, sub, when,
                             str(logo_path), "brand5", branding.version(), T.key, fonts.id, D.id,
                             i18n.station())).encode()).hexdigest()[:16]      # the words change with the language
@@ -451,19 +584,22 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
         c = T.c
         img = themes.background(T, W, H, s, "slate")
         d = ImageDraw.Draw(img)
-        pbox = [46 * s, 250 * s, W * 0.74, 640 * s]
+        bx0, bw = _slate_box(P, W, s)                       # where the theme puts the box, and how wide
+        pbox = [bx0, 250 * s, bx0 + bw, 640 * s]
         tx = _Text(img.size, T, s)
         td = tx.d
-        if logo_path and Path(logo_path).exists():
+        if not P["channel"]:
+            pass
+        elif logo_path and Path(logo_path).exists():
             lg = Image.open(logo_path).convert("RGBA")
             lg.thumbnail((int(260 * s), int(160 * s)))
-            img.alpha_composite(lg, (int(70 * s), int(60 * s)))
+            img.alpha_composite(lg, (int(bx0 + 24 * s), int(60 * s)))
         else:
             label = fonts.text(f"{ch.get('number', '')}  {ch.get('name', '')}", True)
             cf = D.get(40 * s, True, label)
             plate = readable(c["head1"], c["accent"], c["text"])
-            td.text((70 * s, 70 * s), label, font=cf, fill=plate)
-        x, maxw = 80 * s, pbox[2] - 120 * s
+            td.text((bx0 + 24 * s, 70 * s), label, font=cf, fill=plate)
+        x, maxw = bx0 + 34 * s, bw - 74 * s
         txt, mut, acc = c["text"], c["muted"], c["accent"]
         if kind == "nocontent":
             msg = _case(T, tr("Programming will resume shortly"))
@@ -477,8 +613,9 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
                 td.text((x, y + 14 * s), line, font=f2, fill=mut)
                 y += 34 * s
         else:
-            label_f = D.get(34 * s, True, tr("UP NEXT"))
-            td.text((x, 282 * s), tr("UP NEXT"), font=label_f, fill=acc)
+            up = _case(T, P["label"] or tr("UP NEXT"))
+            label_f = D.get(34 * s, True, up)
+            td.text((x, 282 * s), up, font=label_f, fill=acc)
             td.rectangle((x, 330 * s, x + 180 * s, 336 * s), fill=acc)
             ttl = _case(T, fonts.text(title or tr("Stay tuned"), True))
             tf = fonts.get(66 * s, True, ttl)
@@ -492,22 +629,23 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
                 td.text((x, y + 6 * s), ellipsize(td, sub, sf, maxw, ell), font=sf, fill=mut)
                 y += 46 * s
             if when:
-                wl = tr("Starting at {0}", when)
+                wl = P["starting"].replace("{time}", when) if P["starting"] else tr("Starting at {0}", when)
                 wf = fonts.get(34 * s, True, wl)
                 td.text((x, y + 18 * s), _case(T, wl), font=wf, fill=txt)
                 y += 60 * s
         # a panel behind the words keeps them readable over busy decorations
         pbox[3] = min(H - 40 * s, y + 44 * s)
         veil = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        panel(ImageDraw.Draw(veil), tuple(pbox), T, s, fill=c["spot_bg"] + (232,), outline=c["spot_border"] + (255,),
-              img=img if img.mode == "RGBA" else None)
+        panel(ImageDraw.Draw(veil), tuple(pbox), T, s, fill=c["spot_bg"] + (round(255 * P["panel"] / 100),),
+              outline=c["spot_border"] + (255,), img=img if img.mode == "RGBA" else None)
         img.alpha_composite(veil)
         tx.onto(img)
     tint = T.c.get("brand") if kind != "error" and isinstance(T.c.get("brand"), tuple) else None
-    mark = brand_image("mark.png", 150 * s, 76 * s, 0.55 if not tint else 0.8, tint)
-    if mark is not None:              # station bug in the corner of every slate
+    mark = brand_image("mark.png", 150 * s, 76 * s, 0.55 if not tint else 0.8, tint) if kind == "error" or P["mark"] else None
+    if mark is not None:              # station bug in the corner of every slate (the other corner if the box is there)
         img = img.convert("RGBA")
-        img.alpha_composite(mark, (int(W - mark.width - 40 * s), int(H - mark.height - 32 * s)))
+        mx = 40 * s if kind != "error" and P["pos"] == "right" else W - mark.width - 40 * s
+        img.alpha_composite(mark, (int(mx), int(H - mark.height - 32 * s)))
     out_dir.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(path, "PNG")
     return path

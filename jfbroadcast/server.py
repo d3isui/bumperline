@@ -454,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
                 # with the channel lock on and no admin password, changing anything needs the lock code
                 lk = self.app.lock
                 if (lk.enabled and not self.app.store.settings.get("admin_password") and not lk.valid(self.unlock_token())
-                        and not self.path.startswith(("/api/themes/preview", "/api/bumpers/render"))
+                        and not self.path.startswith(("/api/themes/preview", "/api/themes/derive", "/api/bumpers/render"))
                         and not (self.path.startswith("/api/channels/") and self.path.split("?")[0].endswith("/preview.jpg"))):
                     # previews change nothing
                     return self.locked_response("Enter the channel lock code to change settings")
@@ -891,7 +891,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"themes": themes.public_list(), "fonts": fontlib.public_list(),
                               "clock_formats": CLOCK_FORMATS, "current": st.get("theme"), "ui_font": st.get("ui_font"),
                               "fonts_folder": str(store.data_dir / "fonts")})
-        m = re.fullmatch(r"themes/([a-z0-9_-]+)/(guide|slate)\.jpg", path)
+        if path == "themes/quick" and method == "GET":         # the builder's quick start: palettes and font pairings
+            return self.json(themes.quick_options())
+        if path == "themes/derive" and method == "POST":       # every colour, worked out from four
+            q = self.body_json() or {}
+            return self.json(themes.derive(q.get("bg"), q.get("main"), q.get("accent"), q.get("accent2")))
+        m = re.fullmatch(r"themes/([a-z0-9_-]+)/(guide|slate|recap|weather)\.jpg", path)
         if m and method == "GET":
             return self.theme_preview(m.group(1), m.group(2), qs)
         m = re.fullmatch(r"themes/([a-z0-9_-]+)/spec", path)
@@ -941,7 +946,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 store.hide_theme(m.group(1), m.group(2) == "hide")
             return self.json({"ok": True})
-        m = re.fullmatch(r"themes/preview/(guide|slate)\.jpg", path)
+        m = re.fullmatch(r"themes/preview/(guide|slate|recap|weather)\.jpg", path)
         if m and method == "POST":      # live preview of an unsaved theme from the builder
             return self.theme_preview(None, m.group(1), qs, themes.normalize(self.body_json()))
         if path == "themes/preview.css" and method == "POST":
@@ -1761,6 +1766,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.error(500, str(e))
             return self.send(200, buf.getvalue(), "image/jpeg", {"Cache-Control": "max-age=3600"})
+        if action == "recap.jpg" and method == "GET":        # the recap card as this channel would show it now
+            from . import preview as pv
+            from .graphics import render_recap
+            if ch.get("type") in epg.SPECIAL:
+                return self.error(400, "This kind of channel has no shows to recap.")
+            b = app.builder()
+            T = app.theme(ch)
+            Ft, Fd = app.theme_fonts(T)
+            prev, nxt, after = sched.recap_titles(ch, time.time() + 1)
+            logo = store.data_dir / "logos" / f"{cid}.png"
+            img = render_recap(Ft, store.data_dir / "slates", b.W, b.H, ch, prev or "Space Pups", nxt or "Tokyo Night Drive",
+                               after or "", logo if (ch.get("logo") or {}).get("file") else None, T, Fd, still=True)
+            return self.send(200, pv.jpeg(img, None), "image/jpeg", {"Cache-Control": "no-store"})
         if action == "breakdown" and method == "GET":
             if ch.get("type") in epg.SPECIAL:
                 return self.json({"groups": []})
@@ -2028,6 +2046,10 @@ and Android asks you to confirm.</p>
         if kind == "guide":
             img = pv.guide_preview(T, Ft, Fd, app.fonts(), station=branding.name(),
                                    clock_fmt=qs.get("fmt") or "12h")
+        elif kind == "recap":
+            img = pv.recap_preview(T, Ft, Fd, app.store.data_dir / "slates")
+        elif kind == "weather":
+            img = pv.weather_preview(T, Ft, Fd, station=branding.name())
         else:
             img = pv.slate_preview(T, Ft, Fd, app.store.data_dir / "slates")
         self.send(200, pv.jpeg(img), "image/jpeg", {"Cache-Control": "no-cache"})

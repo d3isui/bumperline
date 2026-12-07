@@ -15,6 +15,7 @@ from . import themes
 FORMAT = 1
 MAX_PICTURE = 12 * 1024 * 1024
 LEAVE_OUT = ("id", "custom", "builtin")
+PARTS = ("slate", "weather")          # the parts of a theme that can have a background picture of their own
 
 
 class ShareError(Exception):
@@ -33,6 +34,10 @@ def export(tid, version):
     f = themes.banner_path((spec.get("banner") or {}).get("file"))
     if f:
         doc["picture"] = {"name": f.name, "data": base64.b64encode(f.read_bytes()).decode("ascii")}
+    for part in PARTS:                          # the cards' and the weather channel's own background pictures
+        f = themes.banner_path(((spec.get(part) or {}).get("banner") or {}).get("file"))
+        if f:
+            doc.setdefault("pictures", {})[part] = {"name": f.name, "data": base64.b64encode(f.read_bytes()).decode("ascii")}
     return doc
 
 
@@ -60,10 +65,10 @@ def import_theme(store, data):
     """Add the theme in an exported file as one of this server's own themes; returns it."""
     doc = parse(data)
     th = {k: v for k, v in doc["theme"].items() if k not in LEAVE_OUT}
-    banner = dict(th.get("banner") or {}) if isinstance(th.get("banner"), dict) else {}
-    banner["file"] = ""
-    pic = doc.get("picture")
-    if isinstance(pic, dict) and pic.get("data"):
+    def picture(pic):
+        """Save a picture from the file; returns its name here ("" if there's none)."""
+        if not (isinstance(pic, dict) and pic.get("data")):
+            return ""
         try:
             raw = base64.b64decode(pic["data"], validate=True)
         except (binascii.Error, ValueError, TypeError):
@@ -71,10 +76,18 @@ def import_theme(store, data):
         if len(raw) > MAX_PICTURE:
             raise ShareError("The picture in that theme file is too big.")
         try:
-            banner["file"] = themes.save_banner(raw)["file"]       # (opened and saved again: only a real picture gets in)
+            return themes.save_banner(raw)["file"]       # (opened and saved again: only a real picture gets in)
         except Exception:
             raise ShareError("The picture in that theme file can't be read.")
+    banner = dict(th.get("banner") or {}) if isinstance(th.get("banner"), dict) else {}
+    banner["file"] = picture(doc.get("picture"))
     th["banner"] = banner
+    more = doc.get("pictures") if isinstance(doc.get("pictures"), dict) else {}
+    for part in PARTS:
+        if isinstance(th.get(part), dict):
+            b = dict(th[part].get("banner") or {}) if isinstance(th[part].get("banner"), dict) else {}
+            b["file"] = picture(more.get(part))
+            th[part] = dict(th[part], banner=b)
     names = {t["name"] for t in themes.public_list()}
     name = str(th.get("name") or "Imported theme").strip()[:40] or "Imported theme"
     n = 2

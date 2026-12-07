@@ -713,7 +713,7 @@ async function showChannel(id) {
   };
   const HL_MODES = [["station", `Station logo (${esc(BRAND.short)})`], ["channel", "This channel's logo"], ["custom", "A different image…"],
     ["name", "Station name as text"], ["none", "Nothing"]];
-  const br = ch.breaks || {}, bu = ch.bumpers || {}, sub = ch.subtitles || {};
+  const br = ch.breaks || {}, bu = ch.bumpers || {}, sub = ch.subtitles || {}, rc = ch.recap || {};
   const brSources = [...(br.sources || [])], buSources = [...(bu.sources || [])];
   view.innerHTML = `
   <div class="row" style="margin-bottom:16px"><a href="#/channels" class="btn small">← Channels</a>
@@ -958,7 +958,17 @@ async function showChannel(id) {
       <div class="${A(bu, CD.bumpers, "ids").trim()}" data-advn="1"><h3>Text bumpers to use <a href="#/bumpers" style="font-size:12px;text-transform:none;letter-spacing:0">edit bumpers →</a></h3>
       <div class="row" id="bu_list" style="max-height:240px;overflow:auto"><span class="sub">Loading…</span></div>
       <p class="sub">None ticked = use all of them. “Going into a break” only applies when commercial breaks are on.</p></div>
-      <div class="form">${sourcePicker("bmp", "Video bumpers from Jellyfin (optional)", "Short clips (under 5 minutes) mixed in with the text bumpers at any spot.", A(bu, CD.bumpers, "sources"))}</div></div>`}
+      <div class="form">${sourcePicker("bmp", "Video bumpers from Jellyfin (optional)", "Short clips (under 5 minutes) mixed in with the text bumpers at any spot.", A(bu, CD.bumpers, "sources"))}</div></div>
+    <div class="card" data-tab="bumpers" id="rc_card"><h2>Recap card</h2>
+      <p class="sub" style="margin-top:0">A short card between shows: “That was … Up next … After that … Only on (this channel).” Each line arrives after the one before, in the channel's theme.</p>
+      <label class="check"><input type="checkbox" id="rc_on" ${rc.enabled ? "checked" : ""}> Show a recap card between shows</label>
+      <div class="form" style="margin-top:10px">
+        <label class="f">How often<select id="rc_every">${[[1, "After every show"], [2, "After every 2nd show"], [3, "After every 3rd show"], [4, "After every 4th show"]].map(([v, l]) => `<option value="${v}" ${(rc.every || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f">Seconds on screen<input type="number" id="rc_secs" min="5" max="30" value="${rc.seconds ?? 10}"></label></div>
+      <div class="row" style="margin-top:10px"><button class="btn small" type="button" id="rc_prev">Preview</button>
+        <span class="sub">Its wording and look belong to the theme: <a href="#/appearance">Appearance</a>, edit the theme, <b>Recap card</b>.</span></div>
+      <div class="preview" id="rc_pv" style="display:none;margin-top:10px"><img alt=""></div>
+      <p class="sub">The card takes the “between shows” bumper's place. With “every 2nd show” or less often, a bumper still plays at the other show changes if those are on.</p></div>`}
    </div>
    <div class="stack">
     ${guide ? "" : `<div class="card" data-tab="scheduling"><h2>Schedule</h2><div class="row" style="margin-bottom:10px">
@@ -1236,7 +1246,8 @@ async function showChannel(id) {
         split: $("#br_split").checked, split_over_seconds: Math.max(20, +$("#br_split_over").value || 90) },
       bumpers: { enabled: $("#bu_on").checked, ids: $$("[data-bump]").filter((x) => x.checked).map((x) => x.dataset.bump), sources: buSources,
         every_breaks: +$("#bu_every").value || 1, into_break: $("#bu_into").checked, out_of_break: $("#bu_out").checked, between_programs: $("#bu_between").checked,
-        show_graphics: $("#bu_gfx").checked } });
+        show_graphics: $("#bu_gfx").checked },
+      recap: { enabled: $("#rc_on").checked, every: +$("#rc_every").value || 1, seconds: Math.max(5, Math.min(30, +$("#rc_secs").value || 10)) } });
     if (!d.item_types.length) d.item_types = ["Movie", "Episode"];
     return d;
   };
@@ -1441,6 +1452,15 @@ async function showChannel(id) {
       $("#rebuild_now").disabled = true;
       try { await save(true); await api("POST", `channels/${ch.id}/rebuild_now`); trackReplan(ch.id, ch.name, refreshPanels); toast("Starting a new schedule now: re-reading the library…"); }
       catch (e) { toast(e.message, true); } finally { $("#rebuild_now").disabled = false; }
+    };
+    $("#rc_prev").onclick = async () => {          // the recap card as it would look now (theme and schedule as last saved)
+      const img = $("#rc_pv img");
+      try {
+        const r = await fetch(`/api/channels/${id}/recap.jpg?t=${Date.now()}`, { headers: { "X-Unlock": unlockTok() } });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The preview couldn't be made.");
+        if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(await r.blob()); $("#rc_pv").style.display = "";
+      } catch (e) { toast(e.message, true); }
     };
     $("#rebuild").onclick = async () => {
       $("#rebuild").disabled = true;
@@ -2596,81 +2616,259 @@ async function apiImage(path, body) {
   return URL.createObjectURL(await r.blob());
 }
 
+// A theme has parts with settings of their own (mirrors normalize() in themes.py)
+const PART_DEF = {
+  slate: { colors: {}, pos: "left", width: 70, panel: 91, channel: true, episode: true, time: true, mark: true, label: "", starting: "" },
+  weather: { colors: {}, title: "", dots: true, panel: 97 },
+  recap: { was: "", next: "", after: "", only: "", sign: "both", center: true },
+};
+// a part's own colours: [key, label, the theme colour it stands in for, under Advanced options?]
+const PART_COLORS = {
+  slate: [["bg1", "Background (top)", "head1"], ["bg2", "Background (bottom)", "head2"], ["panel", "Box", "spot_bg"], ["accent", "Heading & highlights", "accent"],
+    ["border", "Box border", "spot_border", 1], ["text", "Titles", "text", 1], ["muted", "Small text", "muted", 1]],
+  weather: [["band", "Top band", "chan"], ["band_text", "Top band text", "chan_text"], ["panel", "Panel", "spot_bg"], ["accent", "Highlights", "accent"],
+    ["bg1", "Background (top)", "head1", 1], ["bg2", "Background (bottom)", "head2", 1], ["border", "Panel border", "spot_border", 1], ["text", "Main text", "text", 1],
+    ["muted", "Small text", "muted", 1], ["bar", "Bottom bar", "timebar", 1]],
+};
+const TB_TABS = [["start", "Basics"], ["guide", "Guide"], ["slate", "Up Next card"], ["recap", "Recap card"], ["weather", "Weather"], ["pages", "Pages"]];
+const TB_KINDS = [["guide", "Guide"], ["slate", "Up Next"], ["recap", "Recap"], ["weather", "Weather"]];
+// where things are in the previews, in % of the picture: [left, top, width, height]
+const TB_R = { head: [0, 0, 100, 41.7], grid: [19.5, 47.2, 80.5, 52.8], chan: [0, 47.2, 19.5, 52.8], num: [0, 47.2, 5.5, 52.8], time: [0, 41.7, 100, 5.5],
+  spot: [35.4, 3.2, 62.6, 35.4], logo: [1, 2, 33, 38], wband: [0, 0, 100, 11.8], wtitle: [8.5, 1.5, 26, 9], wdots: [46, 6, 8, 4.5], wpanel: [3, 13.5, 94, 72.5], wbar: [0, 88.5, 100, 11.5] };
+const tbSlateBox = (P) => { const w = P.slate.width, x = P.slate.pos === "left" ? 3.6 : P.slate.pos === "center" ? (100 - w) / 2 : 96.4 - w; return [x, 34.7, w, 47]; };
+const tbRecapBox = (P) => { const b = tbSlateBox(P), w = P.recap.center ? Math.min(b[2], 78) : b[2]; return [P.recap.center ? (100 - w) / 2 : b[0], 15.3, w, 69.4]; };
+const tbRecapRow = (i) => (P) => { const b = tbRecapBox(P); return [b[0], 19 + 16.1 * i, b[2], 15.5]; };
+// plain-language help for the builder: option → [what it does, the preview it shows in, where]
+const TB_HELP = {
+  quick: ["Pick four colours and every other colour is worked out for you. You can still change any single colour on the other tabs."],
+  palettes: ["Ready-made sets of colours. Click one to try it; nothing is saved until you press Save."],
+  pairs: ["Fonts that go well together. Each font can also be chosen by itself under Advanced options."],
+  finish: ["How shiny everything looks, from glossy to completely flat."],
+  light: ["For pale backgrounds: uses the dark version of the logo artwork and light panels on the TV page."],
+  brand: ["The colour of the station artwork in the corner of the guide and the cards.", "guide", TB_R.logo],
+  "c.text": ["The main text everywhere: titles on the guide, the cards and the pages."],
+  "c.muted": ["Smaller, quieter text: episode names, times and notes."],
+  "c.accent": ["The highlight colour: the clock, headings like UP NEXT, buttons and links."],
+  "c.accent2": ["A second highlight for the Up Next banner and for selections."],
+  "c.on_accent": ["The text on buttons filled with the highlight colour."],
+  banner: ["Your own picture across the top of the guide, behind the logo, the clock and the “Now on” box.", "guide", TB_R.head],
+  deco: ["The artwork drawn across the guide's header. Choose None for plain colour or your own picture.", "guide", TB_R.head],
+  cell: ["The shape and style of the programme boxes.", "guide", TB_R.grid],
+  radius: ["How round the corners of the boxes are.", "guide", TB_R.grid],
+  gap: ["The space between one programme box and the next.", "guide", TB_R.grid],
+  cells: ["The colours of the programme boxes. With more than one, they take turns along each row.", "guide", TB_R.grid],
+  "c.bg": ["The colour behind the programme boxes.", "guide", TB_R.grid],
+  "c.head1": ["The top of the header's colour blend.", "guide", TB_R.head],
+  "c.head2": ["The bottom of the header's colour blend.", "guide", TB_R.head],
+  "c.chan": ["The column of channels down the left side.", "guide", TB_R.chan],
+  "c.chan_text": ["The channel names in the left column.", "guide", TB_R.chan],
+  "c.num": ["The channel numbers.", "guide", TB_R.num],
+  "c.filler": ["Boxes for station breaks and for times with nothing listed.", "guide", TB_R.grid],
+  "c.cell_border": ["The outline of each programme box.", "guide", TB_R.grid],
+  "c.cell_text": ["The programme titles inside the boxes.", "guide", TB_R.grid],
+  "c.timebar": ["The strip of times above the listings.", "guide", TB_R.time],
+  "c.timebar_text": ["The times written on that strip.", "guide", TB_R.time],
+  "c.spot_bg": ["The “Now on” box in the header. The Up Next cards and the weather panels use it too, unless they have their own colour.", "guide", TB_R.spot],
+  "c.spot_border": ["The outline of the “Now on” box.", "guide", TB_R.spot],
+  "c.track": ["The empty part of the progress bar in the “Now on” box.", "guide", TB_R.spot],
+  "c.now": ["The line that marks the current time on the listings.", "guide", TB_R.grid],
+  "slate.pic": ["A picture behind the Up Next and recap cards, instead of the theme's colours and decoration.", "slate", [0, 0, 100, 100]],
+  "slate.pos": ["Which side of the screen the box sits on.", "slate", tbSlateBox],
+  "slate.width": ["How wide the box is.", "slate", tbSlateBox],
+  "slate.panel": ["How solid the box is. Lower lets the background show through.", "slate", tbSlateBox],
+  "slate.channel": ["The channel's logo (or its number and name) above the box.", "slate", (P) => [tbSlateBox(P)[0], 6, 26, 25]],
+  "slate.episode": ["The season, episode number and episode name under the title.", "slate", tbSlateBox],
+  "slate.time": ["The line that says when the show starts.", "slate", tbSlateBox],
+  "slate.mark": ["The station artwork in the corner.", "slate", (P) => (P.slate.pos === "right" ? [1.5, 82, 16, 16] : [82.5, 82, 16, 16])],
+  "slate.label": ["The small heading at the top of the box. Leave it empty for the usual words.", "slate", tbSlateBox],
+  "slate.starting": ["The line with the start time. Write {time} where the time goes.", "slate", tbSlateBox],
+  "slate.colors": ["The cards use the theme's colours until you choose their own here. ↺ goes back to the theme's colour.", "slate", tbSlateBox],
+  "recap.was": ["The words before the show that just ended.", "recap", tbRecapRow(0)],
+  "recap.next": ["The words before the show that's about to start.", "recap", tbRecapRow(1)],
+  "recap.after": ["The words before the show after that one.", "recap", tbRecapRow(2)],
+  "recap.only": ["The sign-off before the channel's logo or name.", "recap", (P) => { const b = tbRecapBox(P); return [b[0], 68, b[2], 15.5]; }],
+  "recap.sign": ["How the card signs off: with the channel's logo, its name, or both. A channel without a logo shows its name.", "recap", (P) => { const b = tbRecapBox(P); return [b[0], 68, b[2], 15.5]; }],
+  "recap.center": ["Centres the box and its words. Off, it sits where the Up Next box does.", "recap", tbRecapBox],
+  "weather.pic": ["A picture behind the weather screens, instead of the theme's colours and decoration.", "weather", [0, 0, 100, 100]],
+  "weather.title": ["The name at the top of every weather screen. Leave it empty for “Local Weather”.", "weather", TB_R.wtitle],
+  "weather.dots": ["The row of dots that shows which screen is up.", "weather", TB_R.wdots],
+  "weather.panel": ["How solid the panel is. Lower lets the background show through.", "weather", TB_R.wpanel],
+  "weather.colors": ["The weather channel uses the theme's colours until you choose its own here. ↺ goes back to the theme's colour.", "weather", TB_R.wpanel],
+  "c.page": ["The background of this admin page, the TV page and the remote."],
+  "c.panel": ["Cards like this one."],
+  "c.panel2": ["Buttons and raised areas."],
+  "c.line": ["Borders and dividing lines."],
+  "c.input": ["Text boxes and menus."],
+};
+let tbTab = "start";
 async function showThemeBuilder(arg) {
   await loadThemes(true);
   const isNew = !arg || arg.startsWith("new");
   const from = isNew ? (arg || "new~classic").split("~")[1] || "classic" : arg;
   const info = THEMES.themes.find((x) => x.id === from) || {};
   const builtin = !isNew && !!info.builtin;        // a built-in theme, changed in place ("Back to the original" undoes it)
-  let t = await api("GET", `themes/${from}/spec` + (builtin ? "?edit=1" : ""));
+  const [t0, QUICK] = await Promise.all([api("GET", `themes/${from}/spec` + (builtin ? "?edit=1" : "")), api("GET", "themes/quick")]);
+  let t = t0;
   if (isNew) { t = { ...t, id: "", desc: "", builtin: false }; if (!t.name.includes("(copy)")) t.name += " (copy)"; }
-  let banner = { ...BANNER_DEFAULT, ...(t.banner || {}) };
-  const colorInput = (k, label) => `<label class="f">${label}<input type="color" data-c="${k}" value="${esc(t.c[k])}"></label>`;
-  view.innerHTML = `<div class="row" style="margin-bottom:16px"><a href="#/appearance" class="btn small">← Appearance</a>
+  const T_ = (x) => (window.t ? window.t(x) : x);
+  let banner, P, cells, pk = "guide", deb, seq = 0, dirty = false, undoC = null;
+  const livecss = document.createElement("style"); livecss.id = "tb_livecss"; document.head.appendChild(livecss);
+  const PICS = [["tb_b", () => banner], ["tb_sb", () => P.slate.banner], ["tb_wb", () => P.weather.banner]];
+  const BSL = [["x", "x"], ["y", "y"], ["dim", "dim"], ["blur", "blur"], ["thru", "through"]];
+  const picCard = (pfx, help, title, blurb, where, extra = "") => `<div class="card" id="${pfx}card" data-h="${help}"><h2>${title}</h2>
+      <p class="sub" style="margin-top:0">${blurb}</p>
+      <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
+        <img id="${pfx}img" alt="" class="bannerthumb" style="display:none">
+        <input type="file" id="${pfx}file" accept="image/*" hidden>
+        <button class="btn" type="button" id="${pfx}up">Upload a picture…</button>
+        <button class="btn small danger" type="button" id="${pfx}rm" style="display:none">Remove</button>
+        <span class="sub" id="${pfx}note"></span></div>
+      <div class="form" id="${pfx}opts" style="margin-top:10px;display:none">
+        <label class="f">How it fits<select id="${pfx}fit"><option value="cover">Fill it (crop what doesn't fit)</option><option value="stretch">Stretch to fit</option><option value="tile">Repeat (a pattern)</option></select></label>
+        <label class="f"><span>${where}: <b id="${pfx}dim_v" data-noi18n></b>%</span><input type="range" id="${pfx}dim" min="0" max="90"></label>
+        <label class="f ${pfx}pos adv"><span>Left ↔ right: <b id="${pfx}x_v" data-noi18n></b>%</span><input type="range" id="${pfx}x" min="0" max="100"></label>
+        <label class="f ${pfx}pos adv"><span>Top ↔ bottom: <b id="${pfx}y_v" data-noi18n></b>%</span><input type="range" id="${pfx}y" min="0" max="100"></label>
+        <label class="f adv"><span>Blur: <b id="${pfx}blur_v" data-noi18n></b></span><input type="range" id="${pfx}blur" min="0" max="30"></label>
+        ${extra}</div></div>`;
+  const slider = (path, label, min, max, cls = "") => `<label class="f${cls}" data-h="${path}"><span>${label}: <b data-pv="${path}" data-noi18n></b>%</span><input type="range" data-p="${path}" min="${min}" max="${max}"></label>`;
+  const check = (path, label, cls = "") => `<label class="check${cls}" data-h="${path}"><input type="checkbox" data-p="${path}"> ${label}</label>`;
+  const words = (path, label, ph, cls = "") => `<label class="f${cls}" data-h="${path}">${label}<input type="text" data-p="${path}" maxlength="40" placeholder="${esc(ph)}"></label>`;
+  const partColors = (part) => `<div class="card" data-h="${part}.colors"><h2>Colours</h2>
+      <p class="sub" style="margin-top:0">${part === "slate" ? "The cards wear the theme's colours. Give them their own here if you'd like them to stand apart."
+        : "The weather channel wears the theme's colours. Give it its own here if you'd like it to stand apart."}</p>
+      <div class="form">${PART_COLORS[part].map(([k, label, src, adv]) => `<label class="f${adv ? " adv" : ""}"><span>${label} <span class="sub" data-pcn="${part}.${k}"></span></span>
+        <span class="pcrow"><input type="color" data-pc="${part}.${k}" data-src="${src}"><button type="button" class="btn small" data-pcx="${part}.${k}" title="Use the theme's colour again">↺</button></span></label>`).join("")}</div></div>`;
+
+  function build() {
+    banner = { ...BANNER_DEFAULT, ...(t.banner || {}) };
+    P = {};
+    for (const k in PART_DEF) P[k] = { ...PART_DEF[k], ...(t[k] || {}) };
+    for (const k of ["slate", "weather"]) { P[k].banner = { ...BANNER_DEFAULT, ...((t[k] || {}).banner || {}) }; P[k].colors = { ...((t[k] || {}).colors || {}) }; }
+    cells = [...t.c.cells];
+    const colorInput = (k, label, adv) => `<label class="f${adv ? " adv" : ""}" data-h="c.${k}">${label}<input type="color" data-c="${k}" value="${esc(t.c[k])}"></label>`;
+    const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    view.innerHTML = `<div class="row" style="margin-bottom:12px"><a href="#/appearance" class="btn small">← Appearance</a>
       <h1 style="margin:0">${isNew ? "New theme" : "Edit theme"}</h1>${builtin ? ' <span class="badge">built-in</span>' : ""}<span class="spacer"></span>
       ${!isNew ? `<a class="btn" id="tb_export" href="/api/themes/${esc(from)}/export" download title="Save this theme (as last saved) to a file you can share or keep">⬇ Export</a>` : ""}
       ${builtin ? (info.modified ? '<button class="btn danger" id="tb_reset">Back to the original</button>' : "") : !isNew ? '<button class="btn danger" id="tb_delete">Delete</button>' : ""}
       <button class="btn" id="tb_save">Save</button><button class="btn primary" id="tb_use">Save &amp; use for the station</button></div>
-    <div class="editor"><div class="stack">
+    <div class="tabs" id="tb_tabs" role="tablist">${TB_TABS.map(([k, l]) => `<button type="button" class="tab" role="tab" data-tbt="${k}">${l}</button>`).join("")}</div>
+    <div class="editor tb"><div class="stack">
+     <div class="stack" data-tbp="start">
       ${builtin ? `<p class="sub" style="margin:0">This is one of the built-in themes. Saving changes it on this server, everywhere it's used;
         <b>Back to the original</b> puts it back at any time. To keep the original as well, go back and choose <b>Copy</b> instead.</p>` : ""}
       <div class="card"><div class="form">
         <label class="f">Name<input type="text" id="tb_name" value="${esc(t.name)}" maxlength="40"></label>
-        <label class="f">Start over from<select id="tb_base"><option value="">—</option>${TH_LIST().map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></label>
-        <label class="f wide">Description<input type="text" id="tb_desc" value="${esc(t.desc || "")}" maxlength="160" placeholder="optional"></label>
+        <label class="f">Start over from<select id="tb_base"><option value="">—</option>${THEMES.themes.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></label>
+        <label class="f wide adv">Description<input type="text" id="tb_desc" value="${esc(t.desc || "")}" maxlength="160" placeholder="optional"></label>
       </div></div>
-      <div class="card" id="tb_bcard"><h2>Guide header picture</h2>
-        <p class="sub" style="margin-top:0">Your own picture across the top of the guide, behind the logo, the clock and the “Now on” box. A wide picture works best
-          (about 1920 × 450); anything else is cropped to fit. Pictures with see-through parts are laid over the header's colours.</p>
-        <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
-          <img id="tb_bimg" alt="" class="bannerthumb" style="display:none">
-          <input type="file" id="tb_bfile" accept="image/*" hidden>
-          <button class="btn" type="button" id="tb_bup">Upload a picture…</button>
-          <button class="btn small danger" type="button" id="tb_brm" style="display:none">Remove</button>
-          <span class="sub" id="tb_bnote"></span></div>
-        <div class="form" id="tb_bopts" style="margin-top:10px;display:none">
-          <label class="f">How it fits<select id="tb_bfit"><option value="cover">Fill the header (crop what doesn't fit)</option><option value="stretch">Stretch to the header's shape</option><option value="tile">Repeat (a pattern)</option></select></label>
-          <label class="f tb_bpos"><span>Left ↔ right: <b id="tb_bx_v" data-noi18n></b>%</span><input type="range" id="tb_bx" min="0" max="100"></label>
-          <label class="f tb_bpos"><span>Top ↔ bottom: <b id="tb_by_v" data-noi18n></b>%</span><input type="range" id="tb_by" min="0" max="100"></label>
-          <label class="f"><span>Blend into the header colour: <b id="tb_bdim_v" data-noi18n></b>%</span><input type="range" id="tb_bdim" min="0" max="90"></label>
-          <label class="f"><span>Blur: <b id="tb_bblur_v" data-noi18n></b></span><input type="range" id="tb_bblur" min="0" max="30"></label>
-          <label class="f"><span>Show through the “Now on” box: <b id="tb_bthru_v" data-noi18n></b>%</span><input type="range" id="tb_bthru" min="0" max="85"></label>
+      <div class="card" data-h="quick"><h2>Quick colours</h2>
+        <p class="sub" style="margin-top:0">Choose four colours and the whole theme follows: the guide, the cards, the weather and the pages.</p>
+        <div class="form four">
+          <label class="f">Background<input type="color" data-q="bg"></label>
+          <label class="f">Programme boxes<input type="color" data-q="main"></label>
+          <label class="f">Highlight<input type="color" data-q="accent"></label>
+          <label class="f">Second highlight<input type="color" data-q="accent2"></label></div>
+        <h3 data-h="palettes">Or start from a ready-made set</h3>
+        <div class="palgrid" data-h="palettes">${QUICK.palettes.map((p, i) => `<button type="button" class="pal" data-pal="${i}" title="${esc(p.name)}">
+          <span class="sw4"><i style="background:${p.bg}"></i><i style="background:${p.main}"></i><i style="background:${p.accent}"></i><i style="background:${p.accent2}"></i></span>
+          <span data-noi18n>${esc(p.name)}</span></button>`).join("")}</div>
+        <div class="row" id="tb_undo" style="display:none;margin-top:10px"><button type="button" class="btn small" id="tb_undob">↶ Put my colours back</button>
+          <span class="sub">Every colour was worked out again from those four.</span></div></div>
+      <div class="card" data-h="pairs"><h2>Fonts</h2>
+        <div class="row pairs">${QUICK.fonts.map((p, i) => `<button type="button" class="btn small" data-pair="${i}" data-noi18n>${esc(p.name)}</button>`).join("")}</div>
+        <div class="form adv" style="margin-top:10px">${FONT_ROLE_LABELS.map(([r, l]) =>
+          `<label class="f">${l}<select data-font="${r}">${fontOptions(t.fonts[r], undefined, { clock: r === "clock" || r === "guide_display" })}</select></label>`).join("")}</div></div>
+      <div class="card"><h2>Overall look</h2><div class="form">
+        <label class="f" data-h="finish">Finish${sel("tb_finish", [["sheen", "Sheen: lit from above, glossy bars, glows"], ["foil", "Foil: metallic accents"], ["glass", "Glass: frosted, with glowing accents"], ["matte", "Matte: depth, no gloss"], ["flat", "Flat: exactly as drawn (retro)"]], t.finish || "sheen")}</label>
+        <label class="f" data-h="brand">Station artwork (logo) colour<select id="tb_brand"><option value="">Original white</option><option value="tint">Tinted…</option><option value="text">Text instead of logo (teletext style)</option></select></label>
+        <label class="f" id="tb_brandc_l" data-h="brand">Logo tint<input type="color" id="tb_brandc" value="${esc(/^#/.test(t.c.brand || "") ? t.c.brand : "#ffffff")}"></label>
+        <label class="check wide" data-h="light"><input type="checkbox" id="tb_light" ${t.light ? "checked" : ""}> Light theme <span class="sub">(dark logo artwork and light panels on the TV page)</span></label>
+        <label class="check adv"><input type="checkbox" id="tb_upper" ${t.upper ? "checked" : ""}> ALL CAPS titles</label>
+        <label class="check adv"><input type="checkbox" id="tb_glow" ${t.glow ? "checked" : ""}> Neon glow on text</label>
+        <label class="check adv"><input type="checkbox" id="tb_shadow" ${t.shadow !== false ? "checked" : ""}> Soft shadows under panels</label>
+        ${colorInput("text", "Main text")}${colorInput("muted", "Secondary text")}${colorInput("accent", "Highlight", 1)}
+        ${colorInput("accent2", "Second highlight (Up Next banner, selections)", 1)}${colorInput("on_accent", "Text on highlight buttons", 1)}</div></div>
+     </div>
+     <div class="stack" data-tbp="guide">
+      ${picCard("tb_b", "banner", "Header picture", `Your own picture across the top of the guide, behind the logo, the clock and the “Now on” box. A wide picture works best
+          (about 1920 × 450); anything else is cropped to fit. Pictures with see-through parts are laid over the header's colours.`, "Blend into the header colour",
+        `<label class="f"><span>Show through the “Now on” box: <b id="tb_bthru_v" data-noi18n></b>%</span><input type="range" id="tb_bthru" min="0" max="85"></label>
           <p class="sub wide" style="margin:0">Blending keeps the logo and clock readable over a busy picture. The header decoration (under Style) is drawn on top of the
-            picture: it's set to None when you upload one, and you can turn it back on.</p>
-        </div></div>
-      ${COLOR_GROUPS.map(([title, keys], gi) => `<div class="card"><h2>${title}</h2><div class="form">
-        ${gi === 0 ? `<div class="f wide"><span class="sub">Programme boxes (they alternate in this order — 1 to 4 colours)</span><div class="row" id="tb_cells"></div></div>` : ""}
-        ${keys.map(([k, l]) => colorInput(k, l)).join("")}</div>
-</div>`).join("")}
-      <div class="card"><h2>Fonts</h2><div class="form">${FONT_ROLE_LABELS.map(([r, l]) =>
-        `<label class="f">${l}<select data-font="${r}">${fontOptions(t.fonts[r], undefined, { clock: r === "clock" || r === "guide_display" })}</select></label>`).join("")}</div></div>
+            picture: it's set to None when you upload one, and you can turn it back on.</p>`)}
       <div class="card"><h2>Style</h2><div class="form">
-        <label class="f">Programme boxes<select id="tb_cell">${Object.entries(CELL_LABELS).map(([k, l]) => `<option value="${k}" ${t.cell === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f">Header decoration<select id="tb_deco">${Object.entries(DECO_LABELS).map(([k, l]) => `<option value="${k}" ${t.deco === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f">Corner rounding: <span id="tb_radius_v">${t.radius}</span><input type="range" id="tb_radius" min="0" max="30" value="${t.radius}"></label>
-        <label class="f">Space between boxes: <span id="tb_gap_v">${t.gap}</span><input type="range" id="tb_gap" min="0" max="12" value="${t.gap}"></label>
-        <label class="f">Station artwork (logo) colour<select id="tb_brand"><option value="">Original white</option><option value="tint">Tinted…</option><option value="text">Text instead of logo (teletext style)</option></select></label>
-        <label class="f" id="tb_brandc_l">Logo tint<input type="color" id="tb_brandc" value="${esc(/^#/.test(t.c.brand || "") ? t.c.brand : "#ffffff")}"></label>
-        <label class="check"><input type="checkbox" id="tb_glow" ${t.glow ? "checked" : ""}> Neon glow on text</label>
-        <label class="check"><input type="checkbox" id="tb_scan" ${t.body === "scanlines" ? "checked" : ""}> Scanlines over the listings</label>
-        <label class="check"><input type="checkbox" id="tb_upper" ${t.upper ? "checked" : ""}> ALL CAPS titles</label>
-        <label class="check"><input type="checkbox" id="tb_genre" ${t.genre_colors ? "checked" : ""}> Colour boxes by genre (Japanese-listings style)</label>
-        <label class="check wide"><input type="checkbox" id="tb_light" ${t.light ? "checked" : ""}> Light theme <span class="sub">(dark logo artwork and light panels on the TV page)</span></label>
-        <label class="f">Finish<select id="tb_finish">${[["sheen", "Sheen: lit from above, glossy bars, glows"], ["foil", "Foil: metallic accents"], ["glass", "Glass: frosted, with glowing accents"], ["matte", "Matte: depth, no gloss"], ["flat", "Flat: exactly as drawn (retro)"]]
-          .map(([k, l]) => `<option value="${k}" ${(t.finish || "sheen") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="check"><input type="checkbox" id="tb_shadow" ${t.shadow !== false ? "checked" : ""}> Soft shadows under panels</label>
-        <label class="f"${builtin ? ' style="display:none"' : ""}>Page style<select id="tb_pstyle">${Object.entries(PAGE_STYLE_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_style === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f"${builtin ? ' style="display:none"' : ""}>Page background pattern<select id="tb_ppat">${Object.entries(PAGE_PATTERN_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_pattern === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      </div></div>
-    </div><div class="stack" style="position:sticky;top:80px">
-      <div class="card"><h2>Preview</h2>
-        <div class="sub">Guide channel</div><div class="preview"><img id="tb_pg" alt=""></div>
-        <div class="sub" style="margin-top:10px">Up Next card</div><div class="preview"><img id="tb_ps" alt=""></div>
-        <label class="check" style="margin-top:10px"><input type="checkbox" id="tb_live" checked> Also preview on this page</label>
-        <p class="sub">Previews update a moment after each change. Nothing is on air until you save.</p></div>
+        <label class="f" data-h="cell">Programme boxes${sel("tb_cell", Object.entries(CELL_LABELS), t.cell)}</label>
+        <label class="f" data-h="deco">Header decoration${sel("tb_deco", Object.entries(DECO_LABELS), t.deco)}</label>
+        <label class="f adv" data-h="radius">Corner rounding: <span id="tb_radius_v">${t.radius}</span><input type="range" id="tb_radius" min="0" max="30" value="${t.radius}"></label>
+        <label class="f adv" data-h="gap">Space between boxes: <span id="tb_gap_v">${t.gap}</span><input type="range" id="tb_gap" min="0" max="12" value="${t.gap}"></label>
+        <label class="check adv"><input type="checkbox" id="tb_scan" ${t.body === "scanlines" ? "checked" : ""}> Scanlines over the listings</label>
+        <label class="check adv"><input type="checkbox" id="tb_genre" ${t.genre_colors ? "checked" : ""}> Colour boxes by genre (Japanese-listings style)</label></div></div>
+      <div class="card"><h2>Colours</h2><div class="form">
+        <div class="f wide" data-h="cells"><span class="sub">Programme boxes (they alternate in this order — 1 to 4 colours)</span><div class="row" id="tb_cells"></div></div>
+        ${colorInput("bg", "Background")}${colorInput("head1", "Header (top)")}${colorInput("head2", "Header (bottom)")}${colorInput("chan", "Channel column")}
+        ${colorInput("timebar", "Time bar")}${colorInput("spot_bg", "Spotlight panel")}
+        ${[["chan_text", "Channel names"], ["num", "Channel numbers"], ["filler", "Station-break boxes"], ["cell_border", "Box borders"], ["cell_text", "Programme text"],
+          ["timebar_text", "Time bar text"], ["spot_border", "Spotlight border"], ["track", "Progress track"], ["now", "“Now” line"]].map(([k, l]) => colorInput(k, l, 1)).join("")}</div></div>
+     </div>
+     <div class="stack" data-tbp="slate">
+      <p class="sub" style="margin:0">The card a channel shows while it waits for the next show, and when there's nothing to play.</p>
+      ${picCard("tb_sb", "slate.pic", "Background picture", "Your own picture behind the cards, filling the screen (1920 × 1080 is ideal). The recap card uses it too.", "Blend into the background colour")}
+      <div class="card"><h2>Layout</h2>
+        <div class="row" data-h="slate.pos" style="margin-bottom:10px"><span>Where the box sits</span>
+          <div class="seg" data-seg="slate.pos"><button type="button" data-v="left">Left</button><button type="button" data-v="center">Middle</button><button type="button" data-v="right">Right</button></div></div>
+        <div class="form">${slider("slate.width", "Width of the box", 40, 92)}${slider("slate.panel", "How solid the box is", 0, 100, " adv")}</div>
+        <h3>What it shows</h3>
+        <div class="row">${check("slate.channel", "Channel logo or name")}${check("slate.episode", "Episode line")}${check("slate.time", "Start time")}${check("slate.mark", "Station artwork in the corner")}</div></div>
+      <div class="card"><h2>Wording</h2><div class="form">
+        ${words("slate.label", "Heading", "UP NEXT")}${words("slate.starting", "Start-time line", "Starting at {time}")}</div>
+        <p class="sub">Leave a box empty for the usual words (in the station's language). <b data-noi18n>{time}</b> is replaced by the start time.</p></div>
+      ${partColors("slate")}
+     </div>
+     <div class="stack" data-tbp="recap">
+      <div class="card"><h2>Recap card</h2>
+        <p class="sub" style="margin-top:0">A short card between shows that says what was just on, what's next and what follows, then signs off with the channel. Each line arrives after the one before.</p>
+        <p class="sub">It looks like the Up Next card (same background, box and colours), so change those on the <b>Up Next card</b> tab.
+          Turn it on for each channel that should have it: open the channel, then <b>Bumpers → Recap card</b>.</p></div>
+      <div class="card"><h2>Wording</h2><div class="form">
+        ${words("recap.was", "Before the show that ended", "That was")}${words("recap.next", "Before the next show", "Up next")}
+        ${words("recap.after", "Before the one after that", "After that")}${words("recap.only", "Sign-off", "Only on")}</div>
+        <p class="sub">Leave a box empty for the usual words (in the station's language).</p></div>
+      <div class="card"><h2>Sign-off</h2>
+        <div class="row" data-h="recap.sign" style="margin-bottom:10px"><span>Ends on the channel's</span>
+          <div class="seg" data-seg="recap.sign"><button type="button" data-v="both">Logo and name</button><button type="button" data-v="logo">Logo</button><button type="button" data-v="name">Name</button></div></div>
+        ${check("recap.center", "Centre the box and its words")}</div>
+     </div>
+     <div class="stack" data-tbp="weather">
+      <p class="sub" style="margin:0">Every screen of a weather channel: current conditions, the forecasts and the radar.</p>
+      ${picCard("tb_wb", "weather.pic", "Background picture", "Your own picture behind the weather screens, filling the screen (1920 × 1080 is ideal).", "Blend into the background colour")}
+      <div class="card"><h2>Title &amp; layout</h2><div class="form">
+        ${words("weather.title", "Title", "Local Weather")}${slider("weather.panel", "How solid the panel is", 30, 100, " adv")}</div>
+        <div class="row" style="margin-top:10px">${check("weather.dots", "Dots that show which screen is up")}</div></div>
+      ${partColors("weather")}
+     </div>
+     <div class="stack" data-tbp="pages">
+      <p class="sub" style="margin:0">This admin page, the TV page and the remote.</p>
+      <div class="card"><h2>Colours</h2><div class="form">
+        ${colorInput("page", "Page background")}${colorInput("panel", "Cards")}${colorInput("panel2", "Buttons & raised areas")}${colorInput("line", "Borders")}${colorInput("input", "Text boxes")}</div></div>
+      <div class="card"${builtin ? ' style="display:none"' : ""}><h2>Style</h2><div class="form">
+        <label class="f">Page style${sel("tb_pstyle", Object.entries(PAGE_STYLE_LABELS), t.page_style)}</label>
+        <label class="f">Page background pattern${sel("tb_ppat", Object.entries(PAGE_PATTERN_LABELS), t.page_pattern)}</label></div></div>
+      <div class="card"><label class="check"><input type="checkbox" id="tb_live" checked> Try the theme on this page while you work</label>
+        <p class="sub">This page is the preview for these: it wears the theme as you change it. Nothing is on air until you save.</p></div>
+     </div>
+    </div><div class="stack tbprev">
+      <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Preview</h2><span class="spacer"></span>
+        <div class="seg" id="tb_pk">${TB_KINDS.map(([k, l]) => `<button type="button" data-v="${k}">${l}</button>`).join("")}</div></div>
+        <div class="preview pvwrap"><img id="tb_pv" alt=""><div id="tb_hl" hidden></div></div>
+        <p class="tbhint" id="tb_hint" aria-live="polite"></p>
+        <p class="sub" style="margin-bottom:0">The preview updates a moment after each change. Nothing is on air until you save.</p></div>
     </div></div>`;
-  function TH_LIST() { return THEMES.themes; }
-  let cells = [...t.c.cells];
+    bind();
+  }
+
+  const getP = (path) => { const [a, k] = path.split("."); return P[a][k]; };
+  const setP = (path, v) => { const [a, k] = path.split("."); P[a][k] = v; };
+  const themeColor = (k) => { const el = $(`[data-c="${k}"]`); return el ? el.value : t.c[k]; };
   const drawCells = () => {
     $("#tb_cells").innerHTML = cells.map((c, i) => `<input type="color" data-cell="${i}" value="${c}" style="width:64px">`).join("") +
       (cells.length < 4 ? '<button class="btn small" id="tb_addcell">＋</button>' : "") + (cells.length > 1 ? '<button class="btn small" id="tb_rmcell">−</button>' : "");
@@ -2678,57 +2876,70 @@ async function showThemeBuilder(arg) {
     if ($("#tb_addcell")) $("#tb_addcell").onclick = () => { cells.push(cells[cells.length - 1]); drawCells(); changed(); };
     if ($("#tb_rmcell")) $("#tb_rmcell").onclick = () => { cells.pop(); drawCells(); changed(); };
   };
-  $("#tb_brand").value = t.c.brand === "text" ? "text" : /^#/.test(t.c.brand || "") ? "tint" : "";
+  const drawPic = (pfx, b, thru) => {
+    const has = !!b.file, el = (x) => $("#" + pfx + x);
+    el("img").style.display = el("rm").style.display = has ? "" : "none";
+    el("opts").style.display = has ? "" : "none";
+    el("up").textContent = T_(has ? "Change the picture…" : "Upload a picture…");
+    if (has && el("img").dataset.f !== b.file) { el("img").dataset.f = b.file; el("img").src = "/api/themes/banner/" + b.file; }
+    el("fit").value = b.fit;
+    BSL.forEach(([id, k]) => { if (el(id)) { el(id).value = b[k]; el(id + "_v").textContent = b[k]; } });
+    $$("." + pfx + "pos").forEach((x) => (x.style.display = b.fit === "cover" ? "" : "none"));
+  };
+  const drawPics = () => PICS.forEach(([pfx, get]) => drawPic(pfx, get()));
+  // the parts' own settings: sliders, ticks, words, the left/middle/right buttons, their colours
+  const drawParts = () => {
+    $$("[data-p]").forEach((x) => { const v = getP(x.dataset.p); if (x.type === "checkbox") x.checked = !!v; else x.value = v; });
+    $$("[data-pv]").forEach((x) => (x.textContent = getP(x.dataset.pv)));
+    $$("[data-seg]").forEach((s) => s.querySelectorAll("button").forEach((b) => { const on = getP(s.dataset.seg) === b.dataset.v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }));
+    $$("[data-pc]").forEach((x) => {
+      const [a, k] = x.dataset.pc.split("."), own = P[a].colors[k] || "";
+      x.value = own || themeColor(x.dataset.src);
+      $(`[data-pcx="${x.dataset.pc}"]`).style.visibility = own ? "" : "hidden";
+      $(`[data-pcn="${x.dataset.pc}"]`).textContent = own ? "" : T_("(the theme's)");
+    });
+  };
   const brandVis = () => ($("#tb_brandc_l").style.display = $("#tb_brand").value === "tint" ? "" : "none");
+  const quickDraw = () => { const v = { bg: themeColor("bg"), main: cells[0], accent: themeColor("accent"), accent2: themeColor("accent2") }; $$("[data-q]").forEach((x) => (x.value = v[x.dataset.q])); };
+  const setColors = (c, light) => {
+    $$("[data-c]").forEach((x) => { if (c[x.dataset.c]) x.value = c[x.dataset.c]; });
+    cells = [...c.cells]; drawCells();
+    if (light !== undefined) $("#tb_light").checked = light;
+    drawParts(); changed();
+  };
+  let qseq = 0;
+  const quick = async () => {
+    const q = {}; $$("[data-q]").forEach((x) => (q[x.dataset.q] = x.value));
+    const my = ++qseq;
+    try {
+      const r = await api("POST", "themes/derive", q);
+      if (my !== qseq || !$("#tb_name")) return;
+      if (!undoC) { const c = collect().c; undoC = { c, light: $("#tb_light").checked }; }
+      setColors(r.c, r.light);
+      $("#tb_undo").style.display = "";
+    } catch (e) { toast(e.message, true); }
+  };
   const collect = () => {
     const c = {}; $$("[data-c]").forEach((x) => (c[x.dataset.c] = x.value)); c.cells = [...cells];
     const b = $("#tb_brand").value; if (b === "text") c.brand = "text"; else if (b === "tint") c.brand = $("#tb_brandc").value;
     const fonts = {}; $$("[data-font]").forEach((x) => (fonts[x.dataset.font] = x.value));
     return { id: isNew ? "" : t.id, base: t.base, name: $("#tb_name").value.trim(), desc: $("#tb_desc").value.trim(), c, fonts,
       banner: { ...banner }, timebar_gloss: !!t.timebar_gloss,
+      slate: { ...P.slate, banner: { ...P.slate.banner }, colors: { ...P.slate.colors } },
+      weather: { ...P.weather, banner: { ...P.weather.banner }, colors: { ...P.weather.colors } }, recap: { ...P.recap },
       cell: $("#tb_cell").value, deco: $("#tb_deco").value, radius: +$("#tb_radius").value, gap: +$("#tb_gap").value,
       glow: $("#tb_glow").checked, body: $("#tb_scan").checked ? "scanlines" : "", upper: $("#tb_upper").checked,
       genre_colors: $("#tb_genre").checked, light: $("#tb_light").checked, page_style: $("#tb_pstyle").value, page_pattern: $("#tb_ppat").value,
       finish: $("#tb_finish").value, shadow: $("#tb_shadow").checked };
   };
-  let deb, seq = 0, dirty = false;
-  const BSL = [["tb_bx", "x"], ["tb_by", "y"], ["tb_bdim", "dim"], ["tb_bblur", "blur"], ["tb_bthru", "through"]];
-  const drawBanner = () => {
-    const has = !!banner.file;
-    $("#tb_bimg").style.display = $("#tb_brm").style.display = has ? "" : "none";
-    $("#tb_bopts").style.display = has ? "" : "none";
-    $("#tb_bup").textContent = has ? "Change the picture…" : "Upload a picture…";
-    if (has && $("#tb_bimg").dataset.f !== banner.file) { $("#tb_bimg").dataset.f = banner.file; $("#tb_bimg").src = "/api/themes/banner/" + banner.file; }
-    $("#tb_bfit").value = banner.fit;
-    BSL.forEach(([id, k]) => { $("#" + id).value = banner[k]; $("#" + id + "_v").textContent = banner[k]; });
-    $$(".tb_bpos").forEach((x) => (x.style.display = banner.fit === "cover" ? "" : "none"));
-  };
-  $("#tb_bup").onclick = () => $("#tb_bfile").click();
-  $("#tb_bfile").onchange = async () => {
-    const f = $("#tb_bfile").files[0]; $("#tb_bfile").value = "";
-    if (!f) return;
-    $("#tb_bnote").textContent = "Uploading…";
-    try {
-      const r = await api("POST", "themes/banner", undefined, f);
-      const first = !banner.file;
-      banner.file = r.file;
-      if (first) $("#tb_deco").value = "none";
-      $("#tb_bnote").textContent = `${r.width} × ${r.height}`;
-      drawBanner(); changed();
-    } catch (e) { $("#tb_bnote").textContent = ""; toast(e.message, true); }
-  };
-  $("#tb_brm").onclick = () => { banner.file = ""; $("#tb_bnote").textContent = ""; drawBanner(); changed(); };
-  $("#tb_bfit").onchange = () => { banner.fit = $("#tb_bfit").value; drawBanner(); };
-  BSL.forEach(([id, k]) => ($("#" + id).oninput = () => { banner[k] = +$("#" + id).value; $("#" + id + "_v").textContent = banner[k]; }));
-  const livecss = document.createElement("style"); livecss.id = "tb_livecss"; document.head.appendChild(livecss);
   const refresh = async () => {
     if (!$("#tb_name")) return;          // left the page meanwhile
     const my = ++seq, spec = collect();
     $("#tb_radius_v").textContent = spec.radius; $("#tb_gap_v").textContent = spec.gap; brandVis();
     try {
-      const [g, sl] = await Promise.all([apiImage("themes/preview/guide.jpg", spec), apiImage("themes/preview/slate.jpg", spec)]);
+      const img = await apiImage(`themes/preview/${pk}.jpg`, spec);
       if (my !== seq) return;
-      $("#tb_pg").src = g; $("#tb_ps").src = sl;
+      $("#tb_pv").src = img;
       if ($("#tb_live").checked) {
         const r = await fetch("/api/themes/preview.css", { method: "POST", headers: { "Content-Type": "application/json", "X-Unlock": unlockTok() }, body: JSON.stringify(spec) });
         if (r.ok && my === seq) livecss.textContent = await r.text();
@@ -2736,25 +2947,111 @@ async function showThemeBuilder(arg) {
     } catch (e) { toast(e.message, true); }
   };
   const changed = () => { dirty = true; clearTimeout(deb); deb = setTimeout(refresh, 450); };
-  ["input", "change"].forEach((ev) => $(".editor").addEventListener(ev, (e) => { if (!["tb_base", "tb_bfile"].includes(e.target.id)) changed(); }));
-  $("#tb_base").onchange = async () => {
-    const b = $("#tb_base").value; if (!b) return;
-    if (!confirm("Replace every setting below with that theme's? (The name stays.)")) { $("#tb_base").value = ""; return; }
-    const name = $("#tb_name").value;
-    const n = await api("GET", `themes/${b}/spec`);
-    t = { ...n, id: t.id, name, builtin: t.builtin, base: builtin ? t.base : n.base }; skipRoute = false;
-    banner = { ...BANNER_DEFAULT, ...(n.banner || {}) }; drawBanner();
-    cells = [...t.c.cells];
-    $$("[data-c]").forEach((x) => (x.value = t.c[x.dataset.c]));
-    $$("[data-font]").forEach((x) => (x.value = t.fonts[x.dataset.font]));
-    $("#tb_cell").value = t.cell; $("#tb_deco").value = t.deco; $("#tb_radius").value = t.radius; $("#tb_gap").value = t.gap;
-    $("#tb_glow").checked = t.glow; $("#tb_scan").checked = t.body === "scanlines"; $("#tb_upper").checked = t.upper;
-    $("#tb_genre").checked = t.genre_colors; $("#tb_light").checked = t.light; $("#tb_pstyle").value = t.page_style; $("#tb_ppat").value = t.page_pattern;
-    $("#tb_finish").value = t.finish || "sheen"; $("#tb_shadow").checked = t.shadow !== false;
-    $("#tb_brand").value = t.c.brand === "text" ? "text" : /^#/.test(t.c.brand || "") ? "tint" : "";
-    if (/^#/.test(t.c.brand || "")) $("#tb_brandc").value = t.c.brand;
-    $("#tb_base").value = ""; drawCells(); changed();
+  // which screen the preview shows: it follows the tab, and the buttons above it switch it by hand
+  const setKind = (k) => {
+    pk = k;
+    $("#tb_pk").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === k); b.setAttribute("aria-pressed", String(b.dataset.v === k)); });
+    $("#tb_hl").hidden = true;
+    clearTimeout(deb); refresh();
   };
+  const setTab = (k) => {
+    tbTab = k;
+    $$("[data-tbt]").forEach((b) => { b.classList.toggle("active", b.dataset.tbt === k); b.setAttribute("aria-selected", String(b.dataset.tbt === k)); });
+    $$("[data-tbp]").forEach((p) => (p.style.display = p.dataset.tbp === k ? "" : "none"));
+    const kind = { guide: "guide", slate: "slate", recap: "recap", weather: "weather" }[k];
+    if (kind && kind !== pk) setKind(kind);
+    help(null);
+    advCards();
+  };
+  // plain-language help under the preview, and a frame around the part an option changes
+  let helpKey = null;
+  const help = (el) => {
+    const h = el && el.closest && el.closest("[data-h]"), key = h ? h.dataset.h : null, info = key && TB_HELP[key];
+    if (el && !info) return;                      // (between options: keep what's showing)
+    helpKey = info ? key : null;
+    $("#tb_hint").textContent = info ? T_(info[0]) : T_("Point at an option, or click it, to see what it changes.");
+    $("#tb_hint").classList.toggle("idle", !info);
+    frame();
+  };
+  const frame = () => {
+    const info = helpKey && TB_HELP[helpKey], hl = $("#tb_hl");
+    const r = info && info[1] === pk && info[2] ? (typeof info[2] === "function" ? info[2](P) : info[2]) : null;
+    hl.hidden = !r;
+    if (r) Object.assign(hl.style, { left: r[0] + "%", top: r[1] + "%", width: Math.min(r[2], 100 - r[0]) + "%", height: Math.min(r[3], 100 - r[1]) + "%" });
+  };
+
+  function bind() {
+    $("#tb_brand").value = t.c.brand === "text" ? "text" : /^#/.test(t.c.brand || "") ? "tint" : "";
+    $$("[data-tbt]").forEach((b) => (b.onclick = () => setTab(b.dataset.tbt)));
+    $("#tb_pk").querySelectorAll("button").forEach((b) => (b.onclick = () => setKind(b.dataset.v)));
+    PICS.forEach(([pfx, get]) => {
+      const el = (x) => $("#" + pfx + x);
+      el("up").onclick = () => el("file").click();
+      el("file").onchange = async () => {
+        const f = el("file").files[0]; el("file").value = "";
+        if (!f) return;
+        el("note").textContent = T_("Uploading…");
+        try {
+          const r = await api("POST", "themes/banner", undefined, f);
+          const first = !get().file;
+          get().file = r.file;
+          if (first && pfx === "tb_b") $("#tb_deco").value = "none";
+          el("note").textContent = `${r.width} × ${r.height}`;
+          drawPics(); changed();
+        } catch (e) { el("note").textContent = ""; toast(e.message, true); }
+      };
+      el("rm").onclick = () => { get().file = ""; el("note").textContent = ""; drawPics(); changed(); };
+      el("fit").onchange = () => { get().fit = el("fit").value; drawPics(); };
+      BSL.forEach(([id, k]) => { if (el(id)) el(id).oninput = () => { get()[k] = +el(id).value; el(id + "_v").textContent = get()[k]; }; });
+    });
+    $$("[data-p]").forEach((x) => (x.oninput = () => {
+      setP(x.dataset.p, x.type === "checkbox" ? x.checked : x.type === "range" ? +x.value : x.value);
+      const pv = $(`[data-pv="${x.dataset.p}"]`); if (pv) pv.textContent = x.value;
+      frame();
+    }));
+    $$("[data-seg]").forEach((s) => s.querySelectorAll("button").forEach((b) => (b.onclick = () => { setP(s.dataset.seg, b.dataset.v); drawParts(); frame(); changed(); })));
+    $$("[data-pc]").forEach((x) => (x.oninput = () => { const [a, k] = x.dataset.pc.split("."); P[a].colors[k] = x.value; drawParts(); }));
+    $$("[data-pcx]").forEach((b) => (b.onclick = () => { const [a, k] = b.dataset.pcx.split("."); P[a].colors[k] = ""; drawParts(); changed(); }));
+    $$("[data-c]").forEach((x) => x.addEventListener("input", () => { drawParts(); if (["bg", "accent", "accent2"].includes(x.dataset.c)) quickDraw(); }));
+    $$("[data-q]").forEach((x) => (x.oninput = (e) => { e.stopPropagation(); quick(); }));
+    $$("[data-pal]").forEach((b) => (b.onclick = () => { const p = QUICK.palettes[+b.dataset.pal]; $$("[data-q]").forEach((x) => (x.value = p[x.dataset.q])); quick(); }));
+    $$("[data-pair]").forEach((b) => (b.onclick = () => {
+      const f = QUICK.fonts[+b.dataset.pair].fonts;
+      $$("[data-font]").forEach((x) => { if ([...x.options].some((o) => o.value === f[x.dataset.font])) x.value = f[x.dataset.font]; });
+      $$("[data-pair]").forEach((o) => o.classList.toggle("primary", o === b)); changed();
+    }));
+    $("#tb_undob").onclick = () => { if (!undoC) return; const u = undoC; undoC = null; $("#tb_undo").style.display = "none"; setColors(u.c, u.light); quickDraw(); };
+    const ed = $(".editor");
+    ["input", "change"].forEach((ev) => ed.addEventListener(ev, (e) => { if (!/^tb_(base|live|.*file)$/.test(e.target.id) && !e.target.dataset.q) changed(); }));
+    ed.addEventListener("mouseover", (e) => help(e.target));
+    ed.addEventListener("focusin", (e) => help(e.target));
+    $("#tb_live").onchange = () => { clearTimeout(deb); refresh(); };
+    $("#tb_base").onchange = async () => {
+      const b = $("#tb_base").value; if (!b) return;
+      if (!confirm("Replace every setting below with that theme's? (The name stays.)")) { $("#tb_base").value = ""; return; }
+      const name = $("#tb_name").value, desc = $("#tb_desc").value;
+      const n = await api("GET", `themes/${b}/spec`);
+      t = { ...n, id: t.id, name, desc, builtin: t.builtin, base: builtin ? t.base : n.base }; skipRoute = false;
+      undoC = null; build(); advSetup(); changed();
+    };
+    $("#tb_save").onclick = () => save(false);
+    $("#tb_use").onclick = () => save(true);
+    if ($("#tb_export")) $("#tb_export").onclick = (e) => { if (dirty && !confirm("The file holds the theme as it was last saved, without the changes on this page. Export anyway?")) e.preventDefault(); };
+    if ($("#tb_reset")) $("#tb_reset").onclick = async () => {
+      if (!confirm(`Put “${info.name}” back to how it came? Your changes to it are thrown away.`)) return;
+      try { await api("POST", `themes/${t.id}/reset`); dirty = false; THEMES = null; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; toast("Back to the original"); location.hash = "#/appearance"; }
+      catch (e) { toast(e.message, true); }
+    };
+    if ($("#tb_delete")) $("#tb_delete").onclick = async () => {
+      if (!confirm(`Delete “${t.name}”? Channels using it go back to the station theme.`)) return;
+      try { await api("DELETE", "themes/custom/" + t.id); dirty = false; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; location.hash = "#/appearance"; }
+      catch (e) { toast(e.message, true); }
+    };
+    drawCells(); drawPics(); drawParts(); quickDraw(); brandVis();
+    $("#tb_pk").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === pk));
+    setTab(TB_TABS.some(([k]) => k === tbTab) ? tbTab : "start");
+    refresh();
+  }
   const save = async (use) => {
     try {
       const spec = await api("POST", "themes/custom", Object.assign(collect(), { use }));
@@ -2765,24 +3062,11 @@ async function showThemeBuilder(arg) {
       if (location.hash === to) route(); else location.hash = to;
     } catch (e) { toast(e.message, true); }
   };
-  $("#tb_save").onclick = () => save(false);
-  $("#tb_use").onclick = () => save(true);
-  if ($("#tb_export")) $("#tb_export").onclick = (e) => { if (dirty && !confirm("The file holds the theme as it was last saved, without the changes on this page. Export anyway?")) e.preventDefault(); };
-  if ($("#tb_reset")) $("#tb_reset").onclick = async () => {
-    if (!confirm(`Put “${info.name}” back to how it came? Your changes to it are thrown away.`)) return;
-    try { await api("POST", `themes/${t.id}/reset`); dirty = false; THEMES = null; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; toast("Back to the original"); location.hash = "#/appearance"; }
-    catch (e) { toast(e.message, true); }
-  };
-  if ($("#tb_delete")) $("#tb_delete").onclick = async () => {
-    if (!confirm(`Delete “${t.name}”? Channels using it go back to the station theme.`)) return;
-    try { await api("DELETE", "themes/custom/" + t.id); dirty = false; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; location.hash = "#/appearance"; }
-    catch (e) { toast(e.message, true); }
-  };
   leaveGuard = (silent) => {
     if (dirty && (silent || !confirm("Leave without saving this theme?"))) return false;
     livecss.remove(); clearTimeout(deb); seq++; return true;
   };
-  drawCells(); drawBanner(); refresh();
+  build();
 }
 
 // --------------------------------------------------------------------------- settings

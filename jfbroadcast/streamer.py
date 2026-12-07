@@ -28,8 +28,8 @@ from .ffmpeg import HWDEC_CODECS, hwdec_kind
 from .epg import guide_entries
 from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay
 from .graphics import (readable, GuideRenderer, ImageCache, bumper_vars, bumper_needs_weather, bumper_time_ok,
-                       bumper_weather_ok, default_logo, program_label, render_bumper,
-                       render_slate)
+                       bumper_weather_ok, default_logo, program_label, render_bumper, render_recap,
+                       render_slate, RECAP)
 from .jellyfin import JellyfinError, map_path
 from .scheduler import show_key
 
@@ -1255,7 +1255,27 @@ class ChannelSession(BaseSession):
             logo = None
         common = dict(duration=duration, ts_offset=ts, logo_path=logo)
         label = kind
-        if kind == "bumper" and entry.get("b"):
+        if kind == "bumper" and entry.get("b") == RECAP:        # the recap card: that was / up next / after that
+            pl = None
+            try:
+                T = self.app.theme(self._channel())
+                Ft, Fd = self.app.theme_fonts(T)
+                prev, nxt, after = self.app.sched.recap_titles(self._channel(), entry["s"] + entry["d"], entry.get("ctx"))
+                if prev or nxt:
+                    pl = render_recap(Ft, self.app.store.data_dir / "slates", b.W, b.H, self._channel(), prev, nxt, after,
+                                      self._logo(self._channel()), T, Fd, total=duration)
+            except Exception as e:           # (a card that can't be drawn mustn't take the channel down)
+                self.logf(f"recap card failed ({e}); showing the Up Next card instead")
+            if pl is not None:
+                st = self.app.store.settings
+                cmd = b.segment(ch, concat=str(pl), music=pick_music(st.get("bumper_music_path") or ch.get("music_path")), **common)
+                self.logf(f"start recap card: that was {prev!r}, next {nxt!r}, then {after!r} dur={duration:.1f}s ts={ts:.1f}")
+                play = Play(Proc(cmd, self.logf, "recap card"), entry, offset, duration, ts, kind)
+                play.detail, play.label = None, "recap card"
+                self.last_play, self.cur_proc = play, play.proc
+                return play
+            kind = "slate"
+        if kind == "bumper" and entry.get("b") and entry.get("b") != RECAP:
             bumper = self.app.store.bumper(entry["b"])
             if bumper is None:   # deleted since it was scheduled: use any other one of the same kind
                 pool = [x for x in self.app.store.bumpers() if x["kind"] in (entry.get("place"), "any")]

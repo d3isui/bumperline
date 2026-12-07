@@ -153,7 +153,8 @@ def moon_image(phase, size):
 
 class WeatherRenderer:
     def __init__(self, T, Ft, Fd, W, H, clock_fmt="12h", station=BRAND, header=None):
-        self.T, self.F, self.D = T, Ft, Fd
+        self.T, self.F, self.D = themes.part(T, "weather"), Ft, Fd        # (the weather channel's own colours, if any)
+        self.P = themes.part_opts(T, "weather")
         self.header = header or {"mode": "station"}
         self.W, self.H = W, H
         self.s = H / 720
@@ -197,7 +198,7 @@ class WeatherRenderer:
 
     def background(self):
         if self._bg is None:
-            self._bg = themes.background(self.T, self.W, self.H, self.s, "slate")
+            self._bg = themes.background(self.T, self.W, self.H, self.s, "weather")
         return self._bg
 
     # ---- frame
@@ -250,12 +251,12 @@ class WeatherRenderer:
             d.line((x, band * 0.25, x, band * 0.75), fill=themes.mix(c["chan_text"], c["chan"], 0.5), width=max(1, int(2 * s)))
             x += int(14 * s)
         title_ink = readable(c["chan"], c["accent"], c["chan_text"])
-        lw = self._case(tr("Local Weather"))
+        lw = self._case(self.P["title"] or tr("Local Weather"))
         td.text((x, band / 2 - 15 * s), lw, font=self.D.get(30 * s, True, lw), fill=title_ink, anchor="lm")
         sl = self._case(tr(SLIDE_TITLES.get(slide, "")))
         td.text((x, band / 2 + 18 * s), sl, font=self.F.get(20 * s, True, sl), fill=c["chan_text"], anchor="lm")
         # slide dots
-        if len(slide_list) > 1:
+        if len(slide_list) > 1 and self.P["dots"]:
             dx = W / 2 - (len(slide_list) - 1) * 9 * s
             for i, name in enumerate(slide_list):
                 r = 4 * s if name != slide else 6 * s
@@ -264,7 +265,8 @@ class WeatherRenderer:
                           themes.mix(c["chan_text"], c["chan"], 0.6))
         # content panel
         veil = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        panel(ImageDraw.Draw(veil), self.panel_box, T, s, fill=c["spot_bg"] + (248,), outline=c["spot_border"] + (255,),
+        panel(ImageDraw.Draw(veil), self.panel_box, T, s, fill=c["spot_bg"] + (round(255 * self.P["panel"] / 100),),
+              outline=c["spot_border"] + (255,),
               img=img if img.mode == "RGBA" else None)
         img.alpha_composite(veil)
         # crawl band (the moving text and its label are drawn by ffmpeg on top)

@@ -200,6 +200,9 @@ CHANNEL_DEFAULT = {
     "bumpers": BUMPERS_DEFAULT,
     "guide_scroll_speed": 40,        # guide channel only (pixels / second at 720p)
     "header_logo": HEADER_LOGO_DEFAULT,  # guide / weather channels: the artwork in the top-left corner
+    # the recap card between shows ("That was X. Up next, Y. After that, Z. Only on <channel>"): every = one in
+    # how many show changes get it; its look and wording belong to the theme
+    "recap": {"enabled": False, "every": 1, "seconds": 10},
     "guide_header": GUIDE_HEADER_DEFAULT,  # guide channel: where the logo, clock, date and Now On box sit
     "weather": {                     # weather channel only
         "location": {"mode": "auto",   # auto (from your internet connection) | zip | city | coords
@@ -254,7 +257,7 @@ def clean_balance(b):
 
 SCHEDULE_KEYS = ("sources", "exclude", "item_types", "include_specials", "min_minutes", "no_repeat_show",
                  "max_minutes", "order", "padding_minutes", "filler_sources", "type", "breaks", "bumpers", "balance", "slots",
-                 "blocks", "regular_block")
+                 "blocks", "regular_block", "recap")
 
 # A bumper can be limited to a time of day (checked when it's scheduled) or to the current weather (checked when
 # it airs, from the weather channel's forecast).

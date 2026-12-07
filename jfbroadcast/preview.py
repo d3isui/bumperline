@@ -125,6 +125,35 @@ def slate_preview(T, Ft, Fd, out_dir, W=1280, H=720):
     return Image.open(render_slate(Ft, out_dir, W, H, "upnext", ch, nxt, None, T, Fd))
 
 
+def recap_preview(T, Ft, Fd, out_dir, W=1280, H=720):
+    from .graphics import render_recap
+    ch = {"name": "Cartoon Corner", "number": 2, "clock": {"format": "12h"}}
+    return render_recap(Ft, out_dir, W, H, ch, "Space Pups", "Tokyo Night Drive", "The Long Weekend", None, T, Fd, still=True)
+
+
+def sample_weather(now=None):
+    """Made-up weather for previews: a mild, partly cloudy afternoon in Springfield."""
+    now = now or time.time()
+    day0 = now - now % 86400
+    daily = [{"t": day0 + i * 86400, "hi": 74 - i * 2 + (i % 3) * 3, "lo": 55 - i + (i % 2) * 2, "pop": (10, 20, 60, 80, 30, 10, 0)[i],
+              "code": (2, 1, 61, 63, 3, 1, 0)[i], "sunrise": day0 + i * 86400 + 6.4 * 3600, "sunset": day0 + i * 86400 + 19.8 * 3600,
+              "wind": 8 + i, "uv": 6} for i in range(7)]
+    hourly = [{"t": now - now % 3600 + i * 3600, "temp": 72 - abs(i - 3) * 1.5, "pop": (10, 10, 20, 30, 40, 30, 20, 10)[i % 8],
+               "code": (2, 2, 3, 61, 61, 3, 2, 1)[i % 8], "is_day": 1, "wind": 9, "feels": 71 - abs(i - 3)} for i in range(24)]
+    cur = {"temp": 72, "feels": 71, "humidity": 48, "dew": 51, "wind": 9, "wind_dir": 225, "gust": 16, "pressure": 30.02,
+           "visibility": 10, "uv": 6, "cloud": 35, "code": 2, "is_day": 1}
+    return {"location": {"name": "Springfield", "region": "", "lat": 39.8, "lon": -89.6},
+            "forecast": {"current": cur, "daily": daily, "hourly": hourly, "fetched": now, "imperial": True, "tz_offset": 0},
+            "alerts": [], "radar": {}, "errors": {}}
+
+
+def weather_preview(T, Ft, Fd, W=1280, H=720, station=""):
+    from .weathergfx import WeatherRenderer
+    R = WeatherRenderer(T, Ft, Fd, W, H, "12h", station)
+    slides = ["current", "hourly", "daily"]
+    return R.frame(sample_weather(), "current", 0, time.time(), slides)
+
+
 def jpeg(img, size=(960, 540), quality=86):
     img = img.convert("RGB")
     if size:

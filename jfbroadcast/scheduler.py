@@ -842,7 +842,25 @@ class ScheduleManager:
         out += [("video", v) for v in pool.bumpers]
         return out
 
+    @staticmethod
+    def recap_on(ch):
+        return bool((ch.get("recap") or {}).get("enabled"))
+
     def _add_bumper(self, ch, st, pool, placement, t, entries, ctx):
+        if placement == "next":
+            rc, bu = ch.get("recap") or {}, ch.get("bumpers") or {}
+            if rc.get("enabled"):          # the recap card takes this spot (every show change, or one in every few)
+                st["recap_n"] = st.get("recap_n", 0) + 1
+                try:
+                    every, d = max(1, int(rc.get("every") or 1)), max(5.0, min(30.0, float(rc.get("seconds") or 10)))
+                except (TypeError, ValueError):
+                    every, d = 1, 10.0
+                if st["recap_n"] % every == 0:
+                    from .graphics import RECAP
+                    entries.append({"s": t, "d": d, "k": "bumper", "b": RECAP, "place": placement, "ctx": ctx, "i": None})
+                    return t + d
+            if not (bu.get("enabled") and bu.get("between_programs", True)):
+                return t                   # (only the recap card was wanted between shows)
         cands = self._bumper_candidates(ch, pool, placement, t)
         if not cands:
             return t
@@ -1319,7 +1337,7 @@ class ScheduleManager:
         pre = units[:-1] if prog else units
         bump = []
         bu = ch.get("bumpers") or {}
-        if prog and prev and bu.get("enabled") and bu.get("between_programs", True):
+        if prog and prev and ((bu.get("enabled") and bu.get("between_programs", True)) or self.recap_on(ch)):
             self._add_bumper(ch, st, pool, "next", t, bump, {"show": prev, "next": prog[1]["title"]})
         lead = sum(it["duration"] for _, it, _ in pre) + (bump[0]["d"] if bump else 0)
         if prog and pad:
@@ -1536,7 +1554,7 @@ class ScheduleManager:
             queued = st.pop("queued", None)
             queued = pool.by_id.get(queued) if queued else None
             br, bu = ch.get("breaks") or {}, ch.get("bumpers") or {}
-            between = bu.get("enabled") and bu.get("between_programs", True)
+            between = (bu.get("enabled") and bu.get("between_programs", True)) or self.recap_on(ch)
             slots = clean_slots(ch.get("slots"))
             occs = all_occurrences(slots, t - 86400, horizon + 86400) if slots else []
             # airings already behind us (they're in the part of the timeline that's kept) don't get planned again
@@ -1648,6 +1666,26 @@ class ScheduleManager:
             finally:
                 lk.release()
         return [e for e in self.ensure(ch) if e["s"] + e["d"] > t0 and e["s"] < t1]
+
+    def recap_titles(self, ch, t, ctx=None):
+        """(what was just on, what's next, what's after that) around time t, as titles ("" where there's none)."""
+        from .graphics import program_label
+        from .i18n import tr
+        entries = self.ensure(ch)
+
+        def title(e):
+            it = e.get("i") or {}
+            return it.get("series") or program_label(it)[0] or ""
+        prev = (ctx or {}).get("show") or ""
+        if not prev:
+            before = [e for e in entries if e["k"] == "program" and e["s"] < t - 0.5]
+            prev = title(before[-1]) if before else ""
+        coming = [e for e in entries if e["k"] == "program" and not e.get("p") and e["s"] >= t - 0.5][:2]
+        nxt = title(coming[0]) if coming else (ctx or {}).get("next") or ""
+        after = title(coming[1]) if len(coming) > 1 else ""
+        same = lambda a, b: bool(a) and a.casefold() == b.casefold()       # noqa: E731
+        # a run of the same show: "That was X. Up next, more X."
+        return prev, (tr("More {0}", nxt) if same(nxt, prev) else nxt), (tr("More {0}", after) if same(after, nxt) else after)
 
     def next_program(self, ch, after_t):
         for e in self.ensure(ch):
