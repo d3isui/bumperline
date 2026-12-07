@@ -317,7 +317,9 @@ class Plex:
                 "DisplayTitle": s.get("extendedDisplayTitle") or s.get("displayTitle") or s.get("title") or "",
                 "VideoRange": "HDR" if (s.get("DOVIPresent") or trc in ("smpte2084", "arib-std-b67")) else "SDR",
                 "VideoRangeType": "DOVI" if s.get("DOVIPresent") else "", "ColorTransfer": trc,
-                "PlexKey": s.get("key") or "", "Channels": s.get("channels")})
+                "PlexKey": s.get("key") or "", "Channels": s.get("channels"),
+                "Width": (s.get("width") or media.get("width")) if kind == "Video" else None,
+                "Height": (s.get("height") or media.get("height")) if kind == "Video" else None})
         chapters = [{"StartPositionTicks": int((c.get("startTimeOffset") or 0) * 1e4)} for c in m.get("Chapter") or []]
         return {"Id": str(rating_key), "Name": m.get("title"), "Path": part.get("file") or "", "MediaStreams": streams,
                 "MediaSources": [{"Id": str(part.get("id") or rating_key), "Container": media.get("container") or ""}],

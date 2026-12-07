@@ -404,6 +404,20 @@ def ffprobe_for(ffmpeg):
     return shutil.which("ffprobe")          # (e.g. ffmpeg in /usr/local/bin, ffprobe from the system's package)
 
 
+def video_size(ffmpeg, path):
+    """(width, height) of a video file on this computer, or None (files listed before sizes were noted)."""
+    fp = ffprobe_for(ffmpeg)
+    if not fp or not os.path.isfile(path):
+        return None
+    try:
+        r = subprocess.run([fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                            path], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+        w, h = (int(x) for x in r.stdout.strip().splitlines()[0].split(",")[:2])
+        return w, h
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
 def probe(ffmpeg, src, web=False):
     """{duration, streams: [...], chapters: [...], size} of a video (raises JellyfinError)."""
     fp = ffprobe_for(ffmpeg)
@@ -427,7 +441,8 @@ def probe(ffmpeg, src, web=False):
             streams.append({"t": t, "i": s.get("index"), "c": (s.get("codec_name") or "").lower(),
                             "l": "" if (tags.get("language") or "").lower() == "und" else (tags.get("language") or "").lower(), "n": tags.get("title") or "",
                             "d": bool(disp.get("default")), "f": bool(disp.get("forced")),
-                            "hdr": (s.get("color_transfer") or "") in ("smpte2084", "arib-std-b67"), "ch": s.get("channels")})
+                            "hdr": (s.get("color_transfer") or "") in ("smpte2084", "arib-std-b67"), "ch": s.get("channels"),
+                            "w": s.get("width"), "h": s.get("height")})
         chapters = sorted({round(float(c.get("start_time") or 0), 1) for c in d.get("chapters") or []})
         try:
             dur = float(fmt.get("duration") or 0)
@@ -809,7 +824,8 @@ class Folders:
         p = e.get("p") or {}
         streams = [{"Type": s["t"], "Index": s["i"], "Codec": s["c"], "Language": s["l"], "IsDefault": s["d"],
                     "IsForced": s["f"], "IsExternal": False, "IsTextSubtitleStream": s["t"] == "Subtitle" and s["c"] in TEXT_SUBS,
-                    "DisplayTitle": s["n"], "VideoRange": "HDR" if s.get("hdr") else "SDR", "Channels": s.get("ch")}
+                    "DisplayTitle": s["n"], "VideoRange": "HDR" if s.get("hdr") else "SDR", "Channels": s.get("ch"),
+                    "Width": s.get("w"), "Height": s.get("h")}
                    for s in p.get("streams") or []]
         d = it["_rel"].rpartition("/")[0]
         n = 0

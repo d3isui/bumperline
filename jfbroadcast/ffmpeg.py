@@ -42,9 +42,52 @@ HWDEC_CODECS = {
 }
 
 
+RESOLUTIONS = ("1280x720", "1920x1080", "2560x1440", "3840x2160")     # what a channel can be set to
+HEVC_OF = {"libx264": "libx265", "h264_nvenc": "hevc_nvenc", "h264_qsv": "hevc_qsv", "h264_amf": "hevc_amf",
+           "h264_vaapi": "hevc_vaapi", "h264_videotoolbox": "hevc_videotoolbox"}
+H264_OF = {v: k for k, v in HEVC_OF.items()}
+
+
+def enc_family(enc):
+    """The H.264 name of an encoder ("hevc_nvenc" -> "h264_nvenc"): which hardware (or the processor) it runs on."""
+    return H264_OF.get(enc, enc or "libx264")
+
+
+def enc_codec(enc):
+    return "hevc" if enc in H264_OF else "h264"
+
+
+def h264_level(w, h, fps):
+    """(level, its two hex digits for a CODECS string) that fits a picture this size."""
+    px, fast = w * h, fps > 30
+    if px <= 1920 * 1088:
+        return ("4.2", "2a") if (fast and h > 720) else ("4.1", "29")
+    if px <= 2560 * 1440:
+        return ("5.1", "33") if fast else ("5.0", "32")
+    return ("5.2", "34") if fast else ("5.1", "33")
+
+
+def hevc_level(w, h, fps):
+    """general_level_idc (level x 30) for a picture this size, for a CODECS string."""
+    px, fast = w * h, fps > 30
+    if px <= 1280 * 720:
+        return 120 if fast else 93
+    if px <= 1920 * 1088:
+        return 123 if fast else 120
+    return 153 if fast else 150
+
+
+def scaled_bitrate(base_kbps, base_res, res, codec="h264"):
+    """The bitrate for a picture of another size, from what the station uses at its own size: it grows more slowly
+    than the pixel count (bigger pictures compress better), and HEVC needs about 60% of H.264's."""
+    (bw, bh), (w, h) = parse_res(base_res), parse_res(res)
+    k = base_kbps * ((w * h) / max(1, bw * bh)) ** 0.75 * (0.6 if codec == "hevc" else 1.0)
+    return int(max(500, min(80000, round(k / 50) * 50)))
+
+
 def hwdec_kind(st):
     """The hardware decoder that goes with the encoder in these settings ("" = the processor decodes)."""
-    enc = st.get("video_encoder") or "libx264"
+    enc = enc_family(st.get("video_encoder") or "libx264")
     if enc == "h264_nvenc":
         return "cuda"
     if enc in ("h264_amf", "h264_qsv"):
@@ -96,6 +139,31 @@ def encoder_args(st):
     g = str(fps * 2)
     rate = ["-b:v", f"{br}k", "-maxrate", f"{br}k", "-bufsize", f"{br * 2}k"]
     pre, tail = [], ""
+    W, H = parse_res(st.get("resolution"))
+    if enc in H264_OF:                    # HEVC (a channel set to it): the same hardware, the other codec
+        if enc == "hevc_nvenc":
+            args = ["-c:v", "hevc_nvenc", "-preset", NVENC_PRESETS.get(preset, preset if preset.startswith("p") else "p4"),
+                    "-rc", "cbr", "-profile:v", "main", "-g", g, "-forced-idr", "1"] + rate
+        elif enc == "hevc_qsv":
+            tail = ",format=nv12"
+            args = ["-c:v", "hevc_qsv", "-preset", preset if preset in NVENC_PRESETS else "veryfast",
+                    "-profile:v", "main", "-g", g] + rate
+        elif enc == "hevc_amf":
+            tail = ",format=nv12"
+            args = ["-c:v", "hevc_amf", "-usage", "transcoding", "-quality", AMF_QUALITY.get(preset, "speed"), "-rc", "cbr",
+                    "-profile:v", "main", "-g", g] + rate
+        elif enc == "hevc_vaapi":
+            pre = ["-vaapi_device", st.get("vaapi_device") or "/dev/dri/renderD128"]
+            tail = ",format=nv12,hwupload"
+            args = ["-c:v", "hevc_vaapi", "-rc_mode", "CBR", "-profile:v", "main", "-bf", "0", "-g", g] + rate
+        elif enc == "hevc_videotoolbox":
+            args = ["-c:v", "hevc_videotoolbox", "-realtime", "1", "-profile:v", "main", "-g", g] + rate
+        else:
+            # every keyframe carries the headers (a viewer can join anywhere), fixed keyframe spacing, no B-pyramid
+            # surprises for TV decoders, and x265 keeps quiet in the log
+            args = ["-c:v", "libx265", "-preset", preset, "-profile:v", "main", "-g", g, "-keyint_min", g,
+                    "-x265-params", f"repeat-headers=1:scenecut=0:open-gop=0:keyint={g}:min-keyint={g}:log-level=error"] + rate
+        return pre, tail, args + COLOR_ARGS
     if enc == "h264_nvenc":
         args = ["-c:v", "h264_nvenc", "-preset", NVENC_PRESETS.get(preset, preset if preset.startswith("p") else "p4"),
                 "-rc", "cbr", "-profile:v", "high", "-g", g, "-forced-idr", "1"] + rate
@@ -116,7 +184,7 @@ def encoder_args(st):
     elif enc == "h264_videotoolbox":
         args = ["-c:v", "h264_videotoolbox", "-realtime", "1", "-profile:v", "high", "-g", g] + rate
     else:
-        args = ["-c:v", "libx264", "-preset", preset, "-profile:v", "high", "-level:v", "4.1", "-g", g,
+        args = ["-c:v", "libx264", "-preset", preset, "-profile:v", "high", "-level:v", h264_level(W, H, fps)[0], "-g", g,
                 "-keyint_min", g, "-sc_threshold", "0", "-x264-params", "repeat-headers=1"] + rate
     return pre, tail, args + COLOR_ARGS
 

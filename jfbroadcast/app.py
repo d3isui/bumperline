@@ -1,8 +1,11 @@
 """Ties the pieces together and runs background maintenance."""
+import hashlib
 import io
+import json
 import logging
 import os
 import socket
+import subprocess
 import threading
 import time
 
@@ -319,30 +322,198 @@ class App:
         encoder, its device or the ffmpeg changes); if it can't start on this computer (no GPU, no driver: a backup
         restored from another machine, say), channels use the CPU encoder instead of failing, and Settings says why.
         For VAAPI (AMD / Intel graphics on Linux) the graphics device is found automatically unless one is set."""
-        from . import hwenc
         st = self.store.settings
-        want = st.get("video_encoder") or "libx264"
-        key = (self.ffmpeg_path(), want, st.get("vaapi_device"), st.get("resolution"), st.get("encoder_preset"))
+        use, problem, device = self._encoder_try(st.get("video_encoder") or "libx264", st.get("resolution"))
+        self._enc_device = device if use == "h264_vaapi" else None
+        return use, problem
+
+    def _encoder_try(self, want, resolution):
+        """(encoder to use, problem or "", VAAPI device or None) for this encoder at this picture size, tested once.
+        A hardware encoder that can't start gives way to the processor (libx264); HEVC that can't start gives way to
+        H.264 on the same hardware first (an older card that only does H.264, or a size it can't make)."""
+        from . import hwenc
+        from .ffmpeg import enc_codec, enc_family
+        st = self.store.settings
+        key = (self.ffmpeg_path(), want, st.get("vaapi_device"), str(resolution), st.get("encoder_preset"))
         with self._enc_lock:
-            c = getattr(self, "_enc_check", None)
-            if c and c[0] == key:
-                return c[1], c[2]
+            cache = self.__dict__.setdefault("_enc_tests", {})
+            if key in cache:
+                return cache[key]
+            if len(cache) > 60:
+                cache.clear()
             use, problem, device = want, "", None
-            if want == "h264_vaapi":
+            if want.endswith("_vaapi"):
                 device = hwenc.vaapi_device(st.get("vaapi_device"))
+            trial = dict(st, video_encoder=want, resolution=resolution)
+            if device:
+                trial["vaapi_device"] = device
             if want != "libx264":
-                ok, why = hwenc.test(key[0], dict(st, vaapi_device=device) if device else st)
+                ok, why = hwenc.test(key[0], trial)
                 if ok is False:
-                    problem, use = why, "libx264"
-                    log.warning("the %s encoder can't start on this computer (%s): using the CPU (libx264) instead. "
-                                "Pick another encoder in Settings -> Video.", want, problem)
+                    problem = why
+                    use = enc_family(want) if enc_codec(want) == "hevc" else "libx264"
+                    log.warning("the %s encoder can't start on this computer at %s (%s): using %s instead.", want,
+                                resolution, problem, use)
                 elif ok is None:
                     log.info("couldn't test the %s encoder (%s); using it as set", want, why)
                 elif device:
-                    log.info("video encoder: VAAPI on %s", device)
-            self._enc_check = (key, use, problem)
-            self._enc_device = device if use == "h264_vaapi" else None
-            return use, problem
+                    log.info("video encoder: %s on %s", want, device)
+            cache[key] = (use, problem, device if use == want else None)
+        if use != want and use != "libx264":          # HEVC gave way to H.264: is that one all right here?
+            use2, problem2, device2 = self._encoder_try(use, resolution)
+            return use2, problem or problem2, device2
+        return cache[key]
+
+    # ---------------------------------------------------------------- each channel's own picture
+    AUTO_SAMPLE, AUTO_BUDGET, AUTO_AGE = 12, 8.0, 7 * 86400
+
+    def _auto_cache(self):
+        c = self.__dict__.get("_autores")
+        if c is None:
+            try:
+                c = json.loads((self.store.data_dir / "cache" / "autores.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                c = {}
+            self.__dict__.setdefault("_autores_lock", threading.Lock())
+            self._autores = c if isinstance(c, dict) else {}
+        return self._autores
+
+    @staticmethod
+    def size_class(w, h):
+        """The standard picture size that holds a w x h video (a 3840 x 1600 film is a 4K one)."""
+        size = max(int(h or 0), round(int(w or 0) * 9 / 16))
+        return "1280x720" if size <= 800 else "1920x1080" if size <= 1200 else "2560x1440" if size <= 1700 else "3840x2160"
+
+    def auto_resolution(self, ch, wait=False):
+        """What "Auto" comes to for this channel: the smallest standard size that holds most (70%) of what it plays,
+        found by looking at a dozen of its items, and never above the limit in Settings. Remembered until the
+        channel's sources change (and looked at again every week). None = not known (yet): the station's size."""
+        from .ffmpeg import RESOLUTIONS, parse_res
+        from .scheduler import pool_hash
+        st = self.store.settings
+        cap = parse_res(st.get("auto_resolution_max") or "1920x1080")
+
+        def capped(res):
+            w, h = parse_res(res)
+            return res if w * h <= cap[0] * cap[1] else "%dx%d" % cap
+        if ch.get("type") in ("guide", "weather", "pictures"):
+            return None                               # nothing to measure: these draw at whatever size they're given
+        cache, cid, h = self._auto_cache(), ch["id"], pool_hash(ch)
+        c = cache.get(cid)
+        if c and c.get("hash") == h and time.time() - c.get("at", 0) < self.AUTO_AGE:
+            return capped(c["res"])
+        pool = self.sched._pool_ready(ch)
+        if pool is None and wait:
+            try:
+                pool = self.sched.pool(ch)
+            except Exception:
+                pool = None
+        items = list(getattr(pool, "items", None) or [])
+        if not items:
+            return capped(c["res"]) if c else None
+        if not wait:                                  # (a page asking: answer with what's known, look in the background)
+            if not self.__dict__.setdefault("_autores_busy", set()) & {cid}:
+                self._autores_busy.add(cid)
+
+                def look():
+                    try:
+                        self.auto_resolution(ch, wait=True)
+                    finally:
+                        self._autores_busy.discard(cid)
+                threading.Thread(target=look, daemon=True, name=f"autores-{cid}").start()
+            return capped(c["res"]) if c else None
+        with self._autores_lock:
+            c = cache.get(cid)
+            if c and c.get("hash") == h and time.time() - c.get("at", 0) < self.AUTO_AGE:
+                return capped(c["res"])
+            from . import youtube
+            items.sort(key=lambda it: hashlib.md5(str(it.get("id")).encode()).hexdigest())      # the same dozen each time
+            step = max(1, len(items) // self.AUTO_SAMPLE)
+            sample, sizes, tube, t0 = items[::step][:self.AUTO_SAMPLE], [], 0, time.time()
+            for it in sample:
+                if time.time() - t0 > self.AUTO_BUDGET:
+                    break
+                if youtube.is_youtube(it):
+                    tube += 1
+                    continue
+                try:
+                    d = self.media.details(it["id"]) or {}
+                    streams = d.get("MediaStreams") or ((d.get("MediaSources") or [{}])[0].get("MediaStreams") or [])
+                    v = next((x for x in streams if x.get("Type") == "Video"), None)
+                    if v and v.get("Height"):
+                        sizes.append(self.size_class(v.get("Width"), v.get("Height")))
+                    elif d.get("Path"):               # a file in a folder, listed before sizes were noted: look now
+                        from .localfiles import video_size
+                        wh = video_size(self.ffmpeg_path(), d["Path"])
+                        if wh:
+                            sizes.append(self.size_class(*wh))
+                except Exception as e:
+                    log.debug("auto resolution: couldn't look at %s: %s", it.get("title"), e)
+            if sizes:
+                res = next(r for r in RESOLUTIONS if sum(1 for x in sizes if RESOLUTIONS.index(x) <= RESOLUTIONS.index(r))
+                           >= 0.7 * len(sizes))
+            elif tube:
+                res = "1920x1080"                     # YouTube: nearly everything is offered at 1080p
+            else:
+                return capped(c["res"]) if c else None
+            cache[cid] = {"hash": h, "res": res, "at": time.time(), "looked": len(sizes) or tube}
+            for gone in [k for k in cache if not self.store.channel(k)]:
+                cache.pop(gone, None)
+            try:
+                f = self.store.data_dir / "cache" / "autores.json"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(cache), encoding="utf-8")
+            except OSError:
+                pass
+            log.info("ch %s: Auto resolution is %s (from %d of its items)", ch.get("number"), res, len(sizes) or tube)
+            return capped(res)
+
+    def channel_video(self, ch=None, wait=False):
+        """The picture a channel sends: {"resolution", "codec", "kbps", "source", "encoder", "problem"}. source says
+        where the size came from: "station" (the size in Settings), "auto" (worked out from its shows), "channel"
+        (set on the channel) or "pending" (Auto, not worked out yet: the station's size meanwhile)."""
+        from .ffmpeg import HEVC_OF, RESOLUTIONS, enc_codec, parse_res, scaled_bitrate
+        st = self.store.settings
+        base = "%dx%d" % parse_res(st.get("resolution"))
+        ch = ch or {}
+        want, res, source = str(ch.get("resolution") or "").lower(), base, "station"
+        if want == "auto":
+            found = self.auto_resolution(ch, wait) if ch.get("id") else None
+            res, source = (found, "auto") if found else (base, "station" if ch.get("type") in ("guide", "weather", "pictures")
+                                                         else "pending")
+        elif want in RESOLUTIONS:
+            res, source = want, "channel"
+        station_enc, _ = self.encoder_check()
+        wanted = HEVC_OF.get(station_enc, "libx265") if ch.get("video_codec") == "hevc" else station_enc
+        if wanted == "libx265" and not self.ffmpeg_has_encoder("libx265"):
+            enc, problem, device = station_enc, "this ffmpeg has no HEVC encoder (libx265)", None
+        elif wanted != station_enc or res != base:
+            enc, problem, device = self._encoder_try(wanted, res)
+        else:
+            enc, problem, device = station_enc, "", getattr(self, "_enc_device", None)
+        codec = enc_codec(enc)
+        try:
+            own = int(ch.get("video_bitrate_kbps") or 0)
+        except (TypeError, ValueError):
+            own = 0
+        base_kbps = int(st.get("video_bitrate_kbps") or 4000)
+        kbps = max(300, min(100000, own)) if own > 0 else \
+            base_kbps if (res == base and codec == "h264") else scaled_bitrate(base_kbps, base, res, codec)
+        return {"resolution": res, "codec": codec, "kbps": kbps, "source": source, "encoder": enc, "problem": problem,
+                "device": device, "wanted_codec": "hevc" if ch.get("video_codec") == "hevc" else "h264"}
+
+    def ffmpeg_has_encoder(self, name):
+        """Does this ffmpeg have the encoder (asked once per ffmpeg)?"""
+        key = self.ffmpeg_path()
+        c = self.__dict__.setdefault("_ff_encoders", {})
+        if key not in c:
+            try:
+                out = subprocess.run([key, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+                c[key] = {l.split()[1] for l in out.splitlines() if len(l.split()) > 2 and l.startswith(" ")}
+            except (OSError, subprocess.SubprocessError, IndexError):
+                c[key] = None
+        return True if c[key] is None else name in c[key]
 
     def hw_decode_ok(self, st):
         """Settings → Video → "Decode the video on the graphics card too", checked once per ffmpeg, encoder and
@@ -364,14 +535,14 @@ class App:
         self._hwdec_check = (key, ok is not False, why)
         return ok is not False
 
-    def builder(self):
+    def builder(self, ch=None, video=None):
+        """What makes the ffmpeg commands. With a channel (or its channel_video), for that channel's own picture size,
+        codec and bitrate; without, for the station's."""
         st = self.store.settings
-        use, _ = self.encoder_check()
-        if use != (st.get("video_encoder") or "libx264"):
-            st = dict(st, video_encoder=use)
-
-        elif use == "h264_vaapi" and getattr(self, "_enc_device", None):
-            st = dict(st, vaapi_device=self._enc_device)      # the graphics device found (or set)
+        v = video or self.channel_video(ch)
+        st = dict(st, video_encoder=v["encoder"], resolution=v["resolution"], video_bitrate_kbps=v["kbps"])
+        if v.get("device"):
+            st["vaapi_device"] = v["device"]                  # the graphics device found (or set)
         if st.get("hw_decode") and not self.hw_decode_ok(st):
             st = dict(st, hw_decode=False)
         b = Builder(st, self.ffmpeg_path(), self.fonts())

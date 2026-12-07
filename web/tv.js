@@ -139,6 +139,16 @@ function drawNoise() {
 
 // ---------------------------------------------------------------- tuning
 let prevIdx = null;
+// Can this device play HEVC through the page's player? (asked once)
+let hevcKnown = null;
+function hevcOK() {
+  if (hevcKnown === null) {
+    const MS = window.ManagedMediaSource || window.MediaSource;
+    try { hevcKnown = !!MS && ['video/mp4; codecs="hvc1.1.6.L150.B0"', 'video/mp4; codecs="hev1.1.6.L150.B0"'].some((t) => MS.isTypeSupported(t)); }
+    catch { hevcKnown = false; }
+  }
+  return hevcKnown;
+}
 function tune(i, retry) {
   if (!channels.length) return;
   if (!retry) retryCount = 0;
@@ -164,6 +174,12 @@ function tune(i, retry) {
   if (!window.mpegts || !mpegts.getFeatureList().mseLivePlayback) {
     noise(false);
     $("#msg").textContent = "This browser can't play live streams. Tap Cast to watch on a TV (this page becomes the remote), or use the Jellyfin app's Live TV.";
+    $("#msg").style.display = "block";
+    return;
+  }
+  if ((ch.video || {}).codec === "hevc" && !hevcOK()) {      // a channel sent as HEVC, on a device that can't show it
+    noise(false);
+    $("#msg").textContent = "This channel is sent as HEVC (H.265) video, which this device or browser can't play. Try another browser or device, or cast it to a TV that can.";
     $("#msg").style.display = "block";
     return;
   }
@@ -987,7 +1003,7 @@ const VCODEC = { h264: "H.264 (AVC)", hevc: "HEVC (H.265)", av1: "AV1", vp9: "VP
   vc1: "VC-1", wmv3: "WMV 9", prores: "ProRes", mjpeg: "Motion JPEG" };
 const ACODEC = { aac: "AAC", ac3: "Dolby Digital (AC-3)", eac3: "Dolby Digital Plus (E-AC-3)", truehd: "Dolby TrueHD", dts: "DTS",
   flac: "FLAC", opus: "Opus", mp3: "MP3", mp2: "MP2", vorbis: "Vorbis", alac: "ALAC", pcm_s16le: "PCM 16-bit", pcm_s24le: "PCM 24-bit" };
-const ENC = { libx264: "CPU (libx264)", h264_nvenc: "NVIDIA NVENC", h264_qsv: "Intel Quick Sync", h264_amf: "AMD AMF",
+const ENC = { libx264: "CPU (libx264)", libx265: "CPU (libx265)", h264_nvenc: "NVIDIA NVENC", h264_qsv: "Intel Quick Sync", h264_amf: "AMD AMF",
   h264_vaapi: "VAAPI (Intel/AMD)", h264_videotoolbox: "Apple VideoToolbox" };
 const TRC = { smpte2084: "PQ (SMPTE 2084)", "arib-std-b67": "HLG", bt709: "BT.709", smpte170m: "BT.601", bt470bg: "BT.601", "iec61966-2-1": "sRGB" };
 function vcodec(c) {
@@ -1092,7 +1108,8 @@ function drawNerds() {
       nextCol();
     }
     sec("Sending");
-    row("Video", nEsc([`H.264 ${o.width}×${o.height} @ ${o.fps} fps`, ENC[o.encoder] || o.encoder, o.preset].filter(Boolean).join(" · ")));
+    row("Video", nEsc([`${o.codec === "hevc" ? "HEVC" : "H.264"} ${o.width}×${o.height} @ ${o.fps} fps`, ENC[o.encoder] || ENC[String(o.encoder).replace(/^hevc_/, "h264_")] || o.encoder, o.preset,
+      o.size_from === "auto" ? T_("size chosen by Auto") : ""].filter(Boolean).join(" · ")));
     row("Bitrate", nEsc(T_("{0} video + {1} audio (target)", nRate(o.video_kbps * 1000), nRate(o.audio_kbps * 1000))) +
       (o.measured_kbps ? ` · <b>${nEsc(T_("sending {0}", nRate(o.measured_kbps * 1000)))}</b>` : ""));
     if (o.speed != null) row("Encoding speed", `<span class="${o.speed >= 0.98 ? "ok" : o.speed >= 0.9 ? "warn" : "bad"}">${nEsc((+o.speed).toFixed(2))}×</span> ${nEsc(T_("real time"))}`);

@@ -701,7 +701,9 @@ class Handler(BaseHTTPRequestHandler):
         if name in ("index.m3u8", "master.m3u8"):
             self.app.hls.ensure(ch)
             from .hls import master_playlist
-            return self.send(200, master_playlist(self.app.store.settings).replace("live.m3u8", "live.m3u8" + cred),
+            sess = self.app.sessions.active.get(ch["id"])
+            video = (sess.video if sess is not None and not sess.stop_evt.is_set() else None) or self.app.channel_video(ch)
+            return self.send(200, master_playlist(self.app.store.settings, video).replace("live.m3u8", "live.m3u8" + cred),
                              self.HLS_TYPES[".m3u8"], dict(cors, **{"Cache-Control": "no-cache"}))
         if name == "live.m3u8":
             stream = self.app.hls.ensure(ch)
@@ -1028,7 +1030,7 @@ class Handler(BaseHTTPRequestHandler):
                     o = was.get(f["id"]) or {}
                     if any(o.get(k) != f.get(k) for k in ("path", "kind", "username", "password")):
                         start_folder_scan(app, f["id"])
-            if any(old.get(k) != store.settings.get(k) for k in ("resolution", "framerate", "video_encoder",
+            if any(old.get(k) != store.settings.get(k) for k in ("resolution", "framerate", "video_encoder", "auto_resolution_max",
                                                                   "encoder_preset", "video_bitrate_kbps", "hw_decode")):
                 app.sessions.stop_all()  # encoder changes need a fresh stream
             return self.json({"ok": True})
@@ -1622,6 +1624,12 @@ class Handler(BaseHTTPRequestHandler):
         sess = (self.app.sessions.status() if status is None else status).get(ch["id"])
         out["session"] = sess
         out["rebuilding"] = self.app.sched.busy(ch["id"])
+        live = self.app.sessions.active.get(ch["id"])
+        v = (live.video if live is not None and live.is_alive() and not live.stop_evt.is_set() else None) \
+            or self.app.channel_video(ch)
+        out["video"] = {k: v.get(k) for k in ("resolution", "codec", "kbps", "source", "problem", "wanted_codec")}
+        from .ffmpeg import parse_res
+        out["video"]["station"] = "%dx%d" % parse_res(self.app.store.settings.get("resolution"))
         if deep and ch.get("type") == "weather":
             now = time.time()
             progs = epg.weather_entries(self.app, ch, now, now + 7200)
@@ -1666,6 +1674,8 @@ class Handler(BaseHTTPRequestHandler):
                 out[k] = {a: b for a, b in out[k].items() if a != "sources"}
         if isinstance(out.get("pictures"), dict):
             out["pictures"] = {a: b for a, b in out["pictures"].items() if a not in ("paths", "music", "music_path")}
+        if isinstance(out.get("video"), dict):            # (the player needs the size and codec, not this computer's encoder trouble)
+            out["video"] = {a: b for a, b in out["video"].items() if a in ("resolution", "codec")}
         return out
 
     def channel_api(self, method, cid, action, qs):
@@ -1683,8 +1693,9 @@ class Handler(BaseHTTPRequestHandler):
                 for k in ("now", "next", "pool", "session", "logo_url", "stream_url", "error"):
                     data.pop(k, None)
                 new = store.update_channel(cid, data)
-                if new.get("type") != ch.get("type") or not new.get("enabled", True):
-                    app.sessions.stop(cid)
+                if new.get("type") != ch.get("type") or not new.get("enabled", True) or \
+                        any(ch.get(k) != new.get(k) for k in ("resolution", "video_codec", "video_bitrate_kbps")):
+                    app.sessions.stop(cid)            # (a new picture size or codec needs a fresh stream)
                 if any(ch.get(k) != new.get(k) for k in SCHEDULE_KEYS):
                     # re-plan in the background (re-reading the library only if the sources changed): the page
                     # gets its answer right away, and the stream picks up the new plan when it's ready

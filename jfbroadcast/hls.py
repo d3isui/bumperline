@@ -46,6 +46,12 @@ class HLSStream:
                "-hls_segment_type", "fmp4" if self.fmt == "fmp4" else "mpegts",
                "-hls_segment_filename", f"seg%06d.{ext}"]
         if self.fmt == "fmp4":
+            try:
+                self.session.builder()            # (settles the stream's size and codec if it has only just started)
+            except Exception:
+                pass
+            if (getattr(self.session, "video", None) or {}).get("codec") == "hevc":
+                cmd[cmd.index("-f", cmd.index("-bsf:a")):0] = ["-tag:v", "hvc1"]      # Apple players only take HEVC as hvc1
             cmd += ["-hls_fmp4_init_filename", "init.mp4"]
         cmd.append("live.m3u8")
         # run inside the stream's own folder with plain file names: no Windows drive-letter/backslash surprises
@@ -127,17 +133,20 @@ def hold_back(playlist, n=HOLD_BACK):
     lines[at:at] = [t for t in tags if t.split(":")[0] not in playlist]
     return "\n".join(lines) + "\n"
 
-def master_playlist(settings):
-    """Tell the player up front exactly what's in the stream (Chromecasts otherwise assume Main@3.0)."""
-    try:
-        w, h = (int(x) for x in str(settings.get("resolution") or "1280x720").lower().split("x"))
-    except ValueError:
-        w, h = 1280, 720
+def master_playlist(settings, video=None):
+    """Tell the player up front exactly what's in the stream (Chromecasts otherwise assume Main@3.0). video = the
+    channel's own picture size, codec and bitrate (App.channel_video); without it, the station's."""
+    from .ffmpeg import h264_level, hevc_level, parse_res
+    v = video or {}
+    w, h = parse_res(v.get("resolution") or settings.get("resolution") or "1280x720")
     fps = int(settings.get("framerate") or 30)
-    level = "2a" if (h > 720 and fps > 30) else "29"          # High@4.2 for 1080p50/60, otherwise High@4.1
-    bw = (int(settings.get("video_bitrate_kbps") or 4000) + int(settings.get("audio_bitrate_kbps") or 192)) * 1100
+    if v.get("codec") == "hevc":
+        codecs = f"hvc1.1.6.L{hevc_level(w, h, fps)}.B0"
+    else:
+        codecs = "avc1.6400" + h264_level(w, h, fps)[1]       # High@4.1 up to 1080p30, 5.1 for 4K
+    bw = (int(v.get("kbps") or settings.get("video_bitrate_kbps") or 4000) + int(settings.get("audio_bitrate_kbps") or 192)) * 1100
     return ("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n"
-            f'#EXT-X-STREAM-INF:BANDWIDTH={bw},AVERAGE-BANDWIDTH={int(bw * 0.9)},CODECS="avc1.6400{level},mp4a.40.2",'
+            f'#EXT-X-STREAM-INF:BANDWIDTH={bw},AVERAGE-BANDWIDTH={int(bw * 0.9)},CODECS="{codecs},mp4a.40.2",'
             f"RESOLUTION={w}x{h},FRAME-RATE={fps:.3f}\nlive.m3u8\n")
 
 

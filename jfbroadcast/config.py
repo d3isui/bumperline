@@ -51,6 +51,7 @@ DEFAULT_SETTINGS = {
     "media_access": "stream",        # "stream" = pull from Jellyfin over HTTP, "direct" = read files from disk
     "path_mappings": [],             # [{"from": "/media", "to": "D:\\Media"}] for direct mode
     "resolution": "1280x720",
+    "auto_resolution_max": "1920x1080",   # the biggest picture a channel set to "Auto" may choose
     "framerate": 30,
     "video_encoder": "libx264",      # libx264 | h264_nvenc | h264_qsv | h264_amf | h264_vaapi | h264_videotoolbox
     "encoder_preset": "veryfast",
@@ -200,6 +201,11 @@ CHANNEL_DEFAULT = {
     "bumpers": BUMPERS_DEFAULT,
     "guide_scroll_speed": 40,        # guide channel only (pixels / second at 720p)
     "header_logo": HEADER_LOGO_DEFAULT,  # guide / weather channels: the artwork in the top-left corner
+    # the picture this channel sends: "" = the station's size, "auto" = what suits its shows (up to the station's
+    # limit), or a size ("3840x2160"); "hevc" halves the bitrate for players that can show it; 0 = work the bitrate out
+    "resolution": "",
+    "video_codec": "",
+    "video_bitrate_kbps": 0,
     # the recap card between shows ("That was X. Up next, Y. After that, Z. Only on <channel>"): every = one in
     # how many show changes get it; its look and wording belong to the theme
     "recap": {"enabled": False, "every": 1, "seconds": 10},

@@ -465,6 +465,7 @@ function card(c) {
       <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : c.type === "pictures" ? '<span class="badge">Pictures</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}
       ${(c.music || {}).enabled ? '<span class="badge">🎵 Music</span>' : ""}
+      ${(c.video || {}).resolution && c.video.resolution !== c.video.station ? `<span class="badge" data-noi18n title="${esc(RES_NAMES[c.video.resolution] || c.video.resolution)}">${esc((RES_NAMES[c.video.resolution] || c.video.resolution).split(" (")[0])}</span>` : ""}${(c.video || {}).codec === "hevc" ? '<span class="badge" data-noi18n>HEVC</span>' : ""}
       ${c.enabled ? "" : '<span class="badge off">Off the air</span>'}${live ? `<button class="badge live" data-viewers="${c.id}" data-name="${label}" title="Who's watching?"><span class="dot live" style="width:7px;height:7px;box-shadow:none"></span> ${c.session.viewers} watching</button>` : ""}${pool}</div></div></div>
     <div class="body">
     ${c.session && c.session.speed && c.session.speed < 0.95 ? `<div class="sub" style="color:var(--red)">⚠ Encoding at only ${c.session.speed}× real time, so viewers will buffer. Try a faster preset, 720p, or a GPU encoder in Settings.</div>` : ""}
@@ -714,6 +715,7 @@ async function showChannel(id) {
   const HL_MODES = [["station", `Station logo (${esc(BRAND.short)})`], ["channel", "This channel's logo"], ["custom", "A different image…"],
     ["name", "Station name as text"], ["none", "Nothing"]];
   const br = ch.breaks || {}, bu = ch.bumpers || {}, sub = ch.subtitles || {}, rc = ch.recap || {};
+  const stationRes = (ch.video || {}).station || "1280x720";
   const brSources = [...(br.sources || [])], buSources = [...(bu.sources || [])];
   view.innerHTML = `
   <div class="row" style="margin-bottom:16px"><a href="#/channels" class="btn small">← Channels</a>
@@ -751,6 +753,21 @@ async function showChannel(id) {
       <a class="btn small" href="/api/channels/${ch.id}/log" target="_blank">Log</a>
       ${drawn ? "" : `<button class="btn small" id="export_ch" title="Save this channel to a file you can share">⬇ Export channel</button>`}<span class="spacer"></span>
       <button class="btn small danger" id="delete">Delete channel</button></div></div>
+    <div class="card" data-tab="appearance" id="piccard"><h2>Picture quality</h2>
+      <p class="sub" style="margin-top:0">How big a picture this channel sends. A bigger picture takes more work to make and more of the network to send, so keep 4K for the channels that have 4K shows.</p>
+      <div class="form">
+        <label class="f">Resolution<select id="ch_res">${[["", (window.t ? window.t("Same as the station ({0})") : "Same as the station ({0})").replace("{0}", (RES_NAMES[stationRes] || stationRes).split(" (")[0])], ["auto", "Auto: whatever suits this channel's shows"],
+          ["1280x720", RES_NAMES["1280x720"]], ["1920x1080", RES_NAMES["1920x1080"]], ["2560x1440", RES_NAMES["2560x1440"]], ["3840x2160", RES_NAMES["3840x2160"]]]
+          .map(([v, l]) => `<option value="${v}" ${(ch.resolution || "") === v ? "selected" : ""}${v === "auto" ? "" : " data-noi18n"}>${l}</option>`).join("")}</select></label>
+        <label class="f">Video format<select id="ch_codec"><option value="" ${ch.video_codec === "hevc" ? "" : "selected"}>H.264 (plays everywhere)</option>
+          <option value="hevc" ${ch.video_codec === "hevc" ? "selected" : ""}>HEVC / H.265 (half the data)</option></select></label>
+        <label class="f${A(ch, CD, "video_bitrate_kbps")}">Video bitrate (kbps, 0 = worked out for you)<input type="number" id="ch_kbps" min="0" max="100000" step="50" value="${+ch.video_bitrate_kbps || 0}"></label>
+      </div>
+      <p class="sub" id="pic_now" data-noi18n></p>
+      <p class="sub" id="pic_auto" style="display:none">Auto looks at a sample of this channel's shows and picks the smallest standard size that holds most of them, up to the limit in <a href="#/settings/auto_resolution_max">Settings → Video</a>. It decides when the stream starts and keeps that size while it runs.</p>
+      <div class="warnbox" id="pic_hevc" style="display:none;margin-top:10px">HEVC needs a player that can show it. The TV app and most browsers can when the device has an HEVC decoder (nearly every 4K TV and recent phone or computer does); Firefox and older Chromecasts often can't. A viewer whose device can't play it is told so instead of seeing a black screen. HDR is still converted to standard colours.</div>
+      <div class="warnbox" id="pic_big" style="display:none;margin-top:10px">A 4K picture is about nine times the work of 720p. A graphics card encoder (Settings → Video) is strongly recommended; if the channel can't keep up, viewers will buffer and the channel's log will say so.</div>
+    </div>
     ${pictures ? `<div class="card" data-tab="content"><h2>🖼 Pictures</h2>
       <p class="sub" style="margin-top:0">A slideshow of photos from folders on the computer ${esc(BRAND.short || BRAND.name)} runs on, with music if you like.
         Phone photos are turned the right way up; HEIC, RAW and videos are left out.</p>
@@ -1183,7 +1200,8 @@ async function showChannel(id) {
   const corner = (id) => ($(`[data-corner=${id}] button.on`) || {}).dataset?.pos;
 
   const collect = () => {
-    const d = { name: $("#name").value.trim() || "Channel", number: parseFloat($("#number").value) || ch.number,
+    const d = { resolution: $("#ch_res").value, video_codec: $("#ch_codec").value, video_bitrate_kbps: Math.max(0, +$("#ch_kbps").value || 0),
+      name: $("#name").value.trim() || "Channel", number: parseFloat($("#number").value) || ch.number,
       group: $("#group").value.trim(), type: $("#type").value, enabled: $("#enabled").checked, kids: $("#kids").checked,
       ...($("#guide_listing") ? { guide_listing: $("#guide_listing").value, guide_block_title: $("#guide_block_title").value.trim(),
         guide_block_minutes: +$("#guide_block_minutes").value } : {}) };
@@ -1337,6 +1355,26 @@ async function showChannel(id) {
     drawClock(); markDirty();
   }));
   refreshThemeFonts();
+  const picSync = () => {             // Picture quality: what's being sent now, and the notes that go with the choices
+    const tt = (x, ...v) => (window.t ? window.t(x, ...v) : x.replace(/\{(\d)\}/g, (m, i) => v[+i]));
+    const v = ch.video || {}, res = $("#ch_res").value, hevc = $("#ch_codec").value === "hevc";
+    const saved = res === (ch.resolution || "") && $("#ch_codec").value === (ch.video_codec || "") && (+$("#ch_kbps").value || 0) === (+ch.video_bitrate_kbps || 0);
+    const bits = [];
+    if (saved && v.resolution) {
+      bits.push(tt("Now: {0}, {1}, about {2} kbps.", RES_NAMES[v.resolution] || v.resolution, v.codec === "hevc" ? "HEVC" : "H.264", Number(v.kbps).toLocaleString()));
+      if (v.source === "auto") bits.push(tt("Auto chose this size from the channel's shows."));
+      if (v.source === "pending") bits.push(tt("Auto hasn't looked at this channel's shows yet: it will when the channel next starts."));
+      if (v.wanted_codec === "hevc" && v.codec !== "hevc") bits.push(tt("HEVC can't be made on this computer ({0}), so the channel is sent as H.264.", v.problem || "no HEVC encoder"));
+      else if (v.problem) bits.push(tt("The chosen encoder can't make this picture ({0}); a fallback is used.", v.problem));
+    } else if (!saved) bits.push(tt("Save to see what the channel will send."));
+    $("#pic_now").textContent = bits.join(" ");
+    $("#pic_auto").style.display = res === "auto" ? "" : "none";
+    $("#pic_hevc").style.display = hevc ? "" : "none";
+    const big = res === "3840x2160" || res === "2560x1440" || (res === "" && /^(3840|2560)x/.test(stationRes)) || (saved && /^(3840|2560)x/.test(v.resolution || ""));
+    $("#pic_big").style.display = big ? "" : "none";
+  };
+  ["ch_res", "ch_codec", "ch_kbps"].forEach((k) => $("#" + k).addEventListener("input", picSync));
+  picSync();
   const guideLive = async () => {      // the guide channel: render the unsaved settings
     const body = { guide_header: ghRead(), header_logo: { ...hl, mode: $("#hl_mode").value, size: +$("#hl_size").value, recolor: $("#hl_recolor").checked },
       theme: $("#theme")?.value, guide_font: $("#guide_font")?.value, guide_display_font: $("#guide_display_font")?.value,
@@ -2616,6 +2654,7 @@ async function apiImage(path, body) {
   return URL.createObjectURL(await r.blob());
 }
 
+const RES_NAMES = { "854x480": "480p (854 × 480)", "1280x720": "720p (1280 × 720)", "1920x1080": "1080p (1920 × 1080)", "2560x1440": "1440p (2560 × 1440)", "3840x2160": "4K (3840 × 2160)" };
 // A theme has parts with settings of their own (mirrors normalize() in themes.py)
 const PART_DEF = {
   slate: { colors: {}, pos: "left", width: 70, panel: 91, channel: true, episode: true, time: true, mark: true, label: "", starting: "" },
@@ -3271,7 +3310,10 @@ async function showSettings(arg) {
   </div></div>
 
   <div class="card" id="video"><h2>Video</h2><div class="form">
-    <label class="f">Resolution<select id="resolution">${["854x480", "1280x720", "1920x1080"].map((r) => `<option ${s.resolution === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+    <label class="f">Resolution<select id="resolution">${["854x480", "1280x720", "1920x1080", "2560x1440", "3840x2160"].map((r) => `<option value="${r}" ${s.resolution === r ? "selected" : ""}>${RES_NAMES[r] || r}</option>`).join("")}</select>
+      <span class="sub">Every channel uses this unless it has its own (channel → Appearance → Picture quality).</span></label>
+    <label class="f${S("auto_resolution_max")}">Biggest picture “Auto” may choose<select id="auto_resolution_max">${["1280x720", "1920x1080", "2560x1440", "3840x2160"].map((r) => `<option value="${r}" ${(s.auto_resolution_max || "1920x1080") === r ? "selected" : ""}>${RES_NAMES[r]}</option>`).join("")}</select>
+      <span class="sub">For channels whose resolution is set to Auto. Raise it to 4K once you know this computer keeps up.</span></label>
     <label class="f${S("framerate")}">Frame rate<select id="framerate">${[24, 25, 30, 50, 60].map((r) => `<option ${+s.framerate === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>
     <label class="f">Encoder<select id="video_encoder">${enc.map(([v, l]) => `<option value="${v}" ${s.video_encoder === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label class="f${S("encoder_preset")}">Speed preset<select id="encoder_preset">${["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"].map((p) => `<option ${s.encoder_preset === p ? "selected" : ""}>${p}</option>`).join("")}</select>
@@ -3432,7 +3474,7 @@ async function showSettings(arg) {
   }).catch(() => { });
 
   const ids = ["jellyfin_url", "jellyfin_api_key", "jellyfin_user_id", "emby_url", "emby_api_key", "emby_user_id", "plex_url", "plex_token", "public_url", "admin_password", "schedule_days", "epg_hours",
-    "library_refresh_hours", "idle_timeout_seconds", "resolution", "framerate", "video_encoder", "encoder_preset", "video_bitrate_kbps", "hw_decode",
+    "library_refresh_hours", "idle_timeout_seconds", "resolution", "auto_resolution_max", "framerate", "video_encoder", "encoder_preset", "video_bitrate_kbps", "hw_decode",
     "audio_bitrate_kbps", "vaapi_device", "deinterlace", "tonemap_hdr", "media_access", "ffmpeg_path", "font_path", "font_bold_path", "cjk_font_path",
     "cast_hosts", "cast_hls_format", "cast_watchdog", "map_api_key", "lock_enabled", "lock_unlock_minutes", "lock_hide_in_jellyfin", "language",
     "skip_mode", "skip_limit", "skip_hours", "skip_per_profile", "stats_for_nerds", "backup_auto", "backup_keep", "backup_folder",

@@ -723,6 +723,54 @@ first to preview changes.
 
 **Subtitles**: see [Subtitles](#subtitles).
 
+#### Picture quality: 1080p, 4K and HEVC per channel
+
+Every channel sends the picture size set in **Settings → Video → Resolution** unless it has its own. The **Picture
+quality** card on the Appearance tab sets it for one channel, so a channel of 4K films can be 4K while the guide, the
+weather and the sitcom channels stay light.
+
+- **Resolution**: **Same as the station**, **Auto**, **720p**, **1080p**, **1440p** or **4K** (3840 × 2160).
+- **Auto** looks at a sample of the channel's shows (a dozen of them) and picks the smallest standard size that holds
+  most of them: a channel that is nine-tenths 1080p stays 1080p, and a channel of DVD rips drops to 720p and saves
+  work. Wide films count by their width (3840 × 1600 is 4K). Auto never goes above **Settings → Video → Biggest picture
+  "Auto" may choose**, which starts at 1080p so a server isn't pushed into 4K by accident; raise it to 4K when you know
+  the computer keeps up. Auto decides when the stream starts and keeps that size while it runs, because a picture that
+  changed size between shows would make players stutter. It looks again when the channel's sources change, and once a
+  week. YouTube-only channels come out at 1080p. Guide, weather and pictures channels have nothing to measure, so Auto
+  gives them the station's size: choose a size for those yourself (a pictures channel looks very good in 4K).
+- **Video format**: **H.264** plays everywhere. **HEVC (H.265)** needs about 60% of the data for the same picture,
+  which matters most at 4K, but the player must support it. The TV app and most browsers can play it when the device
+  has an HEVC decoder (nearly every 4K TV and recent phone or computer does); Firefox and older Chromecasts often
+  can't. On the TV page, a device that can't play an HEVC channel says so instead of showing a black screen. Jellyfin,
+  Plex and Emby live TV take HEVC and convert it for players that need it.
+- **Video bitrate** (under Advanced options): leave it at 0 and it's worked out from the station's bitrate. It grows
+  more slowly than the pixel count, and HEVC gets 60% of it. With the station at 720p and 4000 kbps:
+
+  | Picture | H.264 | HEVC |
+  |---------|-------|------|
+  | 720p | 4,000 kbps | 2,400 kbps |
+  | 1080p | 7,350 kbps | 4,400 kbps |
+  | 1440p | 11,300 kbps | 6,800 kbps |
+  | 4K | 20,800 kbps | 12,450 kbps |
+
+<p align="center"><img src="docs/screenshots/picture-quality.jpg" alt="The Picture quality card on a channel set to 4K and HEVC" width="420"></p>
+
+The line under the settings says what the channel is sending now. The channel list shows a **4K** (or 1080p…) badge on
+channels with their own size and **HEVC** on those sent that way, and [Stats for Nerds](#stats-for-nerds) shows the
+size, format and encoder of what you're watching.
+
+Good to know:
+
+- **4K is about nine times the work of 720p.** Use a graphics card encoder (**Settings → Video → Encoder**) for 4K
+  channels. If a channel can't keep up, viewers buffer and the channel's log says it's encoding below real time.
+- **The same graphics card makes both formats.** A channel set to HEVC uses the HEVC side of the station's encoder
+  (NVENC, Quick Sync, AMF, VAAPI, VideoToolbox, or libx265 on the processor). If the card can't make HEVC, or can't
+  make that size, the channel falls back to H.264 on the card, then to the processor, and the card says why.
+- **HDR is still converted to standard colours** (tone mapping), so a 4K HDR film airs as 4K SDR.
+- **YouTube** has no H.264 above 1080p, so a 1440p or 4K channel takes YouTube's VP9 or AV1 versions, which are
+  heavier to decode.
+- Changing a channel's size or format restarts its stream.
+
 ### Scheduling tab
 
 **Programming**
@@ -1224,7 +1272,8 @@ it. Treat it like a password: anyone with it can use your YouTube account.
 - Streaming through yt-dlp isn't an official YouTube app, so it's outside YouTube's terms of service, and YouTube can
   change things at any time and break it until yt-dlp catches up. yt-dlp's developers warn that accounts used with it
   can, rarely, be flagged; if that worries you, sign in with a secondary account.
-- Picture quality follows **Settings → Video → Resolution** (720p by default).
+- Picture quality follows the channel's resolution: **Settings → Video → Resolution** (720p by default) or the
+  channel's own ([Picture quality](#picture-quality-1080p-4k-and-hevc-per-channel)).
 - **If a video can't be played** even after the retries below (removed, region-blocked, needs a sign-in, or YouTube
   keeps refusing it), the channel moves straight on to the next program instead of waiting: everything after it moves up, and the guide updates. Time slots
   and marathons keep their times; if the gap before one is too short for another program, filler or an "Up Next"
@@ -2294,7 +2343,10 @@ A new language also needs an entry in `LANGS` and `LOCALES` in `jfbroadcast/i18n
 
 **Video**
 
-- **Resolution**, **Frame rate**, **Video bitrate** and **Audio bitrate**.
+- **Resolution** (480p to 4K), **Frame rate**, **Video bitrate** and **Audio bitrate**. This is the station's picture;
+  a channel can have its own size and format
+  ([Picture quality](#picture-quality-1080p-4k-and-hevc-per-channel)), and its bitrate then follows from this one.
+- **Biggest picture "Auto" may choose**: the limit for channels whose resolution is set to Auto (1080p to start with).
 - **Encoder**: CPU (libx264) works everywhere. Graphics cards: **NVIDIA (NVENC)** on Windows and Linux, **AMD or
   Intel graphics on Linux (VAAPI)**, **AMD (AMF)** on Windows, **Intel Quick Sync (QSV)**, or **Apple VideoToolbox** on
   a Mac. **🔍 Find encoders that work here** tries each one this computer might have and offers a **Use this** button
@@ -2459,6 +2511,9 @@ app on the TVs** to stop that.
 - **Encoding only happens when someone watches.** Each watched channel runs one ffmpeg encode, shared by all of its
   viewers. Idle channels cost nothing. A modern quad-core CPU handles a few 720p channels with libx264 at the
   `veryfast` preset.
+- **Keep 4K for the channels that need it.** Leave the station at 720p or 1080p and give only the 4K channels their
+  own resolution ([Picture quality](#picture-quality-1080p-4k-and-hevc-per-channel)). A 4K channel is roughly nine 720p
+  channels' worth of encoding, and really wants a graphics card.
 - **Use your GPU** if you have one: **Settings → Video → Encoder**: NVENC (NVIDIA), QSV (Intel) or AMF (AMD) on
   Windows, and NVENC (NVIDIA) or VAAPI (AMD and Intel) on Linux. **🔍 Find encoders that work here** tells you which
   ones this computer has.

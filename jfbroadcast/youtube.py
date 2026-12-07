@@ -278,6 +278,13 @@ def list_source(url, limit=None):
 # ---------------------------------------------------------------- playing a video
 FORMAT = ("bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}][vcodec^=avc1]+ba/"
           "bv*[height<={h}]+ba/b[height<={h}]/bv*+ba/b")
+# YouTube has no H.264 above 1080p: a channel with a bigger picture takes the bigger video first (VP9 or AV1)
+FORMAT_BIG = "bv*[height<={h}][height>1080]+ba[ext=m4a]/bv*[height<={h}][height>1080]+ba/" + FORMAT
+
+
+def format_for(height):
+    h = int(height)
+    return (FORMAT_BIG if h > 1080 else FORMAT).format(h=h)
 
 
 def _expiry(u):
@@ -357,7 +364,7 @@ def _resolve(vid, height, attempt):
             return hit[1]
         raise YouTubeError("looking up the video took too long")
     try:
-        d = _run(["-J", "--no-playlist", "-f", FORMAT.format(h=int(height))] + _client_args(attempt) +
+        d = _run(["-J", "--no-playlist", "-f", format_for(height)] + _client_args(attempt) +
                  ["https://www.youtube.com/watch?v=" + vid], timeout=90)
         fmts = d.get("requested_formats") or [d]
         v = fmts[0]
@@ -740,7 +747,7 @@ def _download(job):
             _dl["why"][vid] = "full"
         return
     base = _final_name(vid, h)
-    args = ["--no-playlist", "-f", FORMAT.format(h=h), "--merge-output-format", "mkv", "--remux-video", "mkv",
+    args = ["--no-playlist", "-f", format_for(h), "--merge-output-format", "mkv", "--remux-video", "mkv",
             "-o", str(d / (base + ".%(ext)s")), "--ffmpeg-location", str(job["ffmpeg"]),
             "--retries", "10", "--fragment-retries", "10", "--http-chunk-size", "10M", "--no-progress",
             "--no-mtime", "--no-write-subs", "--no-write-thumbnail", "https://www.youtube.com/watch?v=" + vid]

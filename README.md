@@ -49,6 +49,7 @@ ffmpeg that already comes with Jellyfin.
 - Drop in hour-long commercial compilations as they are: the separate ads are found automatically.
 - 60+ built-in bumpers in a deadpan late-night style ("and now, back to {show}."), some that quote the local weather,
   plus your own text or video bumpers.
+- Per-channel picture quality: 720p to 4K, chosen by you or automatically from the channel's shows, in H.264 or HEVC.
 - A recap card between shows: "That was X. Up next, Y. After that, Z. Only on (your channel)."
 
 **📺 On screen**

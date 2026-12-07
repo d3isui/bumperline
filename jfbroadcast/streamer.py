@@ -503,6 +503,8 @@ class BaseSession(threading.Thread):
         self.started_at = time.time()
         self.now_playing = None
         self.last_error = ""
+        self.video = None                 # this stream's picture size, codec and bitrate: fixed while it runs
+        self._video_lock = threading.Lock()
         logdir = app.store.data_dir / "logs"
         self.log_path = logdir / f"channel-{ch['id']}.log"
         try:
@@ -521,6 +523,22 @@ class BaseSession(threading.Thread):
                     f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
             except OSError:
                 pass
+
+    def builder(self):
+        """The ffmpeg command maker for this channel's picture. The size, codec and bitrate are decided when the
+        stream starts (working out "Auto" may take a few seconds the first time) and stay put until it stops: a
+        picture that changed size mid-stream would trip players up."""
+        if self.video is None:
+            with self._video_lock:
+                if self.video is None:
+                    ch = self.app.store.channel(self.cid) or self.ch
+                    v = self.app.channel_video(ch, wait=True)
+                    if v["source"] == "pending":
+                        v = dict(v, source="station")
+                    self.logf(f"picture: {v['resolution']} {v['codec']} at {v['kbps']} kbps ({v['encoder']}; size from: {v['source']})"
+                              + (f"; {v['problem']}" if v.get("problem") else ""))
+                    self.video = v
+        return self.app.builder(video=self.video)
 
     def idle(self):
         timeout = float(self.app.store.settings.get("idle_timeout_seconds") or 30)
@@ -570,7 +588,8 @@ class BaseSession(threading.Thread):
 
     def nerd_stats(self):
         """Stats for Nerds: how this channel is being made and sent (raw values; the TV page words them)."""
-        st, b, now = self.app.store.settings, self.app.builder(), time.time()
+        b, now = self.builder(), time.time()
+        st = b.st                         # (the station's settings with this channel's picture size, codec and bitrate)
         proc = getattr(self, "cur_proc", None)
         samples = self.__dict__.setdefault("_nerd_rate", deque(maxlen=60))
         samples.append((now, self.broadcast.total))
@@ -587,6 +606,7 @@ class BaseSession(threading.Thread):
         waiting = proc.waiting_since if proc else None
         return {"channel": {"name": self.ch.get("name"), "number": self.ch.get("number"), "type": self.ch.get("type") or ""},
                 "output": {"encoder": st.get("video_encoder") or "libx264", "preset": preset,
+                           "codec": (self.video or {}).get("codec") or "h264", "size_from": (self.video or {}).get("source"),
                            "width": b.W, "height": b.H, "fps": b.fps,
                            "video_kbps": int(st.get("video_bitrate_kbps") or 4000),
                            "audio_kbps": int(st.get("audio_bitrate_kbps") or 192),
@@ -794,7 +814,7 @@ class ChannelSession(BaseSession):
         out = []
         if youtube.is_youtube(item):
             try:
-                r = youtube.resolve(item, self.app.builder().H)
+                r = youtube.resolve(item, self.builder().H)
             except youtube.YouTubeError:
                 return out
             tracks = r.get("subs") or []
@@ -823,7 +843,7 @@ class ChannelSession(BaseSession):
         oid = ov["id"]
         if oid.startswith("yt:") and youtube.is_youtube(item):
             try:
-                r = youtube.resolve(item, self.app.builder().H)
+                r = youtube.resolve(item, self.builder().H)
             except youtube.YouTubeError as e:
                 return None, str(e)
             tracks = r.get("subs") or []
@@ -883,7 +903,7 @@ class ChannelSession(BaseSession):
         if mode == "forced":
             return None, "YouTube videos don't have forced subtitles."
         try:
-            r = youtube.resolve(item, self.app.builder().H)
+            r = youtube.resolve(item, self.builder().H)
         except youtube.YouTubeError as e:
             return None, f"Couldn't look the video up on YouTube: {e}"
         tracks = r.get("subs") or []
@@ -950,7 +970,7 @@ class ChannelSession(BaseSession):
     # ---------- music channels: song credits and the Now Playing ticker
     def song_credits(self, item, info=None):
         info = info if info is not None else self._item_info(item)
-        yt = youtube.cached(item, self.app.builder().H) if youtube.is_youtube(item) else None
+        yt = youtube.cached(item, self.builder().H) if youtube.is_youtube(item) else None
         return musicinfo.credits(item, info.get("meta"), yt)
 
     def music_overlay(self, ch, entry, item, info, media0, duration, always=False):
@@ -1050,7 +1070,7 @@ class ChannelSession(BaseSession):
         self._src_local = None
         self._src_yt = None
         if youtube.is_youtube(item):
-            H = self.app.builder().H
+            H = self.builder().H
             f = youtube.downloaded(item, H)
             if f:
                 self.logf(f"YouTube: playing {item.get('title')} from the downloaded copy")
@@ -1143,7 +1163,7 @@ class ChannelSession(BaseSession):
         mode = youtube.download_mode(st)
         e = cur.entry or {}
         item = e.get("i") or {}
-        H = self.app.builder().H
+        H = self.builder().H
         if youtube.is_youtube(item) and cur.kind in ("program", "filler") and not cur.local:
             pos = float(e.get("o") or 0) + cur.offset + cur.media_elapsed(now)
             left = float(item.get("duration") or 0) - pos
@@ -1194,7 +1214,7 @@ class ChannelSession(BaseSession):
         if got == "queued":
             self.logf(f"YouTube: downloading {t} to play it from disk ({because})")
         elif got == "too_big":
-            gb = youtube.estimate_gb(item.get("duration"), self.app.builder().H)
+            gb = youtube.estimate_gb(item.get("duration"), self.builder().H)
             self.logf(f"YouTube: {t} is too long to download with a {st.get('youtube_cache_gb', 10)} GB download folder "
                       f"(about {gb:.1f} GB); it keeps streaming. A bigger size limit (Settings → YouTube) lets long "
                       f"videos download")
@@ -1211,7 +1231,7 @@ class ChannelSession(BaseSession):
         st = self.app.store.settings
         if youtube.download_mode(st) != "ahead":
             return
-        H = self.app.builder().H
+        H = self.builder().H
         cands = [(cur.upcoming or {}).get("i")]
         try:
             np = self.app.sched.next_program(self._channel(), cur.next_at)
@@ -1239,7 +1259,7 @@ class ChannelSession(BaseSession):
     def _start(self, entry, ts, offset=None, force_kind=None, burst=0.0):
         """Launch ffmpeg for a timeline entry (or a slate for its remainder)."""
         ch = self._channel()
-        b = self.app.builder()
+        b = self.builder()
         now = time.time()
         if offset is None:
             late = now - entry["s"]
@@ -1570,7 +1590,7 @@ class ChannelSession(BaseSession):
                         self._learn(cur)
                         cur.upcoming = self._entry_after(self._channel(), cur.next_at)
                         if youtube.is_youtube((cur.upcoming or {}).get("i") or {}):     # look it up ahead of time
-                            youtube.prefetch(cur.upcoming["i"], self.app.builder().H)
+                            youtube.prefetch(cur.upcoming["i"], self.builder().H)
                         self._download_ahead(cur)
                     if cur.media_elapsed(now) >= cur.duration - self._lat(cur.upcoming) - 0.5:
                         nxt = self._start_synced(cur.upcoming, cur.ts + cur.duration + GUARD)
@@ -1735,7 +1755,7 @@ class GuideSession(BaseSession):
         proc = None
         try:
             st = self.app.store.settings
-            b = self.app.builder()
+            b = self.builder()
             gch = self.app.store.channel(self.cid) or self.ch
             images = ImageCache(self.app.store.data_dir / "images", self.app.fetch_image)
             def make_renderer(gch, st):
@@ -1837,7 +1857,7 @@ class WeatherSession(GuideSession):
         from .weather import DEFAULT_SLIDES
         proc = None
         try:
-            b = self.app.builder()
+            b = self.builder()
             st = self.app.store.settings
             ch = self.app.store.channel(self.cid) or self.ch
             crawl_path = self.app.store.data_dir / "cache" / "weather" / f"crawl-{self.cid}.txt"
@@ -1994,7 +2014,7 @@ class PicturesSession(BaseSession):
         with self.plan_lock:
             ch = self._channel()
             cfg = PX.config(ch)
-            b = self.app.builder()
+            b = self.builder()
             fps = b.fps
             items = self.app.pictures.items(cfg, wait=True)
             if not items:
@@ -2046,7 +2066,7 @@ class PicturesSession(BaseSession):
         if plan is None:
             # nothing to show (the folders are empty or gone): a standby card for a minute, then look again
             ch = self._channel()
-            b = self.app.builder()
+            b = self.builder()
             T = self.app.theme(ch)
             Ft, Fd = self.app.theme_fonts(T)
             img = render_slate(Ft, self.app.store.data_dir / "slates", b.W, b.H, "nocontent", ch, None, self._logo(ch), T, Fd)
@@ -2218,7 +2238,7 @@ class LiveSession(BaseSession):
         try:
             while not self.stop_evt.is_set() and not self.idle():
                 ch = self.app.store.channel(self.ch["id"]) or self.ch
-                b = self.app.builder()
+                b = self.builder()
                 item = {"id": youtube.PREFIX + self.vid}
                 if tries:
                     youtube.forget(item)
