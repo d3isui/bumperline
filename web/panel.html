@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bumperline</title>
 <link rel="icon" href="/icon.png">
+<script>window.I18N = %%I18N%%;</script>
+<script src="/i18n.js"></script>
 <style>
   :root { --bg:#0b1020; --panel:#121a33; --panel2:#18234a; --line:#263465; --text:#e8ecff; --muted:#94a3d6; --accent:#ffd23f;
     --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --blue:#60a5fa; --r:14px; }
@@ -16,6 +18,7 @@
   header img { height: 40px; width: auto; aspect-ratio: 1000 / 575; object-fit: contain; flex: none; }
   header h1 { font-size: 22px; margin: 0; letter-spacing: .2px; }
   header .ver { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .langsel { font: inherit; font-size: 13px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 36px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; }
   .card h2 { margin: 0 0 10px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
   .status { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center; }
@@ -77,7 +80,7 @@
 </head>
 <body>
 <main>
-  <header><img src="/mark.png" alt="" width="70" height="40"><h1>Bumperline</h1><span class="ver">Control panel · version %%VERSION%%</span></header>
+  <header><img src="/mark.png" alt="" width="70" height="40"><h1>Bumperline</h1><span class="ver">Control panel · version %%VERSION%%</span><span id="langbox"></span></header>
 
   <section class="card" aria-live="polite">
     <div class="status">
@@ -232,8 +235,12 @@ async function loadChecks() {
     const d = await (await fetch("/panel-api/checks", { cache: "no-store" })).json();
     const cs = d.checks, bad = cs.filter((c) => c.status === "fail").length, warn = cs.filter((c) => c.status === "warn").length;
     const sumIc = (k) => `<span class="sumic ${k}" aria-hidden="true">${ICON[k]}</span>`;
-    $("#csum").innerHTML = bad ? `${sumIc("fail")}<b>${bad} problem${bad > 1 ? "s" : ""}</b> to fix${warn ? `, and ${warn} thing${warn > 1 ? "s" : ""} to look at` : ""}.`
-      : warn ? `${sumIc("warn")}Bumperline works; <b>${warn} thing${warn > 1 ? "s" : ""}</b> worth a look.` : `${sumIc("ok")}<b>Everything looks good.</b>`;
+    const sum = (bad, warn) => {   // whole sentences, so each one can be translated as it stands
+    const p = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    if (bad) return warn ? `<b>${p(bad, "problem", "problems")}</b> to fix and ${p(warn, "thing", "things")} to look at.` : `<b>${p(bad, "problem", "problems")}</b> to fix.`;
+    return warn ? `Bumperline works; <b>${p(warn, "thing", "things")}</b> worth a look.` : "<b>Everything looks good.</b>";
+  };
+    $("#csum").innerHTML = `${sumIc(bad ? "fail" : warn ? "warn" : "ok")}<span>${sum(bad, warn)}</span>`;
     if (d.from === "launcher") $("#csum").innerHTML += ' <span class="sub">(Checked without the server; more checks once it runs.)</span>';
     const order = { fail: 0, warn: 1, info: 2, ok: 3 };
     let html = "", grp = "";
@@ -271,6 +278,7 @@ async function handOver() {
   note("Bumperline runs in the background now. If this window doesn't come back, open the Bumperline shortcut.", true);
 }
 
+$("#langbox").innerHTML = languageMenu("langpick", "langsel"); wireLanguageMenu("langpick");
 $("#start").onclick = () => act("start");
 $("#stop").onclick = () => act("stop");
 $("#restart").onclick = () => act("restart");

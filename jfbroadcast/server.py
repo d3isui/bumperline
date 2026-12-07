@@ -1611,10 +1611,22 @@ class Handler(BaseHTTPRequestHandler):
         short = branding.short()
         title = f"{short} Remote" if mode == "remote" else short
         html = (WEB / name).read_text(encoding="utf-8")
-        html = (html.replace("%%MODE%%", mode).replace("%%TITLE%%", self._h(title)).replace("%%BRAND%%", self._h(branding.name()))
+        from . import i18n
+        lang, choice, browser = i18n.choose(self.cookie("bumperline_lang"), self.headers.get("Accept-Language"))
+        data = dict(i18n.page_data(lang, choice, browser), station=i18n.station())
+        html = (html.replace("%%I18N%%", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+                .replace('<html lang="en">', f'<html lang="{lang}">')
+                .replace("%%MODE%%", mode).replace("%%TITLE%%", self._h(title)).replace("%%BRAND%%", self._h(branding.name()))
                 .replace("%%SHORT%%", self._h(short)).replace("%%BRANDV%%", branding.version())
                 .replace("%%BRANDJSON%%", json.dumps(branding.public()).replace("</", "<\\/")))
         return self.send(200, html, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+
+    def cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return urllib.parse.unquote(v)
+        return ""
 
     @staticmethod
     def _h(text):

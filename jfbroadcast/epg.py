@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from xml.sax.saxutils import escape, quoteattr
 
 from .graphics import program_label
+from .i18n import tr
 from . import branding
 
 
@@ -47,12 +48,12 @@ def weather_entries(app, ch, t0, t1):
     try:
         summary = app.weather.summary(ch)
     except Exception:
-        summary = "Local Weather"
+        summary = tr("Local Weather")
     start = t0 - (t0 % 3600)
     out = []
     while start < t1:
         out.append({"s": start, "d": 3600, "k": "program",
-                    "i": {"id": "weather", "title": "Local Weather", "type": "Weather", "summary": summary,
+                    "i": {"id": "weather", "title": tr("Local Weather"), "type": "Weather", "summary": summary,
                           "overview": "Current conditions, the next 12 hours, the 7-day forecast, radar and alerts.",
                           "genres": ["Weather"]}})
         start += 3600
@@ -102,7 +103,7 @@ def block_entries(ch, entries, start, t1, size=1800):
     """Short videos folded into fixed blocks: 'Music Videos' with the artists (or titles) playing in each."""
     from . import musicinfo
     music = bool((ch.get("music") or {}).get("enabled"))
-    title = (ch.get("guide_block_title") or "").strip() or ("Music Videos" if music else ch.get("name") or "Programming")
+    title = (ch.get("guide_block_title") or "").strip() or (tr("Music Videos") if music else ch.get("name") or "Programming")
     out = []
     while start < t1:
         inside = [e for e in entries if e["k"] == "program" and e.get("i") and e["s"] < start + size and e["s"] + e["d"] > start]
@@ -167,7 +168,7 @@ def xmltv(app, base):
             entries = []
         for e in entries:
             it = e.get("i") or {}
-            title, sub = program_label(it) if e["k"] == "program" else ("Station Break", "")
+            title, sub = program_label(it) if e["k"] == "program" else (tr("Station Break"), "")
             x.append(f'  <programme start="{_xmltime(e["s"])}" stop="{_xmltime(e["s"] + e["d"])}" channel="{cid}">')
             x.append(f"    <title>{escape(title)}</title>")
             if it.get("type") == "Episode" and it.get("episode_title"):

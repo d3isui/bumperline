@@ -83,6 +83,7 @@ DEFAULT_SETTINGS = {
     "emby_user_id": "",
     "plex_url": "",                  # Plex Media Server (http://host:32400)
     "plex_token": "",                # its X-Plex-Token
+    "language": "en",                # station language: what the channels show (guide, weather, Up Next...) — i18n.py
     "ffmpeg_auto_install": True,     # no ffmpeg on this computer: download one into data/tools/ffmpeg (ffinstall.py)
     "folders": [],                   # play files straight from folders, no media server: [{id, name, path, kind,
                                      # username, password}] (localfiles.py)

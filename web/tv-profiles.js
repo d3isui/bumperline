@@ -22,6 +22,8 @@ async function papi(method, path, body, raw, token) {
   if (!r.ok) { const e = new Error(d.error || r.statusText); e.status = r.status; e.expired = !!d.profile_expired; throw e; }
   return d;
 }
+// a profile's name is the user's own, except the built-in Guest one, which is translated
+const pname = (p) => p && p.kind === "guest" ? `<span>${esc(p.name)}</span>` : `<span data-noi18n>${esc(p && p.name)}</span>`;
 const kindLabel = (p) => p.kind === "kids" ? "Kids" : p.kind === "guest" ? "No sign-in needed" : "";
 const codeName = (p) => p.lock === "pin" ? "PIN" : "password";
 
@@ -103,9 +105,9 @@ function noChannels() {
 
 // ---------------------------------------------------------------- the profile buttons (guide header, remote)
 function drawProfButtons() {
-  const html = prof ? `<img src="${esc(prof.avatar_url)}" alt=""><span>${esc(prof.name)}</span>` : "";
+  const html = prof ? `<img src="${esc(prof.avatar_url)}" alt="">${pname(prof)}` : "";
   const bar = $("#profbar");
-  if (bar) { bar.innerHTML = prof ? `<i><img src="${esc(prof.avatar_url)}" alt=""></i><span>${esc(prof.name)}</span>` : ""; bar.style.display = prof ? "" : "none"; }
+  if (bar) { bar.innerHTML = prof ? `<i><img src="${esc(prof.avatar_url)}" alt=""></i>${pname(prof)}` : ""; bar.style.display = prof ? "" : "none"; }
   for (const id of ["#gprof", "#rprof"]) {
     const b = $(id); if (!b) continue;
     b.innerHTML = html; b.style.display = prof ? "" : "none";
@@ -148,7 +150,7 @@ function whoPick() {
   const canAdd = profCfg && profCfg.allow_create;
   whoBox().innerHTML = `<h1>Who's watching?</h1>
     <div class="tiles">${list.map((p) => `<button class="ptile" data-id="${esc(p.id)}">${avatarImg(p.avatar_url)}
-        <b>${esc(p.name)}</b><small>${p.lock !== "none" && p.kind !== "kids" ? LOCK_IC + (p.kind === "regular" ? (p.lock === "pin" ? " PIN" : " Password") : "") : ""}${esc(kindLabel(p))}</small></button>`).join("")}
+        <b>${pname(p)}</b><small>${p.lock !== "none" && p.kind !== "kids" ? LOCK_IC + (p.kind === "regular" ? (p.lock === "pin" ? " PIN" : " Password") : "") : ""}${esc(kindLabel(p))}</small></button>`).join("")}
       ${canAdd ? `<button class="ptile add" data-w="add"><span class="av">${PLUS_IC}</span><b>Add profile</b><small></small></button>` : ""}</div>
     ${!list.length && !canAdd ? `<p class="sub">No profiles are set up yet. Add them in the admin page under <b>Profiles</b>.</p>` : ""}
     ${prof ? `<button class="wbtn" data-w="close">Back to TV</button>` : ""}`;
@@ -157,7 +159,7 @@ function whoPick() {
 }
 function whoMenu() {
   whoScreen = "menu";
-  whoBox().innerHTML = `${avatarImg(prof.avatar_url, "av big")}<h1>${esc(prof.name)}</h1>
+  whoBox().innerHTML = `${avatarImg(prof.avatar_url, "av big")}<h1>${pname(prof)}</h1>
     ${prof.kind === "kids" ? `<p class="sub">Kids profile: only Kids channels.${prof.exit_locked ? " Switching profiles needs the code." : ""}</p>` : ""}
     <div class="wrow center">
       <button class="wbtn primary" data-w="switch">Switch profile</button>

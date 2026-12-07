@@ -14,6 +14,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from . import fontlib, themes, branding
+from . import i18n
+from .i18n import tr
 
 
 log = logging.getLogger("graphics")
@@ -109,10 +111,10 @@ def fmt_time(t, fmt="12h"):
     if fmt == "24h_sec":
         return d.strftime("%H:%M:%S")
     if fmt == "12h_plain":
-        return d.strftime("%I:%M").lstrip("0")
+        return i18n.time12(d, suffix=False)
     if fmt == "12h_sec":
-        return d.strftime("%I:%M:%S %p").lstrip("0")
-    return d.strftime("%I:%M %p").lstrip("0")
+        return i18n.time12(d, seconds=True)
+    return i18n.time12(d)                   # 3:05 PM / 3:05 p. m. / 午後3:05 (the station language)
 
 
 _cover_cache = {}
@@ -436,13 +438,13 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
     if kind == "error":
         img = color_bars(W, H).convert("RGBA")
         d = ImageDraw.Draw(img)
-        msg = "PLEASE STAND BY"
+        msg = tr("PLEASE STAND BY")
         f = D.get(54 * s, True, msg)
         tw = text_w(d, msg, f)
         d.rectangle(((W - tw) / 2 - 30 * s, H * 0.32, (W + tw) / 2 + 30 * s, H * 0.32 + 90 * s), fill=(0, 0, 0))
         d.text((W / 2, H * 0.32 + 45 * s), msg, font=f, fill="white", anchor="mm")
         f2 = fonts.get(24 * s)
-        m2 = "We are experiencing technical difficulties"
+        m2 = tr("We are experiencing technical difficulties")
         d.text(((W - text_w(d, m2, f2)) / 2, H * 0.80), m2, font=f2, fill=(220, 220, 220))
     else:
         c = T.c
@@ -463,21 +465,21 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
         x, maxw = 80 * s, pbox[2] - 120 * s
         txt, mut, acc = c["text"], c["muted"], c["accent"]
         if kind == "nocontent":
-            msg = _case(T, "Programming will resume shortly")
+            msg = _case(T, tr("Programming will resume shortly"))
             f = D.get(46 * s, True, msg)
             y = 300 * s
             for line in wrap(td, msg, f, maxw, 2, ell):
                 td.text((x, y), line, font=f, fill=txt)
                 y += 62 * s
             f2 = fonts.get(24 * s)
-            for line in wrap(td, "This channel has no playable media yet. Add sources in the admin page.", f2, maxw, 2, ell):
+            for line in wrap(td, tr("This channel has no playable media yet. Add sources in the admin page."), f2, maxw, 2, ell):
                 td.text((x, y + 14 * s), line, font=f2, fill=mut)
                 y += 34 * s
         else:
-            label_f = D.get(34 * s, True, "UP NEXT")
-            td.text((x, 282 * s), "UP NEXT", font=label_f, fill=acc)
+            label_f = D.get(34 * s, True, tr("UP NEXT"))
+            td.text((x, 282 * s), tr("UP NEXT"), font=label_f, fill=acc)
             td.rectangle((x, 330 * s, x + 180 * s, 336 * s), fill=acc)
-            ttl = _case(T, fonts.text(title or "Stay tuned", True))
+            ttl = _case(T, fonts.text(title or tr("Stay tuned"), True))
             tf = fonts.get(66 * s, True, ttl)
             y = 352 * s
             for line in wrap(td, ttl, tf, maxw, 2, ell):
@@ -489,7 +491,7 @@ def render_slate(fonts, out_dir: Path, W, H, kind, ch, next_entry=None, logo_pat
                 td.text((x, y + 6 * s), ellipsize(td, sub, sf, maxw, ell), font=sf, fill=mut)
                 y += 46 * s
             if when:
-                wl = f"Starting at {when}"
+                wl = tr("Starting at {0}", when)
                 wf = fonts.get(34 * s, True, wl)
                 td.text((x, y + 18 * s), _case(T, wl), font=wf, fill=txt)
                 y += 60 * s
@@ -732,7 +734,7 @@ class GuideRenderer:
                 if prog:
                     title, sub = program_label(e["i"])
                 else:
-                    title, sub = ("Station Break" if e.get("msg") != "nocontent" else "No programming"), ""
+                    title, sub = (tr("Station Break") if e.get("msg") != "nocontent" else tr("No programming")), ""
                 title = _case(T, F.text(title, True))
                 ink = readable(fill, c["cell_text"], (255, 255, 255), (20, 20, 30)) if T.genre_colors else c["cell_text"]
                 sub_ink = themes.mix(ink, fill, 0.32)
@@ -788,7 +790,7 @@ class GuideRenderer:
         td = tx.d
         dt = datetime.fromtimestamp(now)
         clock = fmt_time(now, self.clock_fmt)
-        date = dt.strftime("%A, %B ") + str(dt.day)
+        date = i18n.date_long(dt)
         brand = c.get("brand")
         hmode = self.header.get("mode", "station")
         L = self.L
@@ -830,17 +832,17 @@ class GuideRenderer:
             cd.line((0, y + self.timebar_h - 1, W, y + self.timebar_h - 1), fill=themes.mix(edge, tb, 0.3), width=max(1, int(s)))
         else:
             cd.rectangle((0, y, W, y + self.timebar_h), fill=tb)
-        tf = F.get(20 * s, True)
+        day = i18n.date_short(dt, comma=False)
+        ticks = [fmt_time(self._win0 + i * 1800, self.clock_fmt) for i in range(self.WINDOW_MIN // 30)]
+        tf = F.get(20 * s, True, day + "".join(ticks))      # 12/6(日) and 午後7:30 need a font with those characters
         lab = readable(tb, c["accent"], c["timebar_text"])
-        cd.text((14 * s, y + self.timebar_h / 2), _case(T, dt.strftime("%a %b ") + str(dt.day)), font=tf, fill=lab,
-                anchor="lm")
+        cd.text((14 * s, y + self.timebar_h / 2), _case(T, day), font=tf, fill=lab, anchor="lm")
         grid_w = W - self.chan_w
         tick = themes.mix(c["timebar_text"], tb, 0.5)
-        for i in range(self.WINDOW_MIN // 30):
-            x = self.chan_w + i * grid_w / (self.WINDOW_MIN // 30)
+        for i, when in enumerate(ticks):
+            x = self.chan_w + i * grid_w / len(ticks)
             cd.line((x, y + 6 * s, x, y + self.timebar_h - 6 * s), fill=tick, width=max(1, int(s)))
-            cd.text((x + 10 * s, y + self.timebar_h / 2), _case(T, fmt_time(self._win0 + i * 1800, self.clock_fmt)),
-                    font=tf, fill=c["timebar_text"], anchor="lm")
+            cd.text((x + 10 * s, y + self.timebar_h / 2), _case(T, when), font=tf, fill=c["timebar_text"], anchor="lm")
         # ---- body
         canvas.paste(self._body, (0, self.head_h))
         if lay["scroll"]:
@@ -902,7 +904,7 @@ class GuideRenderer:
             items.append(["text", w, top + bot, (clock, cf, c["text"], top), (L["clock_x"], L["clock_y"])])
         dmode = L["date"]
         if dmode != "none":
-            date = {"long": dt.strftime("%A, %B ") + str(dt.day), "short": dt.strftime("%a, %b ") + str(dt.day),
+            date = {"long": i18n.date_long(dt), "short": i18n.date_short(dt),
                     "numeric": dt.strftime("%x")}[dmode]
             date = _case(T, date)
             df = F.get(26 * s * L["date_size"] / 100, False, date)
@@ -966,7 +968,7 @@ class GuideRenderer:
         neon = T.cell == "glass" or T.glow            # glowing badge and progress bar
         shine = T.finish in ("sheen", "foil", "glass")  # a glassy highlight on them
         if not spots:
-            td.text((x0 + pad, y0 + pad), _case(T, "Welcome!"), font=D.get(40 * s, True), fill=c["text"])
+            td.text((x0 + pad, y0 + pad), _case(T, tr("Welcome!")), font=D.get(40 * s, True), fill=c["text"])
             return
         if now >= self.spot_switch:
             self.spot_idx = (self.spot_idx + 1) % len(spots)
@@ -1004,7 +1006,7 @@ class GuideRenderer:
             return
         # ---- what's on: badge, title, episode, times, progress
         y = y0 + pad
-        lab = F.text(f"NOW ON {ch['number']} · {ch['name'].upper()}", True)
+        lab = F.text(tr("NOW ON {0} · {1}", ch['number'], ch['name'].upper()), True)
         if L["spot_label"] == "pill":
             lf = F.get(19 * s, True, lab)
             ph, px_ = 34 * s, 14 * s
@@ -1070,7 +1072,7 @@ def bumper_vars(ctx, ch, station, now=None, clock_fmt="12h", weather=None):
     out = {"show": ctx.get("show", ""), "episode": ctx.get("episode", ""), "next": ctx.get("next", ""),
            "next_time": fmt_time(nxt, clock_fmt) if nxt else "", "channel": ch.get("name", ""),
            "number": str(ch.get("number", "")), "station": station or "", "time": fmt_time(now, clock_fmt),
-           "day": datetime.fromtimestamp(now).strftime("%A")}
+           "day": i18n.day_name(datetime.fromtimestamp(now))}
     out.update(weather or {})
     return out
 

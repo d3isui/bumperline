@@ -3,10 +3,12 @@
 const BRAND = Object.assign({ name: "Bumperline", short: "Bumperline", version: "" }, window.BRAND || {});
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const nm = (s) => `<span data-noi18n>${esc(s)}</span>`; // a user's name for something: never translated
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const view = $("#view");
 // the shell: icons on the nav and sidebar buttons, the phone menu, emoji -> icons on every page
 $$("[data-ic]").forEach((el) => el.insertAdjacentHTML("afterbegin", ic(el.dataset.ic)));
+if ($("#langbox")) { $("#langbox").innerHTML = languageMenu("langpick", "langsel"); wireLanguageMenu("langpick"); }
 if (window.iconWatch) iconWatch(document.body);
 const menuOpen = (open) => {
   document.body.classList.toggle("menu", open);
@@ -142,8 +144,9 @@ function drawReplans() {
   el.innerHTML = `<span class="spin"></span> Updating ${names.length > 1 ? `${names.length} channels' schedules` : `“${esc(names[0])}” schedule`} in the background…`;
   el.title = "You can keep working or leave this page; it carries on on the server.";
 }
-const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const fmtDay = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const LOC = (window.I18N && I18N.locale) || undefined;      // dates and times in the page's language
+const fmtTime = (t) => new Date(t * 1000).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
+const fmtDay = (t) => new Date(t * 1000).toLocaleDateString(LOC, { weekday: "short", month: "short", day: "numeric" });
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast("Copied"); }
   catch { prompt("Copy this:", text); }
@@ -342,16 +345,16 @@ function card(c) {
   let body;
   if (c.type === "guide") body = `<div class="now">Program guide</div><div class="sub">Scrolls through what's on every channel${c.music_path ? ", with music" : ""}.</div>`;
   else if (c.type === "weather") body = `<div class="now">🌤 ${esc(c.now ? c.now.subtitle : "Local weather")}</div><div class="sub">Forecast, radar and alerts${c.music_path ? ", with music" : ""}.</div>`;
-  else if (now) body = `<div><div class="now">${esc(now.title)}</div><div class="sub">${esc(now.subtitle || "")}</div></div>
+  else if (now) body = `<div><div class="now">${nm(now.title)}</div><div class="sub">${nm(now.subtitle || "")}</div></div>
       <div class="progress" role="progressbar" aria-label="How far into this show" aria-valuemin="0" aria-valuemax="100"><div></div></div>
       <div class="times"><span>${fmtTime(now.start)}</span><span>${fmtTime(now.end)}</span></div>
-      ${nx ? `<div class="nextup">Next: <b>${esc(nx.title)}</b> at ${fmtTime(nx.start)}</div>` : ""}`;
+      ${nx ? `<div class="nextup">Next: <b>${nm(nx.title)}</b> at ${fmtTime(nx.start)}</div>` : ""}`;
   else body = `<div class="sub">${esc(c.error || "Nothing scheduled yet. Add shows under Edit → Scheduling.")}</div>`;
-  const pool = c.pool ? `<span class="sub">${c.pool.items} items · ${c.pool.hours} h${c.pool.fillers ? ` · ${c.pool.fillers} fillers` : ""}</span>` : "";
+  const pool = c.pool ? `<span class="sub">${c.pool.fillers ? `${c.pool.items} items · ${c.pool.hours} h · ${c.pool.fillers} fillers` : `${c.pool.items} items · ${c.pool.hours} h`}</span>` : "";
   const label = esc(c.number + " " + c.name);
   return `<article class="card chan${c.enabled ? "" : " off"}">
     <div class="head"><img class="logo" src="${c.logo_url}&s=160" alt="" width="64" height="48" decoding="async" loading="lazy">
-      <div style="flex:1;min-width:0"><div class="num">CH ${esc(c.number)}</div><div class="name" title="${esc(c.name)}">${esc(c.name)}</div>
+      <div style="flex:1;min-width:0"><div class="num">CH ${esc(c.number)}</div><div class="name" title="${esc(c.name)}">${nm(c.name)}</div>
       <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}
       ${(c.music || {}).enabled ? '<span class="badge">🎵 Music</span>' : ""}
@@ -584,7 +587,7 @@ async function showChannel(id) {
   const brSources = [...(br.sources || [])], buSources = [...(bu.sources || [])];
   view.innerHTML = `
   <div class="row" style="margin-bottom:16px"><a href="#/channels" class="btn small">← Channels</a>
-    <h1 style="margin:0">${esc(ch.number)} · ${esc(ch.name)}</h1><span class="spacer"></span>
+    <h1 style="margin:0">${esc(ch.number)} · ${nm(ch.name)}</h1><span class="spacer"></span>
     <a class="btn" href="/tv#${encodeURIComponent(ch.number)}" target="_blank">▶ Watch</a>
     <button class="btn" id="castbtn">Cast…</button>
     <span class="sub" id="unsaved" style="display:none;color:var(--accent)">Unsaved changes</span>
@@ -894,7 +897,7 @@ async function showChannel(id) {
     api("GET", "channels").then((list) => {
       const rows = list.filter((c) => c.type !== "guide").sort((a, b) => a.number - b.number);
       $("#gl_table").innerHTML = rows.map((c) => `<div class="row bkrow"><img src="${esc(c.logo_url)}" alt="" style="width:44px;height:28px;object-fit:contain">
-        <div style="flex:1;min-width:160px"><b>${esc(c.number)}</b> ${esc(c.name)}${(c.music || {}).enabled ? ' <span class="badge">🎵 Music</span>' : ""}</div>
+        <div style="flex:1;min-width:160px"><b>${esc(c.number)}</b> ${nm(c.name)}${(c.music || {}).enabled ? ' <span class="badge">🎵 Music</span>' : ""}</div>
         <select data-gl="${esc(c.id)}">${GUIDE_LISTING.map(([v, l]) => `<option value="${v}" ${(c.guide_listing || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>`).join("");
       $$("[data-gl]").forEach((sel) => (sel.onchange = async (e) => {
         e.stopPropagation();
@@ -964,7 +967,7 @@ async function showChannel(id) {
     api("GET", "bumpers").then((list) => {
       const ids = new Set(bu.ids || []);
       $("#bu_list").innerHTML = list.length ? list.map((b) => `<label class="check"><input type="checkbox" data-bump="${b.id}" ${ids.has(b.id) ? "checked" : ""}>
-        ${esc(b.name)} <span class="badge">${esc(KIND_LABEL[b.kind] || b.kind)}</span></label>`).join("") : '<span class="sub">No text bumpers yet.</span>';
+        ${nm(b.name)} <span class="badge">${esc(KIND_LABEL[b.kind] || b.kind)}</span></label>`).join("") : '<span class="sub">No text bumpers yet.</span>';
     });
   }
   $$(".corners").forEach((box) => $$("button", box).forEach((b) => (b.onclick = () => {
@@ -1257,7 +1260,7 @@ async function showChannel(id) {
         return `<figure class="${odd ? "odd" : ""}"><img loading="lazy" src="/api/commercials/${f.id}/thumb.jpg?t=${(a + Math.min(1.5, len / 3)).toFixed(2)}" alt="">
           <figcaption>#${n + 1} · ${fmtLen(len)}<span class="sub"> at ${fmtLen(a)}</span></figcaption></figure>`;
       }).join("")}</div><p class="sub">One picture from the start of each ad. Odd lengths are outlined: usually two ads glued together or an ad cut in two. If a file came out badly, “Don't split” plays it as one piece (only if it's 10 minutes or less).</p>` : "";
-      return `<div class="comprow"><div class="row"><span class="t">${esc(f.title)}</span><span class="sub">${fmtLen(f.duration)}</span>${st}<span class="spacer"></span>
+      return `<div class="comprow"><div class="row"><span class="t">${nm(f.title)}</span><span class="sub">${fmtLen(f.duration)}</span>${st}<span class="spacer"></span>
         ${f.state === "done" && f.mode !== "whole" ? `<button class="btn small" data-cview="${f.id}">${openComp.has(f.id) ? "Hide" : "Review"}</button>` : ""}
         ${f.state === "done" || f.state === "failed" ? `<button class="btn small" data-crescan="${f.id}">Rescan</button>` : ""}
         <button class="btn small" data-cmode="${f.id}" data-to="${f.mode === "whole" ? "auto" : "whole"}">${f.mode === "whole" ? "Split it" : "Don't split"}</button></div>${sheet}</div>`;
@@ -1278,13 +1281,13 @@ async function showChannel(id) {
     cut: "Cut off at the end time" };
   let SLOTINFO = {}, editing = -1, editCopy = null;
   const hm2min = (s) => { const [h, m] = (s || "0:0").split(":").map(Number); return h * 60 + m; };
-  const fmtHM = (s) => { const [h, m] = (s || "0:0").split(":").map(Number); return new Date(2000, 0, 1, h % 24, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+  const fmtHM = (s) => { const [h, m] = (s || "0:0").split(":").map(Number); return new Date(2000, 0, 1, h % 24, m).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" }); };
   const daysText = (d) => { const k = [...d].sort().join("");
     return k === "0123456" ? "Every day" : k === "01234" ? "Mon–Fri" : k === "56" ? "Weekends" : k === "" ? "No days picked" : [...d].sort().map((x) => DAYN[x]).join(", "); };
   const blockOf = (s) => s.block && blocks.find((b) => b.id === s.block);
   const slotName = (s) => s.name || (SLOTINFO[s.id] && SLOTINFO[s.id].label) || (blockOf(s) ? "🧩 " + blockOf(s).name : "") ||
     s.sources.map((x) => x.name).join(", ") || "New time slot";
-  const slotWhen = (s) => (s.repeat === "once" ? (s.date ? new Date(s.date + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "No date picked") : daysText(s.days)) +
+  const slotWhen = (s) => (s.repeat === "once" ? (s.date ? new Date(s.date + "T12:00").toLocaleDateString(LOC, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "No date picked") : daysText(s.days)) +
     " · " + (s.play === "one" ? `at ${fmtHM(s.start)}, one ${s.order === "sequential" ? "episode" : "program"}` : `${fmtHM(s.start)} – ${fmtHM(s.end)}`);
   function slotRanges(s) {    // [[weekday, startMin, endMin]] in "minutes of the week", for overlap warnings
     if (!s.enabled || s.repeat === "once") return [];
@@ -1599,7 +1602,7 @@ async function showChannel(id) {
     const shown = blocks.map((b, i) => [b, i]).filter(([b]) => !b.hidden);
     $("#blklist").innerHTML = shown.length ? shown.map(([b, i]) => {
       const uses = blkUses(b), warn = blockWarnings(b);
-      return `<div class="slotrow ${blkEdit === i ? "editing" : ""}"><div class="slotmain"><b>${esc(b.name)}</b>
+      return `<div class="slotrow ${blkEdit === i ? "editing" : ""}"><div class="slotmain"><b>${nm(b.name)}</b>
         ${reg === b.id ? '<span class="badge ok">Regular programming</span>' : ""}${uses.length ? ` <span class="badge">${uses.length} time slot${uses.length > 1 ? "s" : ""}</span>` : ""}
         <div class="sub">${b.segments.map((g) => esc(segText(g))).join(" → ") || "No segments yet"}${b.between?.length ? ` · between programs: ${esc(b.between.map((x) => x.name).join(", "))}` : ""}</div>
         ${warn.map((x) => `<div class="sub warn">⚠ ${esc(x)}</div>`).join("")}</div>
@@ -1788,7 +1791,7 @@ async function showChannel(id) {
     $("#pool_pie").innerHTML = paths + `<circle r="52" fill="var(--panel, #111)"/>`;
     $("#pool_legend").innerHTML = `<table class="pooltab"><tr><th></th><th>Show</th><th>Items</th><th>Hours</th><th title="What the chart shows">${{ items: "% of items", hours: "% of hours", plan: "Airtime goal", sched: "Scheduled" }[poolMode]}</th>${balanced() && poolMode !== "plan" ? '<th title="The share of airtime balancing aims for">Goal</th>' : ""}<th title="More or less airtime for this show, on top of the balancing above">Weight</th></tr>${G.map((g, i) => {
       const m = balW[g.key] ?? 1, share = plan[i], back = balanced() && share > 0 ? g.seconds / share / 86400 : null;
-      return `<tr><td><i class="dot" style="background:${val(g, i) < 0.02 ? "#6b7280" : PIE[i % PIE.length]}"></i></td><td class="t" title="${esc(g.title)}">${esc(g.title)}</td>
+      return `<tr><td><i class="dot" style="background:${val(g, i) < 0.02 ? "#6b7280" : PIE[i % PIE.length]}"></i></td><td class="t" title="${esc(g.title)}">${nm(g.title)}</td>
         <td>${g.items}</td><td>${fmtH(g.seconds)}</td><td><b>${(val(g, i) * 100).toFixed(val(g, i) < 0.1 ? 1 : 0)}%</b></td>
         ${balanced() && poolMode !== "plan" ? `<td class="sub">${(plan[i] * 100).toFixed(plan[i] < 0.1 ? 1 : 0)}%</td>` : ""}
         <td class="w"><span class="wr"><input type="range" min="-2" max="2" step="0.25" value="${Math.log2(m)}" data-bw="${esc(g.key)}" aria-label="Weight for ${esc(g.title)}"><span>${wLabel(m)}</span></span>
@@ -1831,7 +1834,7 @@ async function showChannel(id) {
       $("#sched").innerHTML = s.length ? `<table>${s.map((e) => {
         const day = fmtDay(e.start); const hdr = day !== lastDay ? `<tr><td colspan="2" class="sub"><b>${day}</b></td></tr>` : ""; lastDay = day;
         return hdr + `<tr class="${e.start <= now && now < e.end ? "on" : ""}"><td class="t">${fmtTime(e.start)}</td>
-          <td>${e.slot ? ((slots.find((x) => x.id === e.slot) || {}).kind === "marathon" ? '<span title="Marathon">🏃</span> ' : '<span title="Time slot">📅</span> ') : ""}<b>${esc(e.title)}</b> <span class="sub">${esc(e.subtitle || "")}</span></td></tr>`;
+          <td>${e.slot ? ((slots.find((x) => x.id === e.slot) || {}).kind === "marathon" ? '<span title="Marathon">🏃</span> ' : '<span title="Time slot">📅</span> ') : ""}<b>${nm(e.title)}</b> <span class="sub">${esc(e.subtitle || "")}</span></td></tr>`;
       }).join("")}</table>` : '<p class="sub">Nothing scheduled — add some sources and save.</p>';
       const on = $("#sched tr.on"); if (on) $("#sched").scrollTop = on.offsetTop - 40;
     } catch (e) { $("#sched").innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
@@ -1872,8 +1875,8 @@ async function showBumpers() {
   const matchF = (f, b) => f === "all" || b.kind === f || (f === "weather" && b.weather) || (f === "time" && TIME_WHEN.includes(b.when));
   const match = (b) => matchF(bumperFilter, b);
   const wxNote = packs.weather_bumpers ? (packs.weather_channel
-    ? `<p class="sub">🌤 ${packs.weather_values && packs.weather_values.weather ? `Right now: ${esc(packs.weather_values.weather)}${packs.weather_values.city ? " in " + esc(packs.weather_values.city) : ""}.` : "Waiting for the forecast."}
-       Weather bumpers quote your weather channel's forecast, and ones marked for rain, cold, etc. only air when that's actually happening.</p>`
+    ? `<p class="sub">🌤 <span>${packs.weather_values && packs.weather_values.weather ? (packs.weather_values.city ? `Right now: ${esc(packs.weather_values.weather)} in ${esc(packs.weather_values.city)}.` : `Right now: ${esc(packs.weather_values.weather)}.`) : "Waiting for the forecast."}</span>
+       <span>Weather bumpers quote your weather channel's forecast, and ones marked for rain, cold, etc. only air when that's actually happening.</span></p>`
     : `<p class="sub">🌤 ${packs.weather_bumpers} bumpers talk about the weather. They stay off the air until you add a weather channel (Channels → New → Weather channel).</p>`) : "";
   view.innerHTML = `<div class="row" style="margin-bottom:8px"><h1 style="margin:0">Bumpers</h1><span class="spacer"></span>
     ${packs.missing ? `<button class="btn" id="restore" title="Bring back built-in bumpers you deleted">Restore ${packs.missing} built-in bumper${packs.missing > 1 ? "s" : ""}</button>` : ""}
@@ -1883,7 +1886,7 @@ async function showBumpers() {
     ${wxNote}
     <div class="card" style="margin:12px 0"><div class="row" style="align-items:flex-end;gap:12px">
       <label class="f" style="flex:1">🎵 Default music for bumpers (a file or a folder on the Broadcast server; a folder plays a random track each time)
-        <input type="text" id="bmusic" value="${esc(settings.bumper_music_path || "")}" placeholder="e.g. D:\Music\Bumper Beds"></label>
+        <input type="text" id="bmusic" value="${esc(settings.bumper_music_path || "")}" placeholder="e.g. D:\\Music\\Bumper Beds"></label>
       <button class="btn" id="bmusic_save">Save</button></div>
       <div class="sub" id="bmusic_info" style="margin-top:6px">Used by every text bumper that doesn't pick its own music. With nothing set, bumpers use the channel's music, or play silent.</div>
       <div class="row" style="align-items:flex-end;gap:16px;margin-top:12px;flex-wrap:wrap">
@@ -1934,7 +1937,7 @@ async function showBumpers() {
   const shown = list.filter(match);
   $(".bgrid").innerHTML = `${shown.map((b) => `<div class="card stack" style="gap:10px">
       <img class="bthumb" data-thumb="${b.id}" alt="">
-      <b>${esc(b.name)}</b><div class="row" style="gap:6px">${b.when ? `<span class="badge" title="${esc(WHEN_LABEL[b.when] || "")}">${TIME_WHEN.includes(b.when) ? "🕒" : "🌤"} ${esc(WHEN_SHORT[b.when] || b.when)}</span>` : b.weather ? '<span class="badge">🌤 weather</span>' : ""}<span class="badge">${esc(KIND_LABEL[b.kind])}</span><span class="spacer"></span><span class="sub">${b.duration.toFixed(1)}s</span></div>
+      <b>${nm(b.name)}</b><div class="row" style="gap:6px">${b.when ? `<span class="badge" title="${esc(WHEN_LABEL[b.when] || "")}">${TIME_WHEN.includes(b.when) ? "🕒" : "🌤"} ${esc(WHEN_SHORT[b.when] || b.when)}</span>` : b.weather ? '<span class="badge">🌤 weather</span>' : ""}<span class="badge">${esc(KIND_LABEL[b.kind])}</span><span class="spacer"></span><span class="sub">${b.duration.toFixed(1)}s</span></div>
       <div class="sub">${b.cards.map((c) => esc(c.text)).join(" / ")}</div>
       <div class="row"><a class="btn small" href="#/bumper/${b.id}">Edit</a><button class="btn small danger" data-del="${b.id}">Delete</button></div>
     </div>`).join("") || '<div class="empty">No bumpers here.</div>'}`;
@@ -1961,7 +1964,7 @@ async function showBumper(id) {
   const st = b.style;
   const defMusic = ((await api("GET", "settings").catch(() => ({}))).bumper_music_path || "");
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><a href="#/bumpers" class="btn small">← Bumpers</a>
-      <h1 style="margin:0">${id === "new" ? "New bumper" : esc(b.name)}</h1><span class="spacer"></span><button class="btn primary" id="save">Save</button></div>
+      <h1 style="margin:0">${id === "new" ? "New bumper" : nm(b.name)}</h1><span class="spacer"></span><button class="btn primary" id="save">Save</button></div>
     <div class="editor"><div class="stack">
       <div class="card"><div class="form">
         <label class="f">Name<input type="text" id="b_name" value="${esc(b.name)}"></label>
@@ -2069,11 +2072,11 @@ async function showGuide() {
   const span = g.end - g.start, pct = (t) => ((Math.max(g.start, Math.min(g.end, t)) - g.start) / span) * 100;
   const slots = []; for (let t = g.start; t < g.end; t += 1800) slots.push(t);
   const rows = g.channels.filter((c) => c.type !== "guide").map((c) => `<div class="gr">
-      <div class="cc"><span class="n">${esc(c.number)}</span><img src="${c.logo}" alt=""><span>${esc(c.name)}</span></div>
+      <div class="cc"><span class="n">${esc(c.number)}</span><img src="${c.logo}" alt=""><span>${nm(c.name)}</span></div>
       <div class="track">${c.entries.filter((e) => e.end > g.start && e.start < g.end).map((e) => {
         const cur = e.start <= g.now && g.now < e.end;
         return `<div class="prog ${cur ? "cur" : ""}" style="left:${pct(e.start)}%;width:calc(${pct(e.end) - pct(e.start)}% - 3px)" title="${esc(e.title + (e.subtitle ? " — " + e.subtitle : "") + "\n" + fmtTime(e.start) + "–" + fmtTime(e.end) + "\n\n" + (e.overview || ""))}">
-          ${e.start < g.start ? "◀ " : ""}<b>${esc(e.title)}</b><br><span class="s">${esc(e.subtitle || "")}</span></div>`;
+          ${e.start < g.start ? "◀ " : ""}<b>${nm(e.title)}</b><br><span class="s">${nm(e.subtitle || "")}</span></div>`;
       }).join("")}</div></div>`).join("");
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><h1 style="margin:0">What's on</h1><span class="spacer"></span><span class="sub">${fmtDay(g.now)}</span></div>
     <div class="eguide"><div class="hdr"><div class="cc">Channel</div><div class="track">${slots.map((t) => `<div class="slot" style="left:${pct(t)}%">${fmtTime(t)}</div>`).join("")}
@@ -2480,7 +2483,7 @@ async function showProfiles() {
 
   <div class="card"><div class="row"><h2 style="margin:0">Profiles</h2><span class="spacer"></span><button class="btn primary" id="pf-add">+ Add profile</button></div>
     <div class="ptiles">${d.profiles.map((p) => `<div class="ptile-a ${p.kind === "guest" && !p.enabled ? "off" : ""}">
-      <img src="${esc(p.avatar_url)}" alt=""><div class="info"><b>${esc(p.name)}</b><div class="row" style="gap:6px">${badge(p)}</div>
+      <img src="${esc(p.avatar_url)}" alt=""><div class="info"><b>${nm(p.name)}</b><div class="row" style="gap:6px">${badge(p)}</div>
       <span class="sub">${esc(seen(p))}</span></div>
       <button class="btn small" data-pedit="${esc(p.id)}">Edit</button></div>`).join("")}</div></div>
 
@@ -2538,7 +2541,7 @@ function profileDialog(p, d, chans) {
     $("#pd-chans", wrap).innerHTML = chans.map((c) => {
       const blocked = kids && !c.kids;
       return `<label class="check chk ${blocked ? "dis" : ""}" title="${blocked ? "Not a Kids channel" : ""}"><input type="checkbox" data-ch="${esc(c.id)}" ${blocked ? "disabled" : st.hidden.has(c.id) ? "" : "checked"}>
-        <img src="${esc(c.logo_url)}" alt=""><span><b>${esc(c.number)}</b> ${esc(c.name)}${blocked ? ' <span class="sub">· not Kids</span>' : ""}</span></label>`;
+        <img src="${esc(c.logo_url)}" alt=""><span><b>${esc(c.number)}</b> ${nm(c.name)}${blocked ? ' <span class="sub">· not Kids</span>' : ""}</span></label>`;
     }).join("");
     const n = chans.filter((c) => !st.hidden.has(c.id) && (!kids || c.kids)).length;
     $("#pd-count", wrap).textContent = `· ${n} of ${chans.length}`;
@@ -2640,6 +2643,9 @@ async function showSettings(arg) {
 
   <div class="card"><h2>Station</h2><div class="form">
     <p class="sub wide" style="margin:0">Station name and logos: <a href="#/appearance">Appearance → Branding</a>.</p>
+    <label class="f">Language on the channels<select id="language" data-noi18n>${Object.entries(I18N.langs).map(([k, n]) =>
+      `<option value="${k}" ${(s.language || "en") === k ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <span class="sub">What the guide and weather channels, Up Next and other on-screen text are written in. Each device chooses its own language for these pages (the menu at the bottom left).</span></label>
     <label class="f">Address Jellyfin uses to reach this app<input type="url" id="public_url" value="${esc(s.public_url)}" placeholder="auto: ${esc(st?.base_url || "")}"></label>
     <label class="f">Admin password (optional)<input type="password" id="admin_password" value="${esc(s.admin_password)}" placeholder="none"></label>
     <label class="f">Days of schedule to plan ahead<input type="number" id="schedule_days" min="1" max="14" value="${s.schedule_days}"></label>
@@ -2772,7 +2778,7 @@ async function showSettings(arg) {
       <label class="f">When there's a new version<select id="update_mode">${[["notify", "Tell me; I'll install it"], ["auto", "Install it by itself"], ["off", "Don't check"]]
         .map(([v, l]) => `<option value="${v}" ${(s.update_mode || "notify") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f up_auto">Install at<select id="update_hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${+(s.update_hour ?? 4) === h ? "selected" : ""}>${
-        new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</option>`).join("")}</select></label>
+        new Date(2000, 0, 1, h).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" })}</option>`).join("")}</select></label>
       <label class="f">Which versions<select id="update_source">${[["branch", "Every new version (the main branch)"], ["releases", "Published releases only"]]
         .map(([v, l]) => `<option value="${v}" ${(s.update_source || "branch") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f wide">Get updates from (GitHub owner/repo; leave empty for the official project)<input type="text" id="update_repo" value="${esc(s.update_repo || "")}" placeholder="d3isui/bumperline"></label>
@@ -2798,7 +2804,7 @@ async function showSettings(arg) {
   const ids = ["jellyfin_url", "jellyfin_api_key", "jellyfin_user_id", "emby_url", "emby_api_key", "emby_user_id", "plex_url", "plex_token", "public_url", "admin_password", "schedule_days", "epg_hours",
     "library_refresh_hours", "idle_timeout_seconds", "resolution", "framerate", "video_encoder", "encoder_preset", "video_bitrate_kbps", "hw_decode",
     "audio_bitrate_kbps", "vaapi_device", "deinterlace", "tonemap_hdr", "media_access", "ffmpeg_path", "font_path", "font_bold_path", "cjk_font_path",
-    "cast_hosts", "cast_hls_format", "cast_watchdog", "map_api_key", "lock_enabled", "lock_unlock_minutes", "lock_hide_in_jellyfin",
+    "cast_hosts", "cast_hls_format", "cast_watchdog", "map_api_key", "lock_enabled", "lock_unlock_minutes", "lock_hide_in_jellyfin", "language",
     "skip_mode", "skip_limit", "skip_hours", "skip_per_profile", "backup_auto", "backup_keep", "backup_folder",
     "update_mode", "update_hour", "update_repo", "update_source", "tvapp_prompt", "tvapp_rebuild",
     "youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb"];
@@ -2850,10 +2856,11 @@ async function showSettings(arg) {
   const ytStatus = async () => {
     try {
       const y = await api("GET", "youtube/status");
-      $("#yt_status").innerHTML = (y.ytdlp ? `✅ yt-dlp ${esc(y.ytdlp)}` : "❌ yt-dlp isn't installed: run start.bat / start.sh again, or click Update YouTube support") +
-        " · " + (y.js_runtime ? `✅ ${esc(y.js_runtime)} (solves YouTube's video checks)` : "⚠ no JavaScript runtime (Deno), so some videos may not play: click Update YouTube support") +
-        " · " + (y.cookies ? "✅ signed in (cookies.txt)" : "not signed in") +
-        (y.update.running ? " · <span class='spin'></span> updating…" : y.update.message ? ` · last update: ${esc(y.update.message)}` : "");
+      const part = (s) => `<span>${s}</span>`;     // one piece each, so each can be translated
+      $("#yt_status").innerHTML = part(y.ytdlp ? `✅ yt-dlp ${esc(y.ytdlp)}` : "❌ yt-dlp isn't installed: run start.bat / start.sh again, or click Update YouTube support") +
+        " · " + part(y.js_runtime ? `✅ ${esc(y.js_runtime)} (solves YouTube's video checks)` : "⚠ no JavaScript runtime (Deno), so some videos may not play: click Update YouTube support") +
+        " · " + part(y.cookies ? "✅ signed in (cookies.txt)" : "not signed in") +
+        (y.update.running ? " · <span class='spin'></span> " + part("updating…") : y.update.message ? " · " + part(`last update: ${esc(y.update.message)}`) : "");
       $("#yt_rm").style.display = y.cookies ? "" : "none";
       const r = y.relay || {}, dl = y.downloads || {};
       $("#yt_stats").textContent = `Since the server started: ${r.pieces || 0} pieces relayed, ${r.refused || 0} refused by YouTube, ` +
@@ -3000,7 +3007,7 @@ async function drawUpdates(u) {
   try { u = u || await api("GET", "update"); } catch (e) { $("#up_state").textContent = e.message; return; }
   const lt = u.latest;
   let h = `<div class="kv"><span>This server</span><b>Version ${esc(u.version)}</b>
-    <span>Newest version</span><b>${lt ? `Version ${esc(lt.version)}${lt.published ? ` <span class="sub">(${esc(new Date(lt.published).toLocaleDateString())})</span>` : ""}` : "—"}</b>
+    <span>Newest version</span><b>${lt ? `Version ${esc(lt.version)}${lt.published ? ` <span class="sub">(${esc(new Date(lt.published).toLocaleDateString(LOC))})</span>` : ""}` : "—"}</b>
     <span>Last checked</span><span>${u.checked ? fmtWhen(u.checked) : "never"}</span></div>`;
   if (u.error) h += `<p style="color:var(--red)">⚠ ${esc(u.error)}</p>`;
   if (u.busy) h += `<p><span class="spin"></span> ${esc(u.progress || (u.busy[0].toUpperCase() + u.busy.slice(1) + "…"))}</p>`;
@@ -3365,7 +3372,7 @@ async function importDialog(file) {
 
 // --------------------------------------------------------------------------- backup & restore
 const fmtSize = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
-const fmtWhen = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const fmtWhen = (t) => new Date(t * 1000).toLocaleString(LOC, { dateStyle: "medium", timeStyle: "short" });
 const BK_KIND = { auto: "Automatic", manual: "Saved by you", uploaded: "Uploaded", "before-restore": "Before a restore" };
 function bkSummary(m) {
   const c = m.counts || {};
@@ -3580,8 +3587,12 @@ async function showHelp(arg) {
     try {
       const d = await api("GET", "diag/checks");
       const cs = d.checks, bad = cs.filter((c) => c.status === "fail").length, warn = cs.filter((c) => c.status === "warn").length;
-      $("#h_sum").innerHTML = bad ? `<p><b>${bad} problem${bad > 1 ? "s" : ""}</b> to fix${warn ? ` and ${warn} thing${warn > 1 ? "s" : ""} to look at` : ""}.</p>`
-        : warn ? `<p>Bumperline works; <b>${warn} thing${warn > 1 ? "s" : ""}</b> worth a look.</p>` : `<p>✅ <b>Everything looks good.</b></p>`;
+      const sum = (bad, warn) => {   // whole sentences, so each one can be translated as it stands
+    const p = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    if (bad) return warn ? `<b>${p(bad, "problem", "problems")}</b> to fix and ${p(warn, "thing", "things")} to look at.` : `<b>${p(bad, "problem", "problems")}</b> to fix.`;
+    return warn ? `Bumperline works; <b>${p(warn, "thing", "things")}</b> worth a look.` : "<b>Everything looks good.</b>";
+  };
+      $("#h_sum").innerHTML = `<p>${bad || warn ? "" : "✅ "}${sum(bad, warn)}</p>`;
       const order = { fail: 0, warn: 1, info: 2, ok: 3 };
       const sorted = [...cs].sort((a, b) => order[a.status] - order[b.status]);
       let grp = "";

@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import BRAND, branding, themes, weather
+from . import BRAND, branding, i18n, themes, weather
+from .i18n import tr
 from .graphics import _Text, corner_logo, ellipsize, fmt_time, panel, readable, text_w, wrap
 
 SLIDE_TITLES = {"current": "Current Conditions", "hourly": "Next 12 Hours", "daily": "7-Day Forecast",
@@ -176,16 +177,16 @@ class WeatherRenderer:
         d = datetime.fromtimestamp(t + off, tz=timezone.utc)
         if (fmt or self.clock_fmt).startswith("24"):
             return d.strftime("%H:%M")
-        return d.strftime("%I:%M %p").lstrip("0")
+        return i18n.time12(d)
 
     def _hour(self, t, fc):
         off = (fc or {}).get("tz_offset") or 0
         d = datetime.fromtimestamp(t + off, tz=timezone.utc)
-        return d.strftime("%H:00") if self.clock_fmt.startswith("24") else d.strftime("%I %p").lstrip("0")
+        return d.strftime("%H:00") if self.clock_fmt.startswith("24") else i18n.time12(d, hour_only=True)
 
     def _day(self, t, fc, short=True):
         off = (fc or {}).get("tz_offset") or 0
-        return datetime.fromtimestamp(t + off, tz=timezone.utc).strftime("%a" if short else "%A")
+        return i18n.day_name(datetime.fromtimestamp(t + off, tz=timezone.utc), short)
 
     def _case(self, s):
         return s.upper() if self.T.upper else s
@@ -249,9 +250,9 @@ class WeatherRenderer:
             d.line((x, band * 0.25, x, band * 0.75), fill=themes.mix(c["chan_text"], c["chan"], 0.5), width=max(1, int(2 * s)))
             x += int(14 * s)
         title_ink = readable(c["chan"], c["accent"], c["chan_text"])
-        lw = self._case("Local Weather")
+        lw = self._case(tr("Local Weather"))
         td.text((x, band / 2 - 15 * s), lw, font=self.D.get(30 * s, True, lw), fill=title_ink, anchor="lm")
-        sl = self._case(SLIDE_TITLES.get(slide, ""))
+        sl = self._case(tr(SLIDE_TITLES.get(slide, "")))
         td.text((x, band / 2 + 18 * s), sl, font=self.F.get(20 * s, True, sl), fill=c["chan_text"], anchor="lm")
         # slide dots
         if len(slide_list) > 1:
@@ -289,7 +290,7 @@ class WeatherRenderer:
         x = self.W - 30 * s
         f = self.D.get(34 * s, True, t)
         d.text((x, band / 2 - 12 * s), t, font=f, fill=c["chan_text"], anchor="rm")
-        ds = self._case(dt.strftime("%a %b ") + str(dt.day))
+        ds = self._case(i18n.date_short(dt, comma=False))
         d.text((x, band / 2 + 20 * s), ds, font=self.F.get(18 * s, False, ds), fill=themes.mix(c["chan_text"], c["chan"], 0.25),
                anchor="rm")
 
@@ -301,9 +302,9 @@ class WeatherRenderer:
         td.text((x0 + 26 * s, y0 + 30 * s), self._case(name), font=self.D.get(28 * s, True, name), fill=c["accent"], anchor="lm")
         ink = c["muted"]
         if right is None and fc:
-            right = "Updated " + fmt_time(fc["fetched"], self.clock_fmt) + "  ·  Weather data by Open-Meteo.com"
+            right = tr("Updated {0}", fmt_time(fc["fetched"], self.clock_fmt)) + "  ·  " + tr("Weather data by Open-Meteo.com")
             if time.time() - fc["fetched"] > 3600:          # say so when the forecast can't be refreshed
-                right = "Forecast delayed: last updated " + fmt_time(fc["fetched"], self.clock_fmt) + "  ·  Open-Meteo.com"
+                right = tr("Forecast delayed: last updated {0}", fmt_time(fc["fetched"], self.clock_fmt)) + "  ·  Open-Meteo.com"
                 ink = (230, 150, 20) if self.T.light else (255, 196, 80)
         if right:
             td.text((x1 - 26 * s, y0 + 30 * s), right, font=self.F.get(17 * s, False, right), fill=ink, anchor="rm")
@@ -312,7 +313,7 @@ class WeatherRenderer:
         s, c = self.s, self.T.c
         x0, y0, x1, y1 = self.panel_box
         loc = snap.get("location")
-        msg = "Fetching the weather…" if not snap.get("error") and loc else "Weather unavailable"
+        msg = tr("Fetching the weather…") if not snap.get("error") and loc else tr("Weather unavailable")
         td.text(((x0 + x1) / 2, (y0 + y1) / 2 - 30 * s), self._case(msg), font=self.D.get(44 * s, True, msg), fill=c["text"], anchor="mm")
         err = snap.get("error") or (snap.get("errors") or {}).get("forecast") or (f"Location: {loc['name']}" if loc else "")
         if err:
@@ -328,6 +329,7 @@ class WeatherRenderer:
         u = self._units(fc)
         self._header(td, loc, fc)
         text, _k = weather.describe(cur["code"])
+        text = tr(text)
         ic = icon(cur["code"], cur["is_day"], 210 * s)
         img.alpha_composite(ic, (int(x0 + 30 * s), int(y0 + 70 * s)))
         temp = f"{round(cur['temp'])}°" if cur.get("temp") is not None else "--°"
@@ -338,24 +340,24 @@ class WeatherRenderer:
         today = (fc.get("daily") or [{}])[0]
         lines = []
         if today.get("hi") is not None:
-            lines.append(f"Today: High {round(today['hi'])}°  ·  Low {round(today['lo'])}°")
+            lines.append(tr("Today: High {0}°  ·  Low {1}°", round(today['hi']), round(today['lo'])))
         if today.get("pop") is not None:
-            lines.append(f"Chance of rain or snow: {round(today['pop'])}%")
+            lines.append(tr("Chance of rain or snow: {0}%", round(today['pop'])))
         if today.get("sunrise"):
-            lines.append(f"Sunrise {self._t(today['sunrise'], fc)}  ·  Sunset {self._t(today['sunset'], fc)}")
+            lines.append(tr("Sunrise {0}  ·  Sunset {1}", self._t(today['sunrise'], fc), self._t(today['sunset'], fc)))
         for i, ln in enumerate(lines):
             td.text((x0 + 40 * s, y0 + 375 * s + i * 34 * s), ln, font=F.get(22 * s, False, ln), fill=c["muted"], anchor="lm")
         # details table
-        rows = [("Feels like", f"{round(cur['feels'])}°" if cur.get("feels") is not None else "—"),
-                ("Humidity", f"{round(cur['humidity'])}%" if cur.get("humidity") is not None else "—"),
-                ("Dew point", f"{round(cur['dew'])}°" if cur.get("dew") is not None else "—"),
-                ("Wind", f"{weather.compass(cur.get('wind_dir'))} {round(cur['wind'])} {u['wind']}" if cur.get("wind") else "Calm"),
-                ("Gusts", f"{round(cur['gust'])} {u['wind']}" if cur.get("gust") else "—"),
-                ("Pressure", (f"{cur['pressure']:.2f} {u['press']}" if fc.get("imperial", True) else f"{round(cur['pressure'])} {u['press']}")
+        rows = [(tr("Feels like"), f"{round(cur['feels'])}°" if cur.get("feels") is not None else "—"),
+                (tr("Humidity"), f"{round(cur['humidity'])}%" if cur.get("humidity") is not None else "—"),
+                (tr("Dew point"), f"{round(cur['dew'])}°" if cur.get("dew") is not None else "—"),
+                (tr("Wind"), f"{weather.compass(cur.get('wind_dir'))} {round(cur['wind'])} {u['wind']}" if cur.get("wind") else tr("Calm")),
+                (tr("Gusts"), f"{round(cur['gust'])} {u['wind']}" if cur.get("gust") else "—"),
+                (tr("Pressure"), (f"{cur['pressure']:.2f} {u['press']}" if fc.get("imperial", True) else f"{round(cur['pressure'])} {u['press']}")
                  if cur.get("pressure") else "—"),
-                ("Visibility", f"{cur['visibility']:.0f} {u['vis']}" if cur.get("visibility") is not None else "—"),
-                ("UV index", f"{round(cur['uv'])} {uv_word(cur['uv'])}" if cur.get("uv") is not None else "—"),
-                ("Cloud cover", f"{round(cur['cloud'])}%" if cur.get("cloud") is not None else "—")]
+                (tr("Visibility"), f"{cur['visibility']:.0f} {u['vis']}" if cur.get("visibility") is not None else "—"),
+                (tr("UV index"), f"{round(cur['uv'])} {uv_word(cur['uv'])}" if cur.get("uv") is not None else "—"),
+                (tr("Cloud cover"), f"{round(cur['cloud'])}%" if cur.get("cloud") is not None else "—")]
         tx0, tx1 = x0 + (x1 - x0) * 0.56, x1 - 40 * s
         rh = 44 * s
         for i, (k, v) in enumerate(rows):
@@ -373,7 +375,7 @@ class WeatherRenderer:
         self._header(td, loc, fc)
         hrs = [h for h in fc.get("hourly") or [] if h["t"] >= now - 1800][:12]
         if not hrs:
-            return self._nodata(img, td, {"location": loc, "error": "No hourly forecast"})
+            return self._nodata(img, td, {"location": loc, "error": tr("No hourly forecast")})
         n = len(hrs)
         cw = (x1 - x0 - 60 * s) / n
         temps = [h["temp"] for h in hrs if h.get("temp") is not None] or [0]
@@ -383,7 +385,7 @@ class WeatherRenderer:
         pts = []
         for i, h in enumerate(hrs):
             cx = x0 + 30 * s + cw * (i + 0.5)
-            lab = "Now" if i == 0 else self._hour(h["t"], fc)
+            lab = tr("Now") if i == 0 else self._hour(h["t"], fc)
             td.text((cx, y0 + 78 * s), self._case(lab), font=F.get(19 * s, True, lab), fill=c["muted"], anchor="mm")
             ic = icon(h["code"], h["is_day"], 62 * s)
             img.alpha_composite(ic, (int(cx - ic.width / 2), int(y0 + 98 * s)))
@@ -404,7 +406,7 @@ class WeatherRenderer:
             d.ellipse((x - r, y - r, x + r, y + r), fill=c["accent"], outline=c["spot_bg"], width=max(1, int(2 * s)))
             lab = f"{round(t)}°"
             td.text((x, y - 24 * s), lab, font=D.get(24 * s, True, lab), fill=c["text"], anchor="mm")
-        td.text((x0 + 30 * s, y1 - 128 * s), self._case("Chance of precipitation"), font=F.get(16 * s, False), fill=c["muted"],
+        td.text((x0 + 30 * s, y1 - 128 * s), self._case(tr("Chance of precipitation")), font=F.get(16 * s, False), fill=c["muted"],
                 anchor="lm")
 
     def _daily(self, img, d, td, snap, fc, loc, now, _):
@@ -413,7 +415,7 @@ class WeatherRenderer:
         self._header(td, loc, fc)
         days = (fc.get("daily") or [])[:7]
         if not days:
-            return self._nodata(img, td, {"location": loc, "error": "No daily forecast"})
+            return self._nodata(img, td, {"location": loc, "error": tr("No daily forecast")})
         n = len(days)
         gap = 12 * s
         cw = (x1 - x0 - 40 * s - gap * (n - 1)) / n
@@ -425,16 +427,15 @@ class WeatherRenderer:
             ink = readable(fill, c["cell_text"], (255, 255, 255), (20, 20, 30))
             sub = themes.mix(ink, fill, 0.35)
             mid = cx0 + cw / 2
-            name = "Today" if i == 0 else self._day(day["t"], fc)
+            name = tr("Today") if i == 0 else self._day(day["t"], fc)
             name = self._case(name)
             td.text((mid, cy0 + 34 * s), name, font=D.get(26 * s, True, name), fill=ink, anchor="mm")
             off = fc.get("tz_offset") or 0
-            dl = datetime.fromtimestamp(day["t"] + off, tz=timezone.utc).strftime("%b ") + str(
-                datetime.fromtimestamp(day["t"] + off, tz=timezone.utc).day)
+            dl = i18n.month_day(datetime.fromtimestamp(day["t"] + off, tz=timezone.utc))
             td.text((mid, cy0 + 62 * s), dl, font=F.get(16 * s, False, dl), fill=sub, anchor="mm")
             ic = icon(day["code"], True, min(cw - 16 * s, 104 * s))
             img.alpha_composite(ic, (int(mid - ic.width / 2), int(cy0 + 84 * s)))
-            text = self._case(weather.describe(day["code"])[0])
+            text = self._case(tr(weather.describe(day["code"])[0]))
             tf = F.get(17 * s, True, text)
             for j, line in enumerate(wrap(td, text, tf, cw - 16 * s, 2)):
                 td.text((mid, cy0 + 208 * s + j * 22 * s), line, font=tf, fill=ink, anchor="mm")
@@ -462,12 +463,12 @@ class WeatherRenderer:
         if frames:
             fr = frames[min(sub_index, len(frames) - 1)]
             if fr[2] == "future":
-                right = f"Forecast  {self._t(fr[0], fc)}"
+                right = tr("Forecast  {0}", self._t(fr[0], fc))
             else:
-                right = f"Radar  {self._t(fr[0], fc)}"
+                right = tr("Radar  {0}", self._t(fr[0], fc))
                 if now - frames[-1][0] > weather.RADAR_STALE:
-                    late = f"Radar delayed: newest image is from {self._t(frames[-1][0], fc)}"
-        self._header(td, loc, fc, right=right or ("Loading radar…" if not (snap.get('errors') or {}).get(err_key) else "Radar unavailable"))
+                    late = tr("Radar delayed: newest image is from {0}", self._t(frames[-1][0], fc))
+        self._header(td, loc, fc, right=right or (tr("Loading radar…") if not (snap.get('errors') or {}).get(err_key) else tr("Radar unavailable")))
         mx, my = int(x0 + 12 * s), int(y0 + 60 * s)
         mw, mh = int(x1 - x0 - 24 * s), int(y1 - y0 - 72 * s)
         if rd and rd.get("base") is not None:
@@ -500,8 +501,8 @@ class WeatherRenderer:
                     col = themes.mix(grad[i], grad[i + 1], k / seg)
                     xx = lx1 - lw + i * seg + k
                     d.line((xx, ly1 - lh, xx, ly1), fill=col)
-            d.text((lx1 - lw - 64 * s, ly1 - lh / 2), "Light", font=F.get(14 * s), fill=(230, 230, 230), anchor="lm")
-            d.text((lx1, ly1 - lh - 16 * s), "Heavy", font=F.get(14 * s), fill=(230, 230, 230), anchor="rm")
+            d.text((lx1 - lw - 64 * s, ly1 - lh / 2), tr("Light"), font=F.get(14 * s), fill=(230, 230, 230), anchor="lm")
+            d.text((lx1, ly1 - lh - 16 * s), tr("Heavy"), font=F.get(14 * s), fill=(230, 230, 230), anchor="rm")
             cr = {"nexrad": "Radar: NOAA NEXRAD via Iowa Environmental Mesonet",
                   "hrrr": "Forecast: NOAA HRRR model via Iowa Environmental Mesonet"}.get(source, "Radar: RainViewer") \
                 + "  ·  Map © OpenStreetMap contributors © CARTO"
@@ -510,7 +511,7 @@ class WeatherRenderer:
             d.rectangle((mx + 8 * s, my + mh - 30 * s, mx + 22 * s + cw, my + mh - 8 * s), fill=(0, 0, 0))
             d.text((mx + 15 * s, my + mh - 19 * s), cr, font=cf, fill=(220, 220, 220), anchor="lm")
             if frames and frames[min(sub_index, len(frames) - 1)][2] == "future":
-                tag = "FORECAST" if not self.T.upper else "FORECAST"
+                tag = tr("FORECAST")
                 tf = F.get(20 * s, True, tag)
                 tw = text_w(d, tag, tf)
                 d.rounded_rectangle((mx + 12 * s, my + 12 * s, mx + 32 * s + tw, my + 46 * s), radius=6 * s, fill=c["accent"])
@@ -523,14 +524,14 @@ class WeatherRenderer:
             if not frames:
                 errs = snap.get("errors") or {}
                 if which == "future" and (rd or {}).get("unsupported"):
-                    msg = "Forecast radar is only available in the US"
+                    msg = tr("Forecast radar is only available in the US")
                 else:
-                    msg = "Loading radar…" if not errs.get(err_key) else "Radar isn't available right now"
+                    msg = tr("Loading radar…") if not errs.get(err_key) else tr("Radar isn't available right now")
                 td.text((mx + mw / 2, my + 40 * s), msg, font=F.get(24 * s, True, msg), fill=c["text"], anchor="mm")
         else:
             d.rectangle((mx, my, mx + mw, my + mh), fill=themes.mix(c["spot_bg"], c["text"], 0.05))
             err = (snap.get("errors") or {}).get("radar")
-            msg = "Loading the map…" if not err else "The radar map isn't available right now"
+            msg = tr("Loading the map…") if not err else tr("The radar map isn't available right now")
             td.text((mx + mw / 2, my + mh / 2), msg, font=F.get(28 * s, True, msg), fill=c["text"], anchor="mm")
             if err:
                 td.text((mx + mw / 2, my + mh / 2 + 40 * s), ellipsize(td, err, F.get(18 * s), mw - 60 * s), font=F.get(18 * s),
@@ -552,14 +553,14 @@ class WeatherRenderer:
         days = fc.get("daily") or []
         colx = [x0 + 60 * s, x0 + 330 * s]
         y = y0 + 90 * s
-        for j, (label, day) in enumerate((("Today", days[0] if days else None), ("Tomorrow", days[1] if len(days) > 1 else None))):
+        for j, (label, day) in enumerate(((tr("Today"), days[0] if days else None), (tr("Tomorrow"), days[1] if len(days) > 1 else None))):
             if not day or not day.get("sunrise"):
                 continue
             lab = self._case(label)
             td.text((colx[j], y), lab, font=D.get(28 * s, True, lab), fill=c["accent"], anchor="lm")
             _sun_small = icon(0, True, 54 * s)
             img.alpha_composite(_sun_small, (int(colx[j]), int(y + 26 * s)))
-            for k, (word, t) in enumerate((("Sunrise", day["sunrise"]), ("Sunset", day["sunset"]))):
+            for k, (word, t) in enumerate(((tr("Sunrise"), day["sunrise"]), (tr("Sunset"), day["sunset"]))):
                 yy = y + 110 * s + k * 70 * s
                 w = self._case(word)
                 td.text((colx[j], yy), w, font=F.get(19 * s, False, w), fill=c["muted"], anchor="lm")
@@ -567,27 +568,27 @@ class WeatherRenderer:
                 td.text((colx[j], yy + 30 * s), tt, font=D.get(32 * s, True, tt), fill=c["text"], anchor="lm")
             if day.get("sunset") and day.get("sunrise"):
                 L = day["sunset"] - day["sunrise"]
-                dl = f"{int(L // 3600)}h {int(L % 3600 // 60)}m of daylight"
+                dl = tr("{0}h {1}m of daylight", int(L // 3600), int(L % 3600 // 60))
                 td.text((colx[j], y + 270 * s), dl, font=F.get(19 * s, False, dl), fill=c["muted"], anchor="lm")
         if days and days[0].get("uv") is not None:
             uv = days[0]["uv"]
-            ut = f"Peak UV today: {round(uv)} ({uv_word(uv)})"
+            ut = tr("Peak UV today: {0} ({1})", round(uv), uv_word(uv))
             td.text((colx[0], y1 - 50 * s), ut, font=F.get(22 * s, True, ut), fill=c["text"], anchor="lm")
         # moon
         phase, illum, name = weather.moon(now)
         mx = x0 + (x1 - x0) * 0.74
         mi = moon_image(phase, 230 * s)
         img.alpha_composite(mi, (int(mx - mi.width / 2), int(y0 + 70 * s)))
-        nm = self._case(name)
+        nm = self._case(tr(name))
         td.text((mx, y0 + 330 * s), nm, font=D.get(32 * s, True, nm), fill=c["text"], anchor="mm")
-        il = f"{round(illum * 100)}% illuminated"
+        il = tr("{0}% illuminated", round(illum * 100))
         td.text((mx, y0 + 372 * s), il, font=F.get(20 * s, False, il), fill=c["muted"], anchor="mm")
         # next full / new moon
         age = phase * 29.530588853
         to_full = ((14.765 - age) % 29.530588853) * 86400
         to_new = ((29.530588853 - age) % 29.530588853) * 86400
-        nf = "Next full moon: " + datetime.fromtimestamp(now + to_full).strftime("%a %b ") + str(datetime.fromtimestamp(now + to_full).day)
-        nn = "Next new moon: " + datetime.fromtimestamp(now + to_new).strftime("%a %b ") + str(datetime.fromtimestamp(now + to_new).day)
+        nf = tr("Next full moon: {0}", i18n.date_short(datetime.fromtimestamp(now + to_full), comma=False))
+        nn = tr("Next new moon: {0}", i18n.date_short(datetime.fromtimestamp(now + to_new), comma=False))
         td.text((mx, y0 + 420 * s), nf, font=F.get(18 * s, False, nf), fill=c["muted"], anchor="mm")
         td.text((mx, y0 + 450 * s), nn, font=F.get(18 * s, False, nn), fill=c["muted"], anchor="mm")
 
@@ -597,7 +598,7 @@ class WeatherRenderer:
         alerts = snap.get("alerts") or []
         self._header(td, loc, fc, right=f"{len(alerts)} active" if alerts else "")
         if not alerts:
-            msg = self._case("No weather alerts")
+            msg = self._case(tr("No weather alerts"))
             td.text(((x0 + x1) / 2, (y0 + y1) / 2), msg, font=D.get(40 * s, True, msg), fill=c["text"], anchor="mm")
             return
         y = y0 + 64 * s
@@ -610,7 +611,7 @@ class WeatherRenderer:
             ev = self._case(a["event"])
             td.text((box[0] + 30 * s, y + 30 * s), ev, font=D.get(30 * s, True, ev), fill=c["text"], anchor="lm")
             if a.get("ends"):
-                un = "until " + fmt_time(a["ends"], self.clock_fmt) + datetime.fromtimestamp(a["ends"]).strftime(" %a")
+                un = tr("until {0}", fmt_time(a["ends"], self.clock_fmt) + " " + i18n.day_name(datetime.fromtimestamp(a["ends"]), True))
                 td.text((box[2] - 20 * s, y + 30 * s), un, font=F.get(19 * s, True, un), fill=c["text"], anchor="rm")
             body = a.get("headline") or a.get("desc") or ""
             bf = F.get(19 * s, False, body)
@@ -624,26 +625,26 @@ class WeatherRenderer:
 
 def uv_word(uv):
     uv = float(uv or 0)
-    return "Low" if uv < 3 else "Moderate" if uv < 6 else "High" if uv < 8 else "Very High" if uv < 11 else "Extreme"
+    return tr("Low") if uv < 3 else tr("Moderate") if uv < 6 else tr("High") if uv < 8 else tr("Very High") if uv < 11 else tr("Extreme")
 
 
 def crawl_text(snap, clock_fmt="12h"):
     """The scrolling line along the bottom."""
     fc, loc = snap.get("forecast"), snap.get("location")
     if not fc or not loc:
-        return snap.get("error") or "Fetching the latest weather…"
+        return tr(snap.get("error") or "Fetching the latest weather…")
     parts = []
     for a in (snap.get("alerts") or [])[:3]:
-        until = (" until " + fmt_time(a["ends"], clock_fmt)) if a.get("ends") else ""
-        parts.append(f"ALERT: {a['event'].upper()}{until}")
+        until = (" " + tr("until {0}", fmt_time(a["ends"], clock_fmt))) if a.get("ends") else ""
+        parts.append(tr("ALERT: {0}", a['event'].upper()) + until)
     cur = fc["current"]
     u = "mph" if fc.get("imperial", True) else "km/h"
-    parts.append(f"Now in {loc['name']}: {round(cur['temp'])}° and {weather.describe(cur['code'])[0].lower()}"
-                 + (f", wind {weather.compass(cur.get('wind_dir'))} {round(cur['wind'])} {u}" if cur.get("wind") else ""))
+    parts.append(tr("Now in {0}: {1}° and {2}", loc['name'], round(cur['temp']), tr(weather.describe(cur['code'])[0]).lower())
+                 + (tr(", wind {0} {1} {2}", weather.compass(cur.get('wind_dir')), round(cur['wind']), u) if cur.get("wind") else ""))
     days = fc.get("daily") or []
     off = fc.get("tz_offset") or 0
     for i, day in enumerate(days[:4]):
-        name = "Today" if i == 0 else datetime.fromtimestamp(day["t"] + off, tz=timezone.utc).strftime("%A")
-        parts.append(f"{name}: {weather.describe(day['code'])[0]}, high {round(day['hi'])}°, low {round(day['lo'])}°"
-                     + (f", {round(day['pop'])}% chance of precipitation" if day.get("pop") else ""))
+        name = tr("Today") if i == 0 else i18n.day_name(datetime.fromtimestamp(day["t"] + off, tz=timezone.utc))
+        parts.append(tr("{0}: {1}, high {2}°, low {3}°", name, tr(weather.describe(day['code'])[0]), round(day['hi']), round(day['lo']))
+                     + (tr(", {0}% chance of precipitation", round(day['pop'])) if day.get("pop") else ""))
     return "      •      ".join(parts) + "      •      "

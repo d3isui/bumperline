@@ -58,6 +58,8 @@ ffmpeg that already comes with Jellyfin.
 - Sleep channels that turn the screen black while the sound plays on.
 - **Music channels** with music-video-style corner credits (artist, "title", album, label) and a Now Playing / Up Next ticker.
 - 33 music visualizers: 17 GPU showpieces (nebula, aurora, hyperspace, event horizon, fractal bloom…) and 16 classics (spectrum bars, VU meters, fire…), smooth on TV boxes, switchable on each TV, with auto-cycle.
+- **Speaks five languages**: English, Spanish, French, German and Japanese, on screen and in every page. The
+  channels follow the station language; each phone, TV and browser can pick its own for the pages.
 
 **📡 Watch anywhere**
 - Jellyfin and Emby Live TV with a full program guide (M3U + XMLTV), or HDHomeRun emulation for Plex and Channels DVR.

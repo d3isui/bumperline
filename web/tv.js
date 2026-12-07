@@ -1,10 +1,12 @@
+const LOC = (window.I18N && I18N.locale) || undefined;      // dates and times in the page's language
 /* Browser TV + phone remote.
    /tv     : watch channels here (mpegts.js), or cast them and use this page as the remote.
    /remote : remote control only - never plays video on the phone, just drives a Chromecast. */
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+const nm = (s) => `<span data-noi18n>${esc(s)}</span>`; // a user's name for something: never translated
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const fmt = (t) => new Date(t * 1000).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
 const REMOTE_ONLY = document.body.classList.contains("mode-remote");
 // running inside the Bumperline app on a Google TV / Android TV box: driven by the TV remote, no mouse or touch
 const APP = new URLSearchParams(location.search).has("app");
@@ -488,13 +490,13 @@ function drawBanner(ch, keepTimer) {
   const guideCh = ch.type === "guide";
   $("#banner").innerHTML = `<div class="bl"><div class="num">${esc(ch.number)}</div><div class="logo">${ch.logo_url ? `<img src="${ch.logo_url}" alt="${esc(ch.name)} logo" onerror="this.parentNode.remove()">` : ""}</div></div>
     <div style="min-width:0">
-      <div class="ch">${n || guideCh ? '<span class="tag">NOW</span>' : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(ch.name)}</span></div>
-      <div class="t">${esc(guideCh ? "Program Guide" : n ? n.title : "Off the air")}</div>
-      ${n && n.subtitle ? `<div class="s">${esc(n.subtitle)}</div>` : ""}
+      <div class="ch">${n || guideCh ? '<span class="tag">NOW</span>' : ""}<span style="overflow:hidden;text-overflow:ellipsis">${nm(ch.name)}</span></div>
+      <div class="t">${guideCh ? "Program Guide" : n ? nm(n.title) : "Off the air"}</div>
+      ${n && n.subtitle ? `<div class="s">${nm(n.subtitle)}</div>` : ""}
       ${n && !guideCh ? `<div class="pr"><span>${fmt(n.start)}</span><div class="bar"><div style="width:${pct}%"></div></div><span>${fmt(n.end)}</span></div>` : ""}
     </div>
-    <div class="br"><div class="clock">${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
-      ${nx && !guideCh ? `<div class="up"><small>UP NEXT</small><b>${esc(nx.title)}</b><span>${fmt(nx.start)}</span></div>` : ""}</div>`;
+    <div class="br"><div class="clock">${new Date().toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" })}</div>
+      ${nx && !guideCh ? `<div class="up"><small>UP NEXT</small><b>${nm(nx.title)}</b><span>${fmt(nx.start)}</span></div>` : ""}</div>`;
   $("#banner").classList.add("on");
   if (keepTimer) return;
   clearTimeout(bannerTimer);
@@ -536,16 +538,16 @@ function guideExtra(key) {
   if (key === "screen") { toggleGuide(false); screenOff(true, "guide row"); }
 }
 function renderGuide(follow = true) {
-  $("#gclock").textContent = new Date().toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  $("#gclock").textContent = new Date().toLocaleString(LOC, { weekday: "short", hour: "numeric", minute: "2-digit" });
   const tnow = Date.now() / 1000;
   const gpct = (n) => n && n.end > n.start ? Math.min(100, Math.max(0, (tnow - n.start) / (n.end - n.start) * 100)) : 0;
   $("#glist").innerHTML = channels.map((c, i) => `<div class="gi ${i === gsel ? "sel" : ""} ${i === idx ? "cur" : ""}" data-i="${i}">
     <div class="n">${esc(c.number)}</div><img src="${c.logo_url}" alt="">
-    <div class="now"><b>${i === idx ? '<i class="tag">WATCHING</i>' : ""}${isBlocked(c) ? ic("lock") : ""}<span>${esc(c.type === "guide" ? "Program Guide" : c.now ? c.now.title : "—")}</span></b>
-      ${c.now && c.type !== "guide" ? `<div class="gbar"><i style="width:${gpct(c.now).toFixed(1)}%"></i></div>` : ""}<small>${esc(c.name)}${c.now ? " · until " + fmt(c.now.end) : ""}</small></div>
-    <div class="nx">${c.next ? `<small>NEXT </small><b>${esc(c.next.title)}</b><small> ${fmt(c.next.start)}</small>` : ""}</div></div>`).join("") +
+    <div class="now"><b>${i === idx ? '<i class="tag">WATCHING</i>' : ""}${isBlocked(c) ? ic("lock") : ""}${c.type === "guide" ? "<span>Program Guide</span>" : `<span data-noi18n>${esc(c.now ? c.now.title : "—")}</span>`}</b>
+      ${c.now && c.type !== "guide" ? `<div class="gbar"><i style="width:${gpct(c.now).toFixed(1)}%"></i></div>` : ""}<small>${nm(c.name)}${c.now ? ` · <span>until ${fmt(c.now.end)}</span>` : ""}</small></div>
+    <div class="nx">${c.next ? `<small>NEXT </small><b data-noi18n>${esc(c.next.title)}</b><small> ${fmt(c.next.start)}</small>` : ""}</div></div>`).join("") +
     guideExtras().map((key, k) => `<div class="gi ${gsel === channels.length + k ? "sel" : ""}" data-x="${key}">` + (key === "profile"
-      ? `<div class="n"><img class="pav" src="${esc(prof.avatar_url)}" alt=""></div><div></div><div><b>${esc(prof.name)}</b><small>Switch profile or edit this one</small></div><div></div></div>`
+      ? `<div class="n"><img class="pav" src="${esc(prof.avatar_url)}" alt=""></div><div></div><div><b>${pname(prof)}</b><small>Switch profile or edit this one</small></div><div></div></div>`
       : key === "screen"
       ? `<div class="n">${ic("moon")}</div><div></div><div><b>Turn the screen off</b><small>The picture goes black, the sound keeps playing. Any button brings it back.</small></div><div></div></div>`
       : `<div class="n">${ic("settings")}</div><div></div><div><b>Switch server</b><small>Connect this TV to a different ${esc((window.BRAND && window.BRAND.short) || "Bumperline")} server</small></div><div></div></div>`)).join("");
@@ -557,6 +559,9 @@ function renderGuide(follow = true) {
   const sel = $(".gi.sel"); if (sel && follow) sel.scrollIntoView({ block: "nearest" });
 }
 $("#gclose").onclick = () => toggleGuide(false);
+// language: this device's choice (the guide's header on the TV page, the bottom of the remote)
+if ($("#glang")) { $("#glang").innerHTML = languageMenu("glangsel", "langsel"); wireLanguageMenu("glangsel"); }
+if ($("#rlang")) { $("#rlang").innerHTML = languageMenu("rlangsel", "langsel"); wireLanguageMenu("rlangsel"); }
 
 // ---------------------------------------------------------------- input
 function action(a) {
@@ -655,6 +660,7 @@ window.tvSuspend = () => { stopLocal(); };
 window.tvResume = () => { if (on && !castDev) tune(idx); };
 
 document.addEventListener("keydown", (e) => {
+  if (e.target && e.target.classList && e.target.classList.contains("langsel") && e.key !== "Escape") return;   // choosing a language
   if (!on) { if ($("#power").classList.contains("on")) powerOn(); return; }
   if (whoOpen()) return whoKey(e);
   if (dark) {     // volume still works in the dark; anything else just brings the picture back
@@ -923,7 +929,7 @@ function drawSkip() {
   const lbl = skipInfo && skipInfo.mode === "limited" ? `Skip · ${skipInfo.left}` : "Skip";
   $("#skiplbl").textContent = lbl; $("#rskip span").textContent = lbl;
 }
-const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
 async function doSkip() {
   const ch = tvChannel(); if (!ch) return;
   if (ch.type === "guide" || ch.type === "weather") return note("There's nothing to skip on this channel");

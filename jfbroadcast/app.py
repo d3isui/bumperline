@@ -60,6 +60,8 @@ class App:
         self.media = MediaHub(self.store, self.ffmpeg_path)      # Jellyfin, Emby and Plex
         self.sched.media = self.media
         self.sessions = Sessions(self)
+        from . import i18n
+        i18n.set_station(lambda: self.store.settings.get("language") or "en")
         self.hls = HLSManager(self)
         self.cast = CastManager(self)
         self.lock = ChannelLock(self.store)

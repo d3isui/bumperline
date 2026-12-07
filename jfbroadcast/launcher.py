@@ -577,8 +577,16 @@ class Supervisor:
                         html = (WEB / "panel.html").read_text("utf-8")
                     except OSError:
                         html = "<h1>web/panel.html is missing</h1>"
-                    return self.send(200, html.replace("%%TOKEN%%", sup.token).replace("%%VERSION%%", __version__),
+                    from . import i18n
+                    cookie = next((urllib.parse.unquote(p.strip().partition("=")[2]) for p in (self.headers.get("Cookie") or "").split(";")
+                                   if p.strip().startswith("bumperline_lang=")), "")
+                    lang, choice, browser = i18n.choose(cookie, self.headers.get("Accept-Language"))
+                    data = json.dumps(i18n.page_data(lang, choice, browser), ensure_ascii=False).replace("</", "<\\/")
+                    return self.send(200, html.replace("%%TOKEN%%", sup.token).replace("%%VERSION%%", __version__)
+                                     .replace("%%I18N%%", data).replace('<html lang="en">', f'<html lang="{lang}">'),
                                      "text/html; charset=utf-8")
+                if url.path == "/i18n.js":
+                    return self.send(200, (WEB / "i18n.js").read_bytes(), "text/javascript; charset=utf-8")
                 if url.path in ("/icon.png", "/mark.png"):
                     p = WEB / ("icon-192.png" if url.path == "/icon.png" else "brand/mark.png")
                     return self.send(200, p.read_bytes() if p.is_file() else b"", "image/png")

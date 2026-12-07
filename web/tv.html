@@ -12,7 +12,8 @@
   <link rel="icon" href="/favicon.png?v=%%BRANDV%%" type="image/png">
   <link rel="apple-touch-icon" href="/static/icon-192.png?v=%%BRANDV%%">
   <title>%%TITLE%% — %%BRAND%%</title>
-  <script>window.BRAND = %%BRANDJSON%%;</script>
+  <script>window.BRAND = %%BRANDJSON%%; window.I18N = %%I18N%%;</script>
+  <script src="/static/i18n.js"></script>
   <style>
     :root { --line: #5b7be0; --yellow: #ffd23f; --sub: #bfdbfe; --tvtext: #fff; --tvp: #0b1a4a; --tvp-a: #0b1a4acc; --tvh: #1e3a8a;
       --tvhi: #2b4bc7; --tvbg: #08123af2; --tvgrad: radial-gradient(circle at 50% 0%, #1e3a8a, #050a1f 70%);
@@ -97,6 +98,9 @@
     #guide header { display: flex; align-items: center; padding: 12px 16px; background: var(--tvh); font-weight: 800; font-size: 20px; color: var(--yellow); gap: 12px; }
     #guide header span { color: var(--tvtext); font-weight: 600; font-size: 15px; }
     #guide header .hint { margin-left: auto; font-size: 13px; color: var(--sub); font-weight: 500; }
+    .langsel { font: inherit; font-size: 13px; font-weight: 500; color: var(--tvtext); background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 5px 8px; max-width: 190px; }
+    .langsel option { color: #111; }
     #guide header #grelock { margin-left: auto; }
     #guide header #grelock + #gclose { margin-left: 8px; }
     #guide header button { margin-left: auto; background: var(--tvp); border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; }
@@ -213,7 +217,8 @@
     #who .av img { width: 100%; height: 100%; object-fit: cover; display: block; }
     #who .av.big { width: clamp(90px, 16vh, 140px); }
     .ptile:hover .av, .ptile:focus .av { border-color: var(--yellow); transform: scale(1.07); box-shadow: 0 0 24px #ffd23f55; }
-    .ptile b { font-size: clamp(15px, 2.4vh, 22px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ptile b { font-size: clamp(15px, 2.4vh, 22px); max-width: 100%; overflow: hidden; text-align: center; line-height: 1.2;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }   /* "Profil hinzufügen" fits on two lines */
     .ptile small { color: var(--sub); font-size: 13px; min-height: 1.3em; display: flex; gap: 4px; align-items: center; }
     .ptile.add .av { border: 3px dashed var(--line); color: var(--sub); font-size: clamp(40px, 6vh, 60px); }
     .ptile.add:focus .av, .ptile.add:hover .av { border-style: solid; }
@@ -480,7 +485,7 @@
   <div id="blackout" aria-hidden="true"><div class="hint">🌙 Screen off · the sound keeps playing<br><span id="wakehint">Press any button to turn the picture back on</span></div></div>
   <div id="guide"><header>GUIDE <span id="gclock"></span><button id="gprof" class="profbtn" style="display:none" title="Switch or edit profile"></button><span class="hint">↑↓ choose · Enter tune · G close</span>
     <button id="grelock" class="lockbtn" style="display:none" title="Lock the locked channels again">🔒 Lock</button>
-    <button id="gclose" aria-label="Close guide">Close</button></header><div id="glist"></div></div>
+    <span id="glang"></span><button id="gclose" aria-label="Close guide">Close</button></header><div id="glist"></div></div>
 
   <div id="controls">
     <button data-a="down" aria-label="Channel down"><i data-ic="down"></i><span>Ch −</span></button>
@@ -536,6 +541,7 @@
     <img src="/brand/wordmark.png?v=%%BRANDV%%" alt="%%BRAND%%" class="brandart" style="width:180px;margin:6px auto 0;opacity:.55;display:block">
     <div class="hintline">Channel changes take a few seconds to show up on the TV.
       <a href="#" id="rrelock" style="display:none;color:var(--sub);margin-left:6px">🔒 Lock channels again</a></div>
+    <div class="hintline" id="rlang"></div>
   </div></div>
 
   <div id="lock"><div class="box">

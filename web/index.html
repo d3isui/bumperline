@@ -6,7 +6,8 @@
   <link rel="apple-touch-icon" href="/static/icon-192.png?v=%%BRANDV%%">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>%%BRAND%%</title>
-  <script>window.BRAND = %%BRANDJSON%%;</script>
+  <script>window.BRAND = %%BRANDJSON%%; window.I18N = %%I18N%%;</script>
+  <script src="/static/i18n.js"></script>
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/theme.css" id="themecss">
   <script src="/static/icons.js"></script>
@@ -35,6 +36,7 @@
       <div class="health" id="health" aria-live="polite"></div>
       <a class="btn primary block" href="/tv" target="_blank" data-ic="play">Watch TV</a>
       <a class="btn block" href="/remote" target="_blank" title="Phone remote for casting" data-ic="phone">Phone remote</a>
+      <div class="langbox" id="langbox"></div>
       <span id="ver" class="ver" title="App version"></span>
     </div>
   </header>

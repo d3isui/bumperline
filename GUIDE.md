@@ -55,6 +55,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
   - [Theme builder](#theme-builder)
   - [Fonts](#fonts)
   - [Branding](#branding)
+  - [Languages](#languages)
 - [Settings reference](#settings-reference)
 - [Backup and restore](#backup-and-restore)
 - [Performance](#performance)
@@ -1709,6 +1710,36 @@ Changes show up right away, including on the guide and weather channels while th
 Bumperline default** removes your logos and name. Uploaded files live in `data/brand/`; the Bumperline originals in
 `web/brand/` are never changed.
 
+### Languages
+
+Bumperline speaks **English, Spanish, French, German and Japanese**. There are two separate choices:
+
+- **What's drawn on the channels** (the guide and weather channels, Up Next and Please Stand By cards, the "Now On"
+  label, dates and times on screen) follows the **station language**: **Settings → Station → Language on the
+  channels**. Every TV, app and Jellyfin viewer sees the same picture, so there's one language for it. Japanese text
+  uses the bundled Maru Gothic font, so it shows up even with an English-only font picked.
+- **The pages themselves** (this admin page, the TV page, the phone remote and the control panel) follow each
+  device's browser language. To pick a different one, use the language menu at the bottom left of the admin page, in
+  the guide's header on the TV page, at the bottom of the remote, or at the top right of the control panel. The
+  choice is remembered on that device only.
+
+Your own names are never translated: channel, show, profile, bumper and block names stay exactly as you typed them.
+The built-in text bumpers ("and now, back to {show}.") are in English in every language for now; write your own in
+the [bumper library](#the-bumper-library) for another language.
+
+Clocks keep the format each channel picks (**12-hour** or **24-hour**). In French and German you'll usually want
+**24-hour** under **Appearance → On-screen graphics → Clock**.
+
+**Adding or fixing a translation.** Each language is one file, `web/i18n/<code>.json`, mapping the English text to
+the translation (`{0}`, `{1}`… stand for numbers and names that change; keep them, and keep any `<b>`, `<code>` or
+`<a>` tags). Two scripts help:
+
+- `python scripts/i18n/collect.py http://localhost:8420 > lines.json` visits every page and lists the English text it
+  shows. With `--lang fr` it lists only what `fr.json` doesn't have yet.
+- `python scripts/i18n/scan.py > scanned.json` finds the text in the source code, including messages pages only show now and then.
+
+A new language also needs an entry in `LANGS` and `LOCALES` in `jfbroadcast/i18n.py`. Pull requests are welcome.
+
 ---
 
 ## Settings reference
@@ -1736,6 +1767,8 @@ Bumperline default** removes your logos and name. Uploaded files live in `data/b
 - **Days of schedule to plan ahead** (3 by default). Upcoming [marathons](#marathons) are always planned, even beyond
   this.
 - **Guide data hours (XMLTV)**: how far ahead Jellyfin's guide gets listings.
+- **Language on the channels**: what the guide and weather channels, Up Next cards and other on-screen text
+  are written in. See [Languages](#languages).
 - **Re-scan libraries every (hours)**: how often each channel's list of items is refreshed from its folders and media
   servers. The refresh runs in the background; channels keep playing from the last list meanwhile.
 - **Stop a channel after nobody watches for (s)**: how long an unwatched channel keeps encoding before it stops.
