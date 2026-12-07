@@ -145,6 +145,17 @@ def _jdk_bins():
                 seen.add(k)
                 out.append(Path(d))
 
+    def reg_text(key, name):
+        """A registry value that's a folder or a list of them, else None. JDK installers keep flags (numbers) beside
+        the paths: the Adoptium and Microsoft MSIs store JavaHome = 1 under ...hotspot/MSI for "set JAVA_HOME"."""
+        try:
+            val, kind = winreg.QueryValueEx(key, name)
+        except OSError:
+            return None
+        if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(val, str) or not val.strip():
+            return None
+        return os.path.expandvars(val) if kind == winreg.REG_EXPAND_SZ or "%" in val else val
+
     exe = "javac.exe" if os.name == "nt" else "javac"
     w = shutil.which("javac")
     if w:
@@ -159,9 +170,8 @@ def _jdk_bins():
                 try:
                     with winreg.OpenKey(hive, key) as k:
                         for name in ("JAVA_HOME", "Path"):
-                            try:
-                                val = os.path.expandvars(winreg.QueryValueEx(k, name)[0])
-                            except OSError:
+                            val = reg_text(k, name)
+                            if val is None:
                                 continue
                             if name == "JAVA_HOME":
                                 add(Path(val) / "bin")
@@ -180,16 +190,17 @@ def _jdk_bins():
                                 try:
                                     with winreg.OpenKey(k, leaf) as kk:
                                         for name in ("JavaHome", "Path"):
-                                            try:
-                                                add(Path(winreg.QueryValueEx(kk, name)[0]) / "bin")
-                                            except OSError:
-                                                pass
+                                            val = reg_text(kk, name)
+                                            if val:
+                                                add(Path(val) / "bin")
                                 except OSError:
                                     pass
                 except OSError:
                     pass
         except ImportError:
             pass
+        except Exception as e:           # (something else odd in the registry: look in the usual folders instead)
+            log.warning("couldn't read the Java installs from the registry: %s", e)
         roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")] + [r"C:\Program Files"]
         pats = ["Java/jdk*", "Eclipse Adoptium/jdk*", "Microsoft/jdk*", "Zulu/zulu*", "Amazon Corretto/jdk*", "BellSoft/LibericaJDK*",
                 "Programs/Eclipse Adoptium/jdk*", "Programs/Java/jdk*"]
@@ -475,7 +486,11 @@ class Updater:
         rb = self.rollback_info()
         apk = WEB_APK.is_file() and apk_version(WEB_APK)
         src = source_app_version()
-        env, missing, jdk, tools_missing = build_tools()
+        try:
+            env, missing, jdk, tools_missing = build_tools()
+        except Exception as e:           # (the TV app section says so; the rest of the Updates panel still works)
+            log.exception("couldn't check the TV app build tools")
+            missing, jdk, tools_missing = [f"a check of this computer's build tools failed ({e})"], None, True
         return {
             "version": __version__, "latest": lt or None, "available": bool(self.available()),
             "checked": self.state.get("checked"), "error": self.state.get("error") or "",
