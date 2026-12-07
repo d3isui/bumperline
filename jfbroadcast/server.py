@@ -1,6 +1,7 @@
 """HTTP server: admin API + UI, the TV web player, live streams, M3U/XMLTV and HDHomeRun endpoints."""
 import base64
 import hashlib
+import io
 import json
 import logging
 import mimetypes
@@ -8,6 +9,7 @@ import os
 import queue
 import re
 import sys
+import random
 import subprocess
 import threading
 import time
@@ -992,6 +994,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(403, "This channel isn't on your profile")
         if m.group(1) == "stats" and method == "GET":
             return self.tv_stats(ch)
+        if ch.get("type") == "pictures" and m.group(1) == "skip" and method == "POST":
+            def do():                          # new pictures now, and the next song
+                s = app.sessions.active.get(ch["id"])
+                if s and hasattr(s, "skip"):
+                    s.skip()
+                return "pictures"
+            try:
+                skipped, status = app.skips.use(prof, do)
+            except SkipRefused as e:
+                return self.json({"error": str(e), "skip": app.skips.status(prof)}, e.status)
+            return self.json({"skipped": skipped, "skip": status})
         if ch.get("type") in epg.SPECIAL:
             return self.error(400, "There's nothing to skip on this channel." if m.group(1) == "skip"
                               else "This channel has no subtitles.")
@@ -1377,6 +1390,20 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             progs = epg.weather_entries(self.app, ch, now, now + 7200)
             out["now"], out["next"] = entry_json(progs[0]), entry_json(progs[1]) if len(progs) > 1 else None
+        elif deep and ch.get("type") == "pictures":
+            from . import pictures as PX
+            now = time.time()
+            progs = epg.pictures_entries(self.app, ch, now, now + 7200)
+            out["now"], out["next"] = entry_json(progs[0]), entry_json(progs[1]) if len(progs) > 1 else None
+            s = self.app.sessions.active.get(ch["id"])
+            cur = s.now() if s and hasattr(s, "now") else {}
+            if cur.get("item") and out["now"]:        # what's on screen now: where the picture is from, and the song
+                bits = [PX.caption_for(cur["item"], "folder_date")]
+                if cur.get("song"):
+                    bits.append("♪ " + os.path.splitext(os.path.basename(cur["song"][0]))[0])
+                out["now"]["subtitle"] = " · ".join(b for b in bits if b)
+            elif out["now"]:
+                out["now"]["subtitle"] = progs[0]["i"].get("summary") or ""
         elif deep and ch.get("type") != "guide" and (self.app.media.any() or ch_uses_youtube(ch)):
             try:
                 now = time.time()
@@ -1465,8 +1492,35 @@ class Handler(BaseHTTPRequestHandler):
                 store.update_channel(cid, {"header_logo": dict(hl, file="",
                                                                mode="station" if hl.get("mode") == "custom" else hl.get("mode"))})
                 return self.json({"ok": True})
+        if action == "pictures" and method == "GET":         # pictures channel: what its folders hold
+            from . import pictures as PX
+            cfg = PX.config(ch)
+            items = app.pictures.items(cfg, wait=bool(qs.get("wait")))
+            st = app.pictures.status(cfg)
+            dates = sorted(i[2] for i in items if i[2])
+            sample = random.sample(items, min(12, len(items))) if len(items) > 12 else list(items)
+            per = {p: sum(1 for i in items if i[0] == p or i[0].startswith(p.rstrip("/\\") + os.sep)) for p in cfg["paths"]}
+            return self.json({"count": len(items), "missing": st["missing"], "busy": st["busy"], "per_path": per,
+                              "dated": len(dates), "oldest": dates[0] if dates else None, "newest": dates[-1] if dates else None,
+                              "sample": [i[0] for i in sample]})
+        if action == "picture_thumb" and method == "GET":    # a small copy of one of its pictures (for the admin page)
+            from . import pictures as PX
+            from PIL import Image, ImageOps
+            path = qs.get("path") or ""
+            if path not in {i[0] for i in app.pictures.items(PX.config(ch))}:
+                return self.error(404, "not one of this channel's pictures")
+            try:
+                with Image.open(path) as im:
+                    im.draft("RGB", (480, 480))
+                    im = ImageOps.exif_transpose(im).convert("RGB")
+                    im.thumbnail((320, 240))
+                    buf = io.BytesIO()
+                    im.save(buf, "JPEG", quality=80)
+            except Exception as e:
+                return self.error(500, str(e))
+            return self.send(200, buf.getvalue(), "image/jpeg", {"Cache-Control": "max-age=3600"})
         if action == "breakdown" and method == "GET":
-            if ch.get("type") in ("guide", "weather"):
+            if ch.get("type") in epg.SPECIAL:
                 return self.json({"groups": []})
             return self.json(sched.breakdown(ch))
         if action == "export" and method == "GET":
@@ -1478,13 +1532,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(doc, indent=1), "application/json", {
                 "Content-Disposition": f'attachment; filename="{channelshare.file_name(doc)}"', "Cache-Control": "no-store"})
         if action == "skip" and method == "POST":
-            if ch.get("type") in ("guide", "weather"):
+            if ch.get("type") == "pictures":           # new pictures now, and the next song
+                s = app.sessions.active.get(cid)
+                if s and hasattr(s, "skip"):
+                    s.skip()
+                return self.json(dict(self.channel_summary(store.channel(cid)), skipped="pictures"))
+            if ch.get("type") in epg.SPECIAL:
                 return self.error(400, "nothing to skip on this channel")
             skipped = sched.skip(ch)
             app.sessions.reload(cid)
             return self.json(dict(self.channel_summary(store.channel(cid)), skipped=skipped))
         if action == "slots" and method == "GET":         # time slots: what each found, and its next airings
-            if ch.get("type") in ("guide", "weather"):
+            if ch.get("type") in epg.SPECIAL:
                 return self.json([])
             return self.json(sched.slots_info(ch))
         m = re.fullmatch(r"slots/([^/]+)/next", action or "")
@@ -1801,6 +1860,21 @@ and Android asks you to confirm.</p>
                                    (ch.get("clock") or {}).get("format", "12h"), header=app.header_logo(ch),
                                    layout=ch.get("guide_header"))
             return self.send(200, pv.jpeg(img, None), "image/jpeg")
+        if ch.get("type") == "pictures":    # a pictures channel: one of its pictures, with the caption, logo and clock
+            from . import pictures as PX
+            import tempfile
+            cfg = PX.config(ch)
+            items = app.pictures.items(cfg, wait=True)
+            if items:
+                it = PX.order(items, cfg["order"])[0] if cfg["order"] != "shuffle" else random.choice(items)
+                img = PX.prepare(it[0], app.store.data_dir / "cache" / "pictures" / "img", b.W, b.H, cfg["fit"], False)
+                with tempfile.TemporaryDirectory() as wd:
+                    cmd, _ = b.slideshow(ch, [{"img": img, "frames": 1, "caption": PX.caption_for(it, cfg["caption"])}],
+                                         logo_path=logo, caption_pos=cfg["caption_position"], work_dir=wd, preview=True)
+                    r = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=NO_WINDOW)
+                if r.returncode == 0 and r.stdout:
+                    return self.send(200, r.stdout, "image/jpeg")
+                log.info("pictures preview failed: %s", r.stderr.decode("utf-8", "replace")[-300:])
         if app.media.any() or ch_uses_youtube(ch):
             try:
                 _, e = app.sched.entry_at(ch, now)

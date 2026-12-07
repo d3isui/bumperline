@@ -74,6 +74,8 @@ class App:
         from .updater import Updater
         self.updater = Updater(self)
         self.weather = WeatherService(self)
+        from .pictures import Library
+        self.pictures = Library(self.store.data_dir)      # pictures channels: what their folders hold
         self.adsplit = AdSplitter(self)
         self.sched.splitter = self.adsplit
         self._fonts = (None, None)
@@ -470,7 +472,7 @@ class App:
         while not self.stop_evt.is_set():
             have_media = self.media.any()
             for ch in self.store.channels():
-                if ch.get("type") in ("guide", "weather") or not ch.get("enabled", True):
+                if ch.get("type") in ("guide", "weather", "pictures") or not ch.get("enabled", True):
                     continue
                 if not (have_media or channel_uses_youtube(ch)):      # nothing it could play
                     continue

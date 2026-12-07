@@ -1,6 +1,7 @@
 """Builds ffmpeg command lines. Every segment of a channel is encoded with identical parameters so the
 MPEG-TS pieces can be glued into one continuous broadcast."""
 import os
+from pathlib import Path
 import subprocess
 import re
 import random
@@ -221,7 +222,7 @@ class Builder:
         except (TypeError, ValueError):
             extra = 0.0
         if self.st.get("music_match_loudness", True):
-            target = loudness.NORMALIZED_LUFS if ch.get("normalize_audio") and ch.get("type") not in ("guide", "weather") \
+            target = loudness.NORMALIZED_LUFS if ch.get("normalize_audio") and ch.get("type") not in ("guide", "weather", "pictures") \
                 else loudness.TV_LUFS
             g = loudness.gain_db(path, target, extra)
         else:
@@ -601,6 +602,138 @@ class Builder:
             "-metadata", f"service_name={ch.get('name', 'Channel')}",
             "-output_ts_offset", f"{ts_offset:.3f}", "pipe:1"]
         return cmd
+
+    def slideshow(self, ch, clips, *, T=0.0, transitions=(), music=(), ts_offset=0.0, logo_path=None, fade_in=False,
+                  caption_pos="bottom-left", work_dir=None, preview=False):
+        """A stretch of a pictures channel (see pictures.py). clips: [{"img", "frames", "motion" (None or zoom/pan
+        from pictures.motion_for), "total" (frames the movement spans), "start" (frame of it to begin at), "caption"}].
+        transitions: xfade names between the clips (T seconds each; T = 0: cuts). music: [(file, start, seconds)].
+        Produces MPEG-TS on stdout, or one JPEG of the first picture if preview."""
+        st, W, H, fps = self.st, self.W, self.H, self.fps
+        pre, vtail, venc = encoder_args(st)
+        T = T if transitions and all(transitions) else 0.0
+        Tn = round(T * fps)
+        T = Tn / fps
+        if preview:
+            clips = clips[:1]
+        cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"] + (pre if not preview else [])
+        inputs = []                      # input index of each clip
+        n_in = 0
+
+        def add_clip(c):
+            nonlocal n_in
+            nonlocal cmd
+            if c.get("motion"):
+                cmd += ["-i", c["img"]]
+            else:
+                cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{c['frames'] / fps + 0.5:.3f}", "-i", c["img"]]
+            inputs.append(n_in)
+            n_in += 1
+        add_clip(clips[0])
+        if logo_path and os.path.isfile(logo_path):
+            cmd += ["-i", str(logo_path)]          # input 1: the overlay graph expects the logo there
+            n_in += 1
+        else:
+            logo_path = None
+        for c in clips[1:]:
+            add_clip(c)
+        graph = []
+        for k, c in enumerate(clips):
+            fr = max(1, int(c["frames"]))
+            m = c.get("motion")
+            if m:
+                N = max(2, int(c.get("total") or fr))
+                p = f"(on+{int(c.get('start') or 0)})/{N - 1}"
+                z = f"{m['z0']:.4f}+({m['z1'] - m['z0']:.4f})*{p}"
+                x = f"(iw-iw/zoom)*({m['x0']:.3f}+({m['x1'] - m['x0']:.3f})*{p})"
+                y = f"(ih-ih/zoom)*({m['y0']:.3f}+({m['y1'] - m['y0']:.3f})*{p})"
+                f = f"zoompan=z='{z}':x='{x}':y='{y}':d={fr}:s={W}x{H}:fps={fps}"
+            else:
+                f = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,fps={fps},trim=end_frame={fr}"
+            graph.append(f"[{inputs[k]}:v]{f},setsar=1,format=yuv420p,settb=1/{fps},setpts=N/{fps}/TB[c{k}]")
+        # join them: transitions overlap the clips by T seconds; without, one after the other
+        starts, t, cur = [0.0], clips[0]["frames"] / fps, "c0"
+        if len(clips) > 1 and Tn:
+            for k in range(1, len(clips)):
+                off = t - T
+                starts.append(off)
+                graph.append(f"[{cur}][c{k}]xfade=transition={transitions[k - 1]}:duration={T:.4f}:offset={off:.4f}[x{k}]")
+                cur, t = f"x{k}", off + clips[k]["frames"] / fps
+        elif len(clips) > 1:
+            for k in range(1, len(clips)):
+                starts.append(t)
+                t += clips[k]["frames"] / fps
+            graph.append("".join(f"[c{k}]" for k in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0[x]")
+            cur = "x"
+        duration = t
+        # captions: while each picture is on screen by itself, fading in and out
+        texts = []
+        for k, c in enumerate(clips):
+            cap = (c.get("caption") or "").strip()
+            if not cap or not work_dir:
+                continue
+            a = starts[k] + (T if k else 0) + (0 if preview else 0.25)
+            b = starts[k] + clips[k]["frames"] / fps - (T if k < len(clips) - 1 else 0) - 0.1
+            if preview:
+                a, b = 0, 99
+            if b - a < 1.2:
+                continue
+            tf = Path(work_dir) / f"cap{k}.txt"
+            tf.write_text(cap, encoding="utf-8")
+            fs = max(14, int(H * 0.04))
+            m_ = round(H * 0.06)
+            font = self.fonts.path_for(cap, True) if self.fonts else None
+            if not font:
+                continue
+            x = {"left": str(m_), "right": f"w-tw-{m_}", "center": "(w-tw)/2"}[
+                "left" if "left" in caption_pos else "right" if "right" in caption_pos else "center"]
+            y = f"{m_}" if caption_pos.startswith("top") else f"h-th-{m_}"
+            fade = 0.5
+            alpha = f"if(lt(t,{a + fade:.2f}),(t-{a:.2f})/{fade},if(gt(t,{b - fade:.2f}),({b:.2f}-t)/{fade},1))"
+            timing = "" if preview else f":enable={esc(f'between(t,{a:.2f},{b:.2f})')}:alpha={esc(alpha)}"
+            texts.append(f"drawtext=fontfile={esc(font)}:textfile={esc(str(tf))}:expansion=none:fontsize={fs}"
+                         f":fontcolor=white:shadowcolor=black@0.7:shadowx=2:shadowy=2:box=1:boxcolor=black@0.35"
+                         f":boxborderw={fs // 2}:x={x}:y={y}{timing}")
+        post = []
+        if fade_in and not preview:
+            post.append("fade=t=in:st=0:d=0.8")
+        post += texts
+        if post:
+            graph.append(f"[{cur}]" + ",".join(post) + "[cap]")
+            cur = "cap"
+        ov, cur, _ = self._overlay_graph(ch, cur, logo_path)
+        graph += ov
+        graph.append(f"[{cur}]format=yuv420p,{TAGS}{'' if preview else vtail}[v]")
+        if preview:
+            cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg",
+                    "-q:v", "3", "pipe:1"]
+            return cmd, duration
+        # sound: the pieces of music one after another, each at its loudness-matched level; silence without music
+        pieces = [x for x in music if x[2] > 0.05]
+        alabels = []
+        for k, (f, ss, ln) in enumerate(pieces):
+            cmd += (["-ss", f"{ss:.3f}"] if ss > 0.05 else []) + ["-t", f"{ln + 0.2:.3f}", "-i", f]
+            fadein = ",afade=t=in:d=1.0" if k == 0 and ss > 0.5 else ""
+            graph.append(f"[{n_in}:a]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                         f"atrim=0:{ln:.3f},asetpts=N/SR/TB{self.music_af(ch, f)}{fadein}[m{k}]")
+            alabels.append(f"[m{k}]")
+            n_in += 1
+        if alabels:
+            graph.append("".join(alabels) + f"concat=n={len(alabels)}:v=0:a=1,apad[am]")
+            a_in = "am"
+        else:
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            a_in = f"{n_in}:a"
+            n_in += 1
+        graph.append(f"[{a_in}]aresample=48000:async=1:first_pts=0,"
+                     f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]")
+        cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}"] + venc + [
+            "-c:a", "aac", "-b:a", f"{int(st.get('audio_bitrate_kbps') or 192)}k", "-ar", "48000", "-ac", "2",
+            "-max_muxing_queue_size", "4096", "-flush_packets", "1",
+            "-f", "mpegts", "-mpegts_service_id", "1", "-metadata", f"service_provider={branding.name()}",
+            "-metadata", f"service_name={ch.get('name', 'Channel')}",
+            "-output_ts_offset", f"{ts_offset:.3f}", "pipe:1"]
+        return cmd, duration
 
     def weather(self, ch, crawl_file=None, crawl_font=None, crawl_y=0, crawl_x0=0, crawl_size=24, crawl_color="white",
                 crawl_speed=110, label=None, label_color="black", label_box="yellow", band=None, band_color="black",

@@ -273,10 +273,16 @@ async function showChannels() {
         <a class="startopt" href="#/settings/folders"><b>📁 Folders of videos</b><span>Video files on this computer, a network share or a web server. No media server needed.</span></a>
         <a class="startopt" id="start_yt" href="#/channels" role="button"><b>▶ YouTube</b><span>Channels and playlists from YouTube. Nothing to set up.</span></a>
         <a class="startopt" href="#/settings/servers"><b>🖥 Jellyfin, Emby or Plex</b><span>The libraries of a media server you already have.</span></a>
+        <a class="startopt" id="start_px" href="#/channels" role="button"><b>🖼 Pictures</b><span>A slideshow of your photos, with music. Just point it at a folder.</span></a>
       </div></div>`;
     $("#start_yt").onclick = async (e) => {
       e.preventDefault();
       const ch = await api("POST", "channels", { name: "New Channel" });
+      location.hash = "#/channel/" + ch.id;
+    };
+    $("#start_px").onclick = async (e) => {
+      e.preventDefault();
+      const ch = await api("POST", "channels", { name: "Pictures", type: "pictures" });
       location.hash = "#/channel/" + ch.id;
     };
     return;
@@ -305,7 +311,7 @@ async function showChannels() {
     const viewers = chans.reduce((n, c) => n + (c.session ? c.session.viewers || 0 : 0), 0);
     const watching = chans.filter((c) => c.session && c.session.viewers > 0).length;
     const slow = chans.filter((c) => c.session && c.session.speed && c.session.speed < 0.95).length;
-    const broken = chans.filter((c) => c.enabled && c.type !== "guide" && c.type !== "weather" && !c.now).length;
+    const broken = chans.filter((c) => c.enabled && !["guide", "weather", "pictures"].includes(c.type) && !c.now).length;
     $("#cstats").innerHTML = `
       <div class="stat">${ic("tv")}<div><div class="v">${on} <span class="sub">of ${chans.length}</span></div><div class="l">On the air</div></div></div>
       <div class="stat ${viewers ? "live" : ""}">${ic("eye")}<div><div class="v">${viewers}</div><div class="l">${viewers === 1 ? "Viewer" : "Viewers"} now${watching ? ` · ${watching} channel${watching > 1 ? "s" : ""}` : ""}</div></div></div>
@@ -319,6 +325,7 @@ async function showChannels() {
       view.innerHTML = `<div class="pagehead"><h1>Channels</h1>
         <input type="file" id="imp_file" accept=".json,application/json" style="display:none">
         <button class="btn" id="imp" title="Add a channel someone shared with you">${ic("upload")} Import</button>
+        <button class="btn" id="newpx" title="A slideshow of photos from folders, with music">🖼 Pictures channel</button>
         <button class="btn primary" id="new">${ic("plus")} New channel</button></div>
         <div class="stats" id="cstats"></div>
         <div class="filterbar"><label class="search">${ic("search")}<input type="search" id="csearch" placeholder="Find a channel or show" aria-label="Find a channel or show" value="${esc(chanSearch)}"></label>
@@ -328,6 +335,10 @@ async function showChannels() {
       $("#imp_file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importDialog(f); };
       $("#new").onclick = async () => {
         const ch = await api("POST", "channels", { name: "New Channel" });
+        location.hash = "#/channel/" + ch.id;
+      };
+      $("#newpx").onclick = async () => {
+        const ch = await api("POST", "channels", { name: "Pictures", type: "pictures" });
         location.hash = "#/channel/" + ch.id;
       };
       $("#csearch").oninput = (e) => { chanSearch = e.target.value; drawGrid(); };
@@ -345,6 +356,7 @@ function card(c) {
   const live = c.session && c.session.viewers > 0;
   let body;
   if (c.type === "guide") body = `<div class="now">Program guide</div><div class="sub">Scrolls through what's on every channel${c.music_path ? ", with music" : ""}.</div>`;
+  else if (c.type === "pictures") body = `<div class="now">🖼 ${esc(c.now && c.now.subtitle ? c.now.subtitle : "Pictures")}</div><div class="sub">A slideshow of your pictures${c.music_path ? ", with music" : ""}.</div>`;
   else if (c.type === "weather") body = `<div class="now">🌤 ${esc(c.now ? c.now.subtitle : "Local weather")}</div><div class="sub">Forecast, radar and alerts${c.music_path ? ", with music" : ""}.</div>`;
   else if (now) body = `<div><div class="now">${nm(now.title)}</div><div class="sub">${nm(now.subtitle || "")}</div></div>
       <div class="progress" role="progressbar" aria-label="How far into this show" aria-valuemin="0" aria-valuemax="100"><div></div></div>
@@ -356,7 +368,7 @@ function card(c) {
   return `<article class="card chan${c.enabled ? "" : " off"}">
     <div class="head"><img class="logo" src="${c.logo_url}&s=160" alt="" width="64" height="48" decoding="async" loading="lazy">
       <div style="flex:1;min-width:0"><div class="num">CH ${esc(c.number)}</div><div class="name" title="${esc(c.name)}">${nm(c.name)}</div>
-      <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : ""}
+      <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : c.type === "pictures" ? '<span class="badge">Pictures</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}
       ${(c.music || {}).enabled ? '<span class="badge">🎵 Music</span>' : ""}
       ${c.enabled ? "" : '<span class="badge off">Off the air</span>'}${live ? `<button class="badge live" data-viewers="${c.id}" data-name="${label}" title="Who's watching?"><span class="dot live" style="width:7px;height:7px;box-shadow:none"></span> ${c.session.viewers} watching</button>` : ""}${pool}</div></div></div>
@@ -571,6 +583,13 @@ async function showChannel(id) {
   const chTheme = () => TH.themes.find((t) => t.id === ($("#theme")?.value || stationTheme)) || TH.themes[0];
   const weather = ch.type === "weather";
   const guide = ch.type === "guide" || weather;      // channels drawn live instead of playing a schedule
+  const pictures = ch.type === "pictures";           // a slideshow of pictures from folders
+  const drawn = guide || pictures;                   // no schedule, commercials or bumpers
+  const PXC = ch.pictures || {}, pxPaths = [...(PXC.paths || [])];
+  let pxRefresh = null;
+  const PX_TRANS = [["fade", "Crossfade"], ["fadeblack", "Fade through black"], ["fadewhite", "Fade through white"], ["dissolve", "Dissolve"],
+    ["slide", "Slide"], ["smooth", "Soft wipe"], ["wipe", "Wipe"], ["circle", "Circle"], ["radial", "Clock wipe"], ["zoom", "Zoom in"],
+    ["blur", "Blur"], ["pixelize", "Pixelate"], ["squeeze", "Squeeze"], ["gray", "Through grey"], ["random", "A different one each time"], ["cut", "None (cut)"]];
   const WX = ch.weather || {}, WXL = WX.location || {};
   const WX_SLIDES = [["current", "Current conditions"], ["hourly", "Next 12 hours"], ["daily", "7-day forecast"], ["radar_local", "Local radar"],
     ["radar_regional", "Regional radar"], ["radar_future", "Future radar (forecast, US only)"], ["almanac", "Sun & moon"], ["alerts", "Weather alerts (only when there are any)"]];
@@ -593,7 +612,8 @@ async function showChannel(id) {
     <button class="btn" id="castbtn">Cast…</button>
     <span class="sub" id="unsaved" style="display:none;color:var(--accent)">Unsaved changes</span>
     <button class="btn primary" id="save">Save</button></div>
-  <div class="tabs" id="chtabs" role="tablist">${(guide ? [["appearance", "🎨 Appearance"], ["content", weather ? "🌤 Weather" : "📺 Guide"]]
+  <div class="tabs" id="chtabs" role="tablist">${(pictures ? [["content", "🖼 Pictures"], ["appearance", "🎨 Appearance"]]
+    : guide ? [["appearance", "🎨 Appearance"], ["content", weather ? "🌤 Weather" : "📺 Guide"]]
     : [["appearance", "🎨 Appearance"], ["scheduling", "📅 Scheduling"], ["commercials", "📢 Commercials"], ["bumpers", "✨ Bumpers"]])
     .map(([k, l]) => `<button class="tab" role="tab" data-tab="${k}">${l}</button>`).join("")}</div>
   <div class="editor">
@@ -602,7 +622,7 @@ async function showChannel(id) {
       <label class="f">Name<input type="text" id="name" value="${esc(ch.name)}"></label>
       <label class="f">Number<input type="number" id="number" step="0.1" value="${esc(ch.number)}"></label>
       <label class="f">Group (shown in Jellyfin)<input type="text" id="group" value="${esc(ch.group || "")}" placeholder="e.g. Kids"></label>
-      <label class="f">Type<select id="type"><option value="standard">Regular channel</option><option value="guide" ${ch.type === "guide" ? "selected" : ""}>Guide channel</option><option value="weather" ${weather ? "selected" : ""}>Weather channel</option></select></label>
+      <label class="f">Type<select id="type"><option value="standard">Regular channel</option><option value="guide" ${ch.type === "guide" ? "selected" : ""}>Guide channel</option><option value="weather" ${weather ? "selected" : ""}>Weather channel</option><option value="pictures" ${pictures ? "selected" : ""}>Pictures channel</option></select></label>
       <label class="check"><input type="checkbox" id="enabled" ${ch.enabled ? "checked" : ""}> On the air</label>
       <label class="check wide"><input type="checkbox" id="kids" ${ch.kids ? "checked" : ""}> 🧸 Kids channel: always watchable, even when the channel lock is on</label>
       ${guide ? "" : `<label class="f wide">🌙 Sleep channel: turn the screen off by itself (picture goes black, sound keeps playing)
@@ -619,9 +639,36 @@ async function showChannel(id) {
     </div>
     <div class="row" style="margin-top:14px;gap:8px"><button class="btn small" id="restart">Restart stream</button>
       <a class="btn small" href="/api/channels/${ch.id}/log" target="_blank">Log</a>
-      ${guide ? "" : `<button class="btn small" id="export_ch" title="Save this channel to a file you can share">⬇ Export channel</button>`}<span class="spacer"></span>
+      ${drawn ? "" : `<button class="btn small" id="export_ch" title="Save this channel to a file you can share">⬇ Export channel</button>`}<span class="spacer"></span>
       <button class="btn small danger" id="delete">Delete channel</button></div></div>
-    ${weather ? `<div class="card" data-tab="content"><h2>🌤 Weather channel</h2><div class="form">
+    ${pictures ? `<div class="card" data-tab="content"><h2>🖼 Pictures</h2>
+      <p class="sub" style="margin-top:0">A slideshow of photos from folders on the computer ${esc(BRAND.short || BRAND.name)} runs on, with music if you like.
+        Phone photos are turned the right way up; HEIC, RAW and videos are left out.</p>
+      <h3>Where the pictures are</h3>
+      <div id="px_paths" class="chips" style="margin-bottom:8px"></div>
+      <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" id="px_add_path" style="flex:1" spellcheck="false" placeholder="A folder or a single picture, e.g. /photos/2024 or D:\\Pictures" data-nodirty>
+        <button class="btn small" type="button" id="px_add">Add</button><button class="btn small" type="button" id="px_browse">📁 Browse…</button></div>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="px_sub" ${PXC.subfolders !== false ? "checked" : ""}> Include the folders inside them</label>
+      <div class="sub" id="px_found" style="margin-top:8px"></div>
+      <div id="px_thumbs" class="pxthumbs"></div>
+      <h3>Slideshow</h3><div class="form">
+        <label class="f">Seconds per picture<input type="number" id="px_secs" min="2" max="600" step="1" value="${PXC.seconds || 8}"></label>
+        ${sel("px_order", "Order", [["shuffle", "Shuffled (each picture once a round)"], ["name", "By folder and file name"], ["oldest", "Oldest first (date taken)"],
+          ["newest", "Newest first (date taken)"], ["memories", "Memories: this week in other years first"]], PXC.order || "shuffle")}
+        ${sel("px_trans", "Transition", PX_TRANS, PXC.transition || "fade")}
+        <label class="f">Transition length: <span id="px_tlen_val">${PXC.transition_seconds ?? 1} s</span><input type="range" id="px_tlen" min="0.25" max="3" step="0.25" value="${PXC.transition_seconds ?? 1}"></label>
+        ${sel("px_motion", "Movement", [["kenburns", "Slow zoom and pan (Ken Burns)"], ["none", "Still"]], PXC.motion || "kenburns")}
+        ${sel("px_fit", "Framing", [["blur", "Whole picture, blurred copy behind"], ["black", "Whole picture, black bars"], ["fill", "Fill the screen (crops the edges)"]], PXC.fit || "blur")}
+        ${sel("px_cap", "Caption", [["none", "None"], ["date", "Date taken"], ["folder", "Folder name"], ["folder_date", "Folder and date"], ["name", "File name"]], PXC.caption || "none")}
+        ${sel("px_cap_pos", "Caption position", [["bottom-left", "Bottom left"], ["bottom-center", "Bottom centre"], ["bottom-right", "Bottom right"], ["top-left", "Top left"], ["top-right", "Top right"]], PXC.caption_position || "bottom-left")}
+      </div>
+      <h3>Music</h3><div class="form">
+        <label class="f wide">A song or a folder of music on the same computer (optional)<input type="text" id="music_path" value="${esc(ch.music_path || "")}" placeholder="e.g. /music/Relaxing or D:\\Music\\Piano"></label>
+        <div class="wide row" style="gap:6px"><button class="btn small" type="button" id="px_mbrowse">📁 Browse…</button>
+          <span class="sub">Songs play whole, in a shuffled order, at the same loudness as your channels (music volume: on the Bumpers page). Without music the channel is silent.</span></div>
+      </div>
+      <p class="sub">The channel's clock and logo are on the 🎨 Appearance tab. Skip on the TV brings new pictures and the next song.</p></div>` :
+    weather ? `<div class="card" data-tab="content"><h2>🌤 Weather channel</h2><div class="form">
       <label class="f">Location<select id="wx_mode">${[["auto", "Automatic (from your internet connection)"], ["zip", "ZIP / postal code"], ["city", "City name"], ["coords", "Exact coordinates"]]
         .map(([v, l]) => `<option value="${v}" ${(WXL.mode || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="f wxm" data-m="zip">ZIP / postal code<input type="text" id="wx_zip" value="${esc(WXL.zip || "")}" placeholder="62701"></label>
@@ -876,11 +923,11 @@ async function showChannel(id) {
         <label class="f">Outline<select id="clock_outline">${[["none", "None"], ["thin", "Thin"], ["thick", "Thick (Japanese TV style)"]].map(([v, l]) => `<option value="${v}" ${(clock.outline || "none") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="check"><input type="checkbox" id="clock_shadow" ${clock.shadow !== false ? "checked" : ""}> Drop shadow</label></div>
       <p class="sub">The clock uses the Broadcast server's time zone. The 7-segment faces only have digits: pair them with 24-hour or “no AM/PM”.</p>
-      <h3>“Up next” banner</h3>
+      <div ${pictures ? 'style="display:none"' : ""}><h3>“Up next” banner</h3>
       <label class="check"><input type="checkbox" id="un_on" ${un.enabled ? "checked" : ""}> Show the next show's title near the end of each program</label>
       <div class="form" style="margin-top:10px">
         <label class="f">Seconds before the end<input type="number" id="un_before" min="10" value="${un.seconds_before_end || 90}"></label>
-        <label class="f">Show for (seconds)<input type="number" id="un_dur" min="3" value="${un.duration || 12}"></label></div>`}
+        <label class="f">Show for (seconds)<input type="number" id="un_dur" min="3" value="${un.duration || 12}"></label></div></div>`}
     </div>
    </div>
   </div>`;
@@ -889,7 +936,13 @@ async function showChannel(id) {
     if (!$("#guide_listing")) return;
     const v = $("#guide_listing").value, music = $("#mu_on") ? $("#mu_on").checked : false;
     const blocks = v === "block" || (v === "auto" && music);
-    $$(".gl_blk").forEach((el) => (el.style.display = blocks ? "" : "none"));
+    $$(".gl_blk").forEach((el) => (el.style.display = blocks || (pictures && v !== "hidden") ? "" : "none"));
+    if (pictures) {
+      $("#guide_block_minutes").closest("label").style.display = "none";
+      $(".gl_note").textContent = v === "hidden" ? "Left out of the guide channel and the Guide page. Jellyfin's guide still lists it."
+        : "Listed in hour-long blocks, under the block title (or the channel's name).";
+      return;
+    }
     $(".gl_note").textContent = v === "hidden" ? "Left out of the guide channel and the Guide page. Jellyfin's guide still lists it, in blocks, so it isn't empty there."
       : v === "auto" ? (music ? "This is a music channel, so the guide lists it in blocks." : "Listed program by program (it isn't a music channel).") : "";
   };
@@ -962,7 +1015,42 @@ async function showChannel(id) {
   showTab(firstTab);
   $$(".corners button").forEach((x) => x.addEventListener("click", markDirty));
   leaveGuard = (silent) => !dirty || saving || (!silent && confirm("This channel has unsaved changes. Leave without saving?"));
-  if (!guide) {
+  if (pictures) {          // the pictures tab: folders, what they hold, a few of them
+    const drawPaths = () => {
+      $("#px_paths").innerHTML = pxPaths.length ? pxPaths.map((p, i) => `<span class="chip"><span data-noi18n>${esc(p)}</span>`
+        + `<button type="button" data-pxrm="${i}" title="Remove" aria-label="Remove">✕</button></span>`).join("")
+        : `<span class="sub">No folders yet: add one below.</span>`;
+      $$("[data-pxrm]").forEach((b) => (b.onclick = () => { pxPaths.splice(+b.dataset.pxrm, 1); drawPaths(); markDirty(); }));
+    };
+    const addPath = (p) => { p = (p || "").trim(); if (p && !pxPaths.includes(p)) { pxPaths.push(p); drawPaths(); markDirty(); } $("#px_add_path").value = ""; };
+    $("#px_add").onclick = () => addPath($("#px_add_path").value);
+    $("#px_add_path").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addPath($("#px_add_path").value); } };
+    $("#px_browse").onclick = () => browseFolder(pxPaths[pxPaths.length - 1] || "", addPath, "pictures");
+    $("#px_mbrowse").onclick = () => browseFolder($("#music_path").value.trim(), (p) => { $("#music_path").value = p; markDirty(); });
+    $("#px_tlen").oninput = () => ($("#px_tlen_val").textContent = `${$("#px_tlen").value} s`);
+    const tlen = () => { $("#px_tlen").closest("label").style.display = $("#px_trans").value === "cut" ? "none" : ""; };
+    $("#px_trans").addEventListener("change", tlen); tlen();
+    drawPaths();
+    const yr = (t) => new Date(t * 1000).getFullYear();
+    const found = async (wait) => {
+      try {
+        const d = await api("GET", `channels/${ch.id}/pictures${wait ? "?wait=1" : ""}`);
+        const bits = [];
+        if (d.count) bits.push(`✓ ${d.count.toLocaleString(LOC)} picture${d.count === 1 ? "" : "s"} found`);
+        if (d.count && d.oldest) bits.push(`taken ${yr(d.oldest)}${yr(d.newest) !== yr(d.oldest) ? `–${yr(d.newest)}` : ""}`);
+        else if (pxPaths.length && !d.busy) bits.push("⚠ No pictures found there yet.");
+        if (d.busy) bits.push("Reading the folders…");
+        if ((d.missing || []).length) bits.push(`⚠ Can't find: ${d.missing.map(esc).join(", ")}`);
+        if (!pxPaths.length) bits.push("Save after adding folders to see what's in them.");
+        $("#px_found").innerHTML = bits.map((b) => `<span>${b}</span>`).join(" · ");
+        $("#px_thumbs").innerHTML = (d.sample || []).map((p) => `<img loading="lazy" alt="" title="${esc(p)}" src="/api/channels/${ch.id}/picture_thumb?path=${encodeURIComponent(p)}">`).join("");
+        if (d.busy) setTimeout(() => found(false), 3000);
+      } catch (e) { $("#px_found").textContent = e.message; }
+    };
+    found(true);
+    pxRefresh = () => found(true);
+  }
+  if (!drawn) {
     wireSourcePicker("src", sources, markDirty); wireSourcePicker("exc", exclude, markDirty); wireSourcePicker("fil", fillers, markDirty);
     wireSourcePicker("brk", brSources, markDirty); wireSourcePicker("bmp", buSources, markDirty);
     api("GET", "bumpers").then((list) => {
@@ -982,6 +1070,18 @@ async function showChannel(id) {
       ...($("#guide_listing") ? { guide_listing: $("#guide_listing").value, guide_block_title: $("#guide_block_title").value.trim(),
         guide_block_minutes: +$("#guide_block_minutes").value } : {}) };
     if ($("#screen_off")) d.screen_off_minutes = +$("#screen_off").value || 0;
+    if (pictures) {
+      d.music_path = $("#music_path").value.trim();
+      d.pictures = { paths: [...pxPaths], subfolders: $("#px_sub").checked, seconds: Math.max(2, +$("#px_secs").value || 8),
+        order: $("#px_order").value, transition: $("#px_trans").value, transition_seconds: +$("#px_tlen").value,
+        motion: $("#px_motion").value, fit: $("#px_fit").value, caption: $("#px_cap").value, caption_position: $("#px_cap_pos").value };
+      d.logo = { ...logo, position: corner("logo"), size_percent: +$("#logo_size").value, opacity: +$("#logo_opacity").value / 100 };
+      d.theme = $("#theme").value;
+      d.clock = { enabled: $("#clock_on").checked, position: corner("clock"), format: $("#clock_fmt").value, size_percent: +$("#clock_size").value,
+        bg_opacity: +$("#clock_bg").value, font: $("#clock_font").value, color: $("#clock_color").value, opacity: +$("#clock_op").value,
+        outline: $("#clock_outline").value, shadow: $("#clock_shadow").checked };
+      return d;
+    }
     if (guide) {
       d.music_path = $("#music_path").value.trim();
       if ($("#guide_scroll_speed")) d.guide_scroll_speed = +$("#guide_scroll_speed").value;
@@ -1033,7 +1133,11 @@ async function showChannel(id) {
     return d;
   };
   let saving = false;
-  const refreshPanels = () => { if (!$("#chtabs") || location.hash !== `#/channel/${ch.id}`) return; loadSchedule(); loadPool && loadPool(); loadSlots && loadSlots(); };
+  const refreshPanels = () => {
+    if (!$("#chtabs") || location.hash !== `#/channel/${ch.id}`) return;
+    if (pxRefresh) return pxRefresh();
+    loadSchedule(); loadPool && loadPool(); loadSlots && loadSlots();
+  };
   const save = async (quiet) => {
     const d = collect();
     const typeChanged = d.type !== ch.type;
@@ -1218,7 +1322,7 @@ async function showChannel(id) {
     };
     if ($("#hl_rm")) $("#hl_rm").onclick = async () => { await save(true); await api("DELETE", `channels/${ch.id}/header_logo`); route(); };
   }
-  if (!guide) {
+  if (!drawn) {
     $("#skip").onclick = async () => {
       $("#skip").disabled = true;
       try { const r = await api("POST", `channels/${ch.id}/skip`); toast(r.skipped ? `Skipped “${r.skipped}”` : "Nothing on to skip"); loadSchedule(); }
@@ -1272,7 +1376,7 @@ async function showChannel(id) {
     $$("[data-cmode]", box).forEach((b) => (b.onclick = async () => { await api("POST", `commercials/${b.dataset.cmode}/mode`, { mode: b.dataset.to }); loadComp(); }));
     if (busy.length || d.refreshing) setTimeout(loadComp, 3000);
   }
-  if (!guide) loadComp();
+  if (!drawn) loadComp();
   // ---- time slots
   const DAYN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const SLOT_ORDER = { sequential: "In order: the next episode each time", shuffle: "Shuffle: everything once before repeats", random: "Random" };
@@ -1523,7 +1627,7 @@ async function showChannel(id) {
     try { SLOTINFO = Object.fromEntries((await api("GET", `channels/${ch.id}/slots`)).map((z) => [z.id, z])); } catch { /* shown as plain list */ }
     drawSlots();
   }
-  if (!guide) {
+  if (!drawn) {
     $("#slot_add").onclick = () => {
       if (editing >= 0) closeSlot();
       slots.push({ id: "ts" + Date.now().toString(36), enabled: true, name: "", sources: [], repeat: "weekly", days: [0, 1, 2, 3, 4], date: "",
@@ -1737,7 +1841,7 @@ async function showChannel(id) {
     $("#blked").style.display = "none"; $("#blked").innerHTML = "";
     drawBlocks(); drawSlots();
   }
-  if (!guide) {
+  if (!drawn) {
     $("#regular_block").onchange = () => drawBlocks();
     $("#blk_add").onclick = () => {
       blocks.push({ id: "bk" + Date.now().toString(36), name: `Block ${blocks.filter((b) => !b.hidden).length + 1}`, segments: [], between: [], between_count: 0, _new: true });
@@ -1817,14 +1921,14 @@ async function showChannel(id) {
     try { POOL = await api("GET", `channels/${ch.id}/breakdown`); } catch (e) { $("#pool_total").textContent = e.message; return; }
     drawPool();
   }
-  if (!guide) {
+  if (!drawn) {
     $$("[data-pm]").forEach((b) => (b.onclick = () => { poolMode = b.dataset.pm; drawPool(); }));
     $("#bal_strength").addEventListener("input", () => { poolMode = "plan"; drawPool(); });
     $("#bal_reset").onclick = () => { $("#bal_strength").value = 0; for (const k of Object.keys(balW)) delete balW[k]; poolMode = "hours"; drawPool(); markDirty(); };
     loadPool();
   }
   async function loadSchedule() {
-    if (guide) return;
+    if (drawn) return;
     try {
       const [s, full] = await Promise.all([api("GET", `channels/${ch.id}/schedule?hours=24`), api("GET", "channels/" + ch.id)]);
       const now = Date.now() / 1000;
@@ -2972,7 +3076,7 @@ async function showSettings(arg) {
 }
 
 // the folder picker: folders on the computer Bumperline runs on (not the one this page is open on)
-function browseFolder(start, done) {
+function browseFolder(start, done, what = "videos") {
   const wrap = document.createElement("div");
   wrap.className = "modal-wrap";
   wrap.innerHTML = `<div class="card modal" style="width:min(620px,94vw)"><h2>Choose a folder</h2>
@@ -2992,7 +3096,9 @@ function browseFolder(start, done) {
       $("#bf_use", wrap).disabled = !cur.path;
       $("#bf_list", wrap).innerHTML = cur.dirs.length ? cur.dirs.map((d, i) => `<button type="button" data-d="${i}">📁 ${esc(d.name)}</button>`).join("")
         : `<p class="sub">No folders inside.</p>`;
-      $("#bf_note", wrap).textContent = cur.path ? (cur.videos ? `${cur.videos} video file${cur.videos === 1 ? "" : "s"} right in this folder (folders inside it are read too).` : "Folders inside this one are read too.") : "Choose a drive.";
+      $("#bf_note", wrap).textContent = !cur.path ? "Choose a drive." : what === "pictures"
+        ? (cur.pictures ? `${cur.pictures} picture${cur.pictures === 1 ? "" : "s"} right in this folder (folders inside it are read too).` : "Folders inside this one are read too.")
+        : (cur.videos ? `${cur.videos} video file${cur.videos === 1 ? "" : "s"} right in this folder (folders inside it are read too).` : "Folders inside this one are read too.");
       $$("[data-d]", wrap).forEach((b) => (b.onclick = () => open(cur.dirs[+b.dataset.d].path)));
     } catch (e) { $("#bf_list", wrap).innerHTML = `<p class="sub">⚠ ${esc(e.message)}</p>`; }
   };

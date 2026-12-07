@@ -161,7 +161,7 @@ BUMPER_STYLE_DEFAULT = {"bg": "#000000", "fg": "#ffffff", "font": "regular", "si
                         "font_id": ""}
 
 CHANNEL_DEFAULT = {
-    "type": "standard",              # standard | guide
+    "type": "standard",              # standard | guide | weather | pictures
     "kids": False,                   # kids channels stay watchable when the channel lock is on
     "screen_off_minutes": 0,         # sleep channel: the TV page / app blacks out the picture after this long (0 = never)
     "number": 2,
@@ -213,6 +213,19 @@ CHANNEL_DEFAULT = {
         "alerts": True,
         "crawl": True,
         "crawl_speed": 110,            # pixels / second at 720p
+    },
+    "pictures": {                    # pictures channel only (pictures.py)
+        "paths": [],                   # folders (with the folders in them) and single pictures on this computer
+        "subfolders": True,
+        "seconds": 8,                  # each picture
+        "order": "shuffle",            # shuffle | name | oldest | newest | memories (this week in other years first)
+        "transition": "fade",          # fade | fadeblack | fadewhite | dissolve | slide | smooth | wipe | circle | radial |
+                                       # zoom | pixelize | blur | squeeze | gray | random | cut
+        "transition_seconds": 1.0,
+        "motion": "kenburns",          # kenburns (slow zoom and pan) | none
+        "fit": "blur",                 # blur | black | fill
+        "caption": "none",             # none | date | folder | name | folder_date
+        "caption_position": "bottom-left",
     },
     "theme": "",                     # "" = station theme; colours/fonts for this channel's slates (and the guide)
     "guide_font": "theme",           # guide channel only: listings font

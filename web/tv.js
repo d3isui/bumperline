@@ -874,7 +874,7 @@ async function tvapi(method, path, body) {
 const tvChannel = () => channels[idx];
 async function openSubs() {
   const ch = tvChannel(); if (!ch) return;
-  if (ch.type === "guide" || ch.type === "weather") return note("This channel has no subtitles");
+  if (ch.type === "guide" || ch.type === "weather" || ch.type === "pictures") return note("This channel has no subtitles");
   $("#subpick").classList.add("on");
   $("#sublist").innerHTML = ""; $("#subhint").textContent = "Looking for subtitles…";
   $("#subclose").focus();
@@ -967,7 +967,7 @@ function nRate(bps) {
   if (!bps && bps !== 0) return "";
   return bps >= 1e6 ? `${(bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1)} Mb/s` : `${Math.round(bps / 1e3)} kb/s`;
 }
-function nSize(b) { return !b ? "" : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`; }
+function nSize(b) { return !b ? "" : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(b >= 1e8 ? 0 : 1)} MB` : `${Math.round(b / 1e3)} KB`; }
 function nTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60;
@@ -1008,11 +1008,26 @@ function drawNerds() {
   if (d && d.running) {
     const p = d.playing || {}, s = d.source, pr = d.probe, proc = d.processing || {}, o = d.output || {};
     const special = (d.channel || {}).type === "guide" ? "guide" : (d.channel || {}).type === "weather" ? "weather" : "";
-    const KIND = { program: "TV show", filler: "Filler", commercial: "Commercial", bumper: "Bumper", slate: "Slate", error: "Slate" };
+    const KIND = { program: "TV show", filler: "Filler", commercial: "Commercial", bumper: "Bumper", slate: "Slate", error: "Slate", picture: "Picture" };
     if (special) row("Playing", nEsc(T_(special === "guide" ? "The guide, drawn by Bumperline (one picture a second, scrolled by ffmpeg)"
       : "The weather, drawn by Bumperline (one picture a second)")));
     else if (p.kind) row("Playing", `${nEsc(T_(KIND[p.kind] || p.kind))}${p.title ? " · " + nEsc(p.title) : ""}`);
-    if (p.kind && !special) row("Position", nEsc(T_("{0} into this item", nTime(p.position))));
+    if (p.kind && !special && p.position != null) row("Position", nEsc(T_("{0} into this item", nTime(p.position))));
+    const px = d.pictures;
+    if (px) {
+      sec("Picture");
+      row("File", `<span class="dim">${nEsc(px.path)}</span>`);
+      row("Size", nEsc([px.width && px.height ? `${px.width}×${px.height}` : "", px.format || "", nSize(px.size)].filter(Boolean).join(" · ")));
+      if (px.taken) row("Taken", nEsc(new Date(px.taken * 1000).toLocaleString(LOC, { dateStyle: "long", timeStyle: "short" })));
+      if (px.orientation && px.orientation !== 1) row("Turned", nEsc(T_("from its camera tag ({0})", px.orientation)));
+      row("Sound", nEsc(px.song ? `${px.song.split(/[\\/]/).pop()} · ${nTime(px.song_pos)}` : T_("No music")));
+      sec("Slideshow");
+      row("Pictures", nEsc(T_(px.count === 1 ? "{0} picture found" : "{0} pictures found", px.count)));
+      row("Each", nEsc(`${px.seconds} s · ${px.transition}${px.transition_seconds ? ` ${px.transition_seconds} s` : ""}` +
+        (px.now_transitions && px.now_transitions.length ? ` (${px.now_transitions.join(", ")})` : "")));
+      row("Look", nEsc([px.motion === "kenburns" ? T_("slow zoom and pan") : T_("still"), px.fit, px.order].join(" · ")));
+      nextCol();
+    }
     if (s) {
       sec("Source");
       const FROM = { jellyfin: "Jellyfin", emby: "Emby", plex: "Plex", files: T_("Folders"), youtube: "YouTube" };
@@ -1099,8 +1114,10 @@ async function doSkip() {
     return note(`No skips left${skipInfo.next_at ? ` · the next one frees up at ${fmtClock(skipInfo.next_at)}` : ""}`);
   if (Date.now() - skipArmed > 4000) {      // two presses, so one stray click can't use up a skip
     skipArmed = Date.now();
+    const left = skipInfo && skipInfo.mode === "limited" ? ` (${skipInfo.left} left)` : "";
+    if (ch.type === "pictures") return note(`Press Skip again for new pictures and the next song${left}`);
     const what = ch.now && ch.now.kind === "program" ? ch.now.title : "what's on";
-    return note(`Press Skip again to skip ${what}` + (skipInfo && skipInfo.mode === "limited" ? ` (${skipInfo.left} left)` : ""));
+    return note(`Press Skip again to skip ${what}${left}`);
   }
   skipArmed = 0;
   try {
@@ -1108,7 +1125,7 @@ async function doSkip() {
     skipInfo = d.skip; drawSkip();
     showOSD("⏭");
     const s = d.skip;
-    note(`Skipped ${d.skipped}` + (s.mode === "limited" ? ` · ${s.left} skip${s.left === 1 ? "" : "s"} left` +
+    note((d.skipped === "pictures" ? "New pictures coming up" : `Skipped ${d.skipped}`) + (s.mode === "limited" ? ` · ${s.left} skip${s.left === 1 ? "" : "s"} left` +
       (s.left === 0 && s.next_at ? ` until ${fmtClock(s.next_at)}` : "") : ""));
     setTimeout(() => showBanner(true), 2500);
   } catch (e) {

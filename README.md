@@ -55,6 +55,8 @@ ffmpeg that already comes with Jellyfin.
 - A **guide channel** with a scrolling grid of every channel and a "Now On" spotlight.
 - A **weather channel** with current conditions, forecasts, radar loops you can zoom in or out, future radar and
   severe weather alerts.
+- **Pictures channels**: a slideshow of your photos from any folder, with slow zooms and pans (Ken Burns), 14 kinds of
+  transition, captions with the folder and date taken, a "Memories" order and background music.
 - Sleep channels that turn the screen black while the sound plays on.
 - **Music channels** with music-video-style corner credits (artist, "title", album, label) and a Now Playing / Up Next ticker.
 - 33 music visualizers: 17 GPU showpieces (nebula, aurora, hyperspace, event horizon, fractal bloom…) and 16 classics (spectrum bars, VU meters, fire…), smooth on TV boxes, switchable on each TV, with auto-cycle.

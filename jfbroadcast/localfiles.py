@@ -987,7 +987,8 @@ def browse(path=""):
         entries = sorted(os.scandir(p), key=lambda e: natural(e.name))
     except OSError as e:
         raise JellyfinError(f"can't open {p}: {e.strerror or e}") from e
-    dirs, videos = [], 0
+    dirs, videos, pics = [], 0, 0
+    picture_ext = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".jfif"}
     for e in entries:
         if e.name.startswith(".") or e.name in ("$RECYCLE.BIN", "System Volume Information"):
             continue
@@ -996,6 +997,8 @@ def browse(path=""):
                 dirs.append({"name": e.name, "path": e.path})
             elif os.path.splitext(e.name)[1].lower() in VIDEO_EXT:
                 videos += 1
+            elif os.path.splitext(e.name)[1].lower() in picture_ext:
+                pics += 1
         except OSError:
             continue
     parent = os.path.dirname(p.rstrip("\\/")) if p.rstrip("\\/") else None
@@ -1003,4 +1006,4 @@ def browse(path=""):
         parent = ""
     elif parent == p:
         parent = None
-    return {"path": p, "parent": parent, "dirs": dirs[:2000], "videos": videos}
+    return {"path": p, "parent": parent, "dirs": dirs[:2000], "videos": videos, "pictures": pics}

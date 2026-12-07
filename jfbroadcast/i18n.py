@@ -130,6 +130,14 @@ def date_long(dt, lang=None):
             "ja": f"{dt.month}月{dt.day}日({day_name(dt, True, lang)})"}.get(lang, f"{d}, {m} {dt.day}")
 
 
+def date_full(dt, lang=None):
+    """December 6, 2026 / 6 de diciembre de 2026 / 6 décembre 2026 / 6. Dezember 2026 / 2026年12月6日 (photo captions)"""
+    lang = lang or station()
+    m = month_name(dt, lang=lang)
+    return {"es": f"{dt.day} de {m} de {dt.year}", "pt": f"{dt.day} de {m} de {dt.year}", "fr": f"{dt.day} {m} {dt.year}",
+            "de": f"{dt.day}. {m} {dt.year}", "ja": f"{dt.year}年{dt.month}月{dt.day}日"}.get(lang, f"{m} {dt.day}, {dt.year}")
+
+
 def date_short(dt, lang=None, comma=True):
     """Sun, Dec 6 / dom, 6 dic / dim. 6 déc. / So, 6. Dez. / 12/6(日)"""
     lang = lang or station()

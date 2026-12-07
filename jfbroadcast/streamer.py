@@ -26,7 +26,7 @@ from PIL import Image
 from .config import NO_WINDOW
 from .ffmpeg import HWDEC_CODECS, hwdec_kind
 from .epg import guide_entries
-from . import branding, musicinfo, themes, youtube, ytrelay
+from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay
 from .graphics import (readable, GuideRenderer, ImageCache, bumper_vars, bumper_needs_weather, bumper_time_ok,
                        bumper_weather_ok, default_logo, program_label, render_bumper,
                        render_slate)
@@ -1923,6 +1923,258 @@ class WeatherSession(GuideSession):
             self.app.sessions.discard(self)
 
 
+class Stretch:
+    """One ffmpeg run of a pictures channel: a few minutes of pictures."""
+
+    def __init__(self, proc, ts, duration, plan):
+        self.proc, self.ts, self.duration, self.plan = proc, ts, duration, plan
+
+
+class PicturesSession(BaseSession):
+    """A pictures channel (pictures.py): a slideshow made a stretch at a time, one ffmpeg run each, back to back.
+    The next stretch is chosen and its pictures prepared while the current one plays; it starts with the current
+    one's last picture mid-transition, so the joins don't show."""
+
+    FIRST_PICTURES = 3       # the first stretch is short, so the picture comes up quickly
+    STRETCH = 60.0           # seconds of pictures per ffmpeg run after that...
+    MOST = 10                # ...but no more pictures than this in one (each one in the run costs ffmpeg ~15 MB)
+
+    def __init__(self, app, ch):
+        super().__init__(app, ch)
+        self.reload_evt = threading.Event()
+        self.queue = PX.Queue(app.store.data_dir, ch["id"])
+        self.cache = app.store.data_dir / "cache" / "pictures" / "img"
+        self.work_root = app.store.data_dir / "cache" / "pictures" / f"work-{ch['id']}"
+        self.carry = None            # the last picture of the stretch before: the next one starts with it
+        self.plan_lock = threading.Lock()
+        self.cur = None
+        self.plans = 0
+        self.skip_song = False
+
+    def _channel(self):
+        return self.app.store.channel(self.cid) or self.ch
+
+    def reload(self):
+        self.reload_evt.set()
+
+    def skip(self):
+        """A viewer's Skip: new pictures now, and the next song."""
+        self.skip_song = True
+        self.reload_evt.set()
+
+    def _logo(self, ch):
+        p = self.app.store.data_dir / "logos" / f"{ch['id']}.png"
+        return str(p) if (ch.get("logo") or {}).get("file") and p.exists() else None
+
+    def _plan(self, ts, first=False):
+        """Choose and prepare the next stretch. Returns a plan (with its ffmpeg command), or None with no pictures."""
+        with self.plan_lock:
+            ch = self._channel()
+            cfg = PX.config(ch)
+            b = self.app.builder()
+            fps = b.fps
+            items = self.app.pictures.items(cfg, wait=True)
+            if not items:
+                return None
+            D = max(1, round(cfg["seconds"] * fps))
+            T = round(cfg["transition_seconds"] * fps) if PX.transition_for(cfg) else 0
+            n = self.FIRST_PICTURES if first else max(2, min(self.MOST, round(self.STRETCH / cfg["seconds"])))
+            motion = cfg["motion"] == "kenburns"
+            new = []
+            for it in self.queue.next_pictures(items, cfg["order"], n, PX.Library.key(cfg)):
+                try:
+                    img = PX.prepare(it[0], self.cache, b.W, b.H, cfg["fit"], motion)
+                except Exception as e:
+                    self.logf(f"pictures: can't show {it[0]}: {e}")
+                    continue
+                if img:
+                    new.append({"img": img, "total": D + T, "start": 0, "motion": PX.motion_for(it[0], motion),
+                                "caption": PX.caption_for(it, cfg["caption"]), "item": it})
+            if not new:
+                return None
+            for k, c in enumerate(new):
+                c["frames"] = D + T if T and k < len(new) - 1 else D
+            clips = list(new)
+            carry = None if first else self.carry
+            if carry and T and carry.get("total", 0) >= T:
+                clips.insert(0, dict(carry, frames=T, start=carry["total"] - T, caption=""))
+            transitions = [PX.transition_for(cfg) for _ in range(len(clips) - 1)] if T else []
+            seconds = len(new) * D / fps
+            if self.skip_song:
+                self.queue.st["song_pos"] = 1e9
+                self.skip_song = False
+            music = self.queue.music(self.app.ffmpeg_path(), ch.get("music_path"), seconds)
+            self.queue.save()
+            work = self.work_root / f"{int(time.time() * 1000)}"
+            work.mkdir(parents=True, exist_ok=True)
+            cmd, dur = b.slideshow(ch, [{k: v for k, v in c.items() if k != "item"} for c in clips], T=T / fps,
+                                   transitions=transitions, music=music, ts_offset=ts, logo_path=self._logo(ch),
+                                   fade_in=first, caption_pos=cfg["caption_position"], work_dir=str(work))
+            last = new[-1]
+            self.carry = {"img": last["img"], "motion": last["motion"], "total": last["total"]}
+            self.plans += 1
+            if self.plans % 20 == 0:
+                threading.Thread(target=PX.prune, args=(self.cache,), daemon=True).start()
+            return {"cmd": cmd, "duration": dur, "items": [c["item"] for c in new], "music": music, "work": work,
+                    "seconds": cfg["seconds"], "carry": bool(carry and T), "T": T / fps, "transitions": transitions,
+                    "motion": motion, "fit": cfg["fit"]}
+
+    def _launch(self, plan, ts):
+        if plan is None:
+            # nothing to show (the folders are empty or gone): a standby card for a minute, then look again
+            ch = self._channel()
+            b = self.app.builder()
+            T = self.app.theme(ch)
+            Ft, Fd = self.app.theme_fonts(T)
+            img = render_slate(Ft, self.app.store.data_dir / "slates", b.W, b.H, "nocontent", ch, None, self._logo(ch), T, Fd)
+            cmd = b.segment(ch, image=str(img), music=pick_music(ch.get("music_path")), duration=60.0, ts_offset=ts)
+            self.logf("pictures: none found in " + (", ".join(PX.config(ch)["paths"]) or "(no folders chosen)"))
+            self.carry = None
+            return Stretch(Proc(cmd, self.logf, "no pictures"), ts, 60.0, None)
+        self.logf(f"start pictures: {len(plan['items'])} ({os.path.basename(plan['items'][0][0])} ...) "
+                  f"{plan['duration']:.1f}s ts={ts:.1f}")
+        return Stretch(Proc(plan["cmd"], self.logf, "pictures"), ts, plan["duration"], plan)
+
+    def _done(self, st):
+        if st and st.plan and st.plan.get("work"):
+            import shutil
+            shutil.rmtree(st.plan["work"], ignore_errors=True)
+
+    def _emitted(self, st):
+        m = self.fixer.segment_media_seconds()
+        return m if m is not None else ((time.time() - st.proc.first_byte) if st.proc.first_byte else 0.0)
+
+    def run(self):
+        cur = nxt = None
+        ahead = {}                                     # the next stretch, being prepared in the background
+        fails = 0
+
+        def prepare(ts):
+            try:
+                ahead["plan"] = self._plan(ts)
+            except Exception as e:
+                log.exception("pictures: planning failed")
+                ahead["error"] = str(e)
+            finally:
+                ahead["done"] = True
+        try:
+            import shutil
+            shutil.rmtree(self.work_root, ignore_errors=True)
+            cur = self.cur = self._launch(self._plan(0.0, first=True), 0.0)
+            while not self.stop_evt.is_set():
+                if self.idle():
+                    log.info("channel %s idle, stopping", self.ch["name"])
+                    break
+                if self.reload_evt.is_set():           # settings changed or Skip: fresh pictures from here
+                    self.reload_evt.clear()
+                    ts = cur.ts + self._emitted(cur) + 0.3
+                    for p in (cur, nxt):
+                        if p:
+                            p.proc.kill()
+                            self._done(p)
+                    nxt = None
+                    if ahead.get("thread"):
+                        ahead["thread"].join(60)
+                    ahead = {}
+                    self.fixer.boundary()
+                    self.carry = None
+                    cur = self.cur = self._launch(self._plan(ts, first=True), ts)
+                    continue
+                if not ahead and cur.plan is not None and cur.proc.first_byte:
+                    th = threading.Thread(target=prepare, args=(cur.ts + cur.duration + GUARD,), daemon=True,
+                                          name=f"pictures-{self.ch['number']}")
+                    ahead["thread"] = th
+                    th.start()
+                if nxt is None and ahead.get("done") and self._emitted(cur) >= cur.duration - 8:
+                    nxt = self._launch(ahead.get("plan"), cur.ts + cur.duration + GUARD)
+                try:
+                    chunk = cur.proc.q.get(timeout=0.25)
+                except queue.Empty:
+                    if cur.proc.first_byte is None and time.time() - cur.proc.started > 60:
+                        cur.proc.kill()
+                    continue
+                if chunk is not None:
+                    self.publish(chunk)
+                    continue
+                # ---- this stretch is over
+                elapsed = self._emitted(cur)
+                self.fixer.boundary()
+                failed = cur.proc.bytes < 50_000 or (cur.duration - elapsed > EARLY_END and not cur.proc.killed)
+                self._done(cur)
+                if failed:
+                    fails += 1
+                    self.last_error = " | ".join(list(cur.proc.errors)[-3:]) or "ffmpeg stopped early"
+                    log.warning("ch %s: pictures stopped early: %s", self.ch["number"], self.last_error)
+                    self.logf(f"pictures: ffmpeg stopped early: {self.last_error}")
+                    for p in (nxt,):
+                        if p:
+                            p.proc.kill()
+                            self._done(p)
+                    nxt, ahead = None, {}
+                    if fails >= 3:
+                        self.stop_evt.wait(min(60, 5 * fails))
+                    self.carry = None
+                    ts = cur.ts + max(elapsed, 0.0) + GUARD
+                    cur = self.cur = self._launch(self._plan(ts, first=True), ts)
+                    continue
+                fails = 0
+                if nxt is None:
+                    if ahead.get("thread"):
+                        ahead["thread"].join(120)
+                    plan = ahead.get("plan") if ahead.get("done") else self._plan(cur.ts + cur.duration + GUARD)
+                    nxt = self._launch(plan, cur.ts + cur.duration + GUARD)
+                cur, nxt, ahead = nxt, None, {}
+                self.cur = cur
+        except Exception as e:
+            log.exception("session crashed on channel %s", self.ch.get("name"))
+            self.last_error = str(e)
+        finally:
+            for p in (cur, nxt):
+                if p:
+                    p.proc.kill()
+                    self._done(p)
+            self.broadcast.close()
+            self.app.sessions.discard(self)
+
+    def now(self):
+        """The picture on screen now and the song playing: {"item", "index", "count", "song", "position"}."""
+        st = self.cur
+        if not st or not st.plan:
+            return {}
+        sec = self._emitted(st)
+        each = st.plan["seconds"]
+        k = max(0, min(len(st.plan["items"]) - 1, int(sec // each)))      # (the first new picture starts at 0)
+        song, t = None, 0.0
+        for f, ss, ln in st.plan["music"]:
+            if sec < t + ln:
+                song = (f, ss + sec - t)
+                break
+            t += ln
+        return {"item": st.plan["items"][k], "song": song, "plan": st.plan}
+
+    def nerd_stats(self):
+        out = super().nerd_stats()
+        n = self.now()
+        cfg = PX.config(self._channel())
+        stat = self.app.pictures.status(cfg)
+        if n.get("item"):
+            path, mtime, tk = n["item"]
+            info = {}
+            try:
+                with Image.open(path) as im:
+                    info = {"width": im.width, "height": im.height, "format": im.format,
+                            "orientation": im.getexif().get(0x0112)}
+            except Exception:
+                pass
+            out["playing"] = {"kind": "picture", "title": os.path.basename(path), "label": "pictures"}
+            out["pictures"] = {"path": path, "taken": tk, **info, "size": os.path.getsize(path) if os.path.exists(path) else None,
+                               "song": n["song"][0] if n.get("song") else None,
+                               "song_pos": round(n["song"][1], 1) if n.get("song") else None,
+                               "count": stat["count"], "seconds": cfg["seconds"], "transition": cfg["transition"],
+                               "transition_seconds": cfg["transition_seconds"], "motion": cfg["motion"], "fit": cfg["fit"],
+                               "order": cfg["order"], "now_transitions": sorted(set(n["plan"]["transitions"]))}
+        return out
+
 class Sessions:
     def __init__(self, app):
         self.app = app
@@ -1934,7 +2186,8 @@ class Sessions:
             s = self.active.get(ch["id"])
             if s and s.is_alive() and not s.stop_evt.is_set():
                 return s
-            kind = {"guide": GuideSession, "weather": WeatherSession}.get(ch.get("type"), ChannelSession)
+            kind = {"guide": GuideSession, "weather": WeatherSession, "pictures": PicturesSession}.get(ch.get("type"),
+                                                                                                    ChannelSession)
             s = kind(self.app, ch)
             self.active[ch["id"]] = s
             s.start()
@@ -1947,7 +2200,7 @@ class Sessions:
 
     def reload(self, cid):
         s = self.active.get(cid)
-        if isinstance(s, ChannelSession):
+        if isinstance(s, (ChannelSession, PicturesSession)):
             s.reload()
         elif s:
             s.stop()

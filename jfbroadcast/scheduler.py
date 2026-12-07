@@ -427,7 +427,7 @@ class ScheduleManager:
             if ch:
                 try:
                     t0 = time.time()
-                    if ch.get("type") not in ("guide", "weather"):
+                    if ch.get("type") not in ("guide", "weather", "pictures"):
                         if mode == "now":
                             self.rebuild_now(ch)
                         elif mode == "fetch":
@@ -1485,7 +1485,7 @@ class ScheduleManager:
         """Make sure the channel's timeline covers now .. now + schedule_days. Returns the timeline.
         quick=True (web pages): never wait for Jellyfin; if planning needs a library query first, answer with what's
         planned so far and let a background job do the rest."""
-        if ch.get("type") in ("guide", "weather"):
+        if ch.get("type") in ("guide", "weather", "pictures"):
             return []
         cid = ch["id"]
         now = now or time.time()

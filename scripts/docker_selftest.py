@@ -135,6 +135,32 @@ def main():
     except Exception as e:
         say(False, "Bumperline's ffmpeg commands", repr(e))
 
+    # ---- pictures channels: every transition, the zoom and pan, captions, with this ffmpeg
+    pics = os.path.join(media, "pictures")
+    try:
+        from PIL import Image, ImageDraw
+        from jfbroadcast import pictures as PX
+        os.makedirs(pics, exist_ok=True)
+        for k, col in enumerate(((200, 80, 40), (40, 120, 200), (60, 160, 90))):
+            im = Image.new("RGB", (1600 if k != 1 else 900, 1200), col)
+            ImageDraw.Draw(im).ellipse((300, 300, 800, 800), outline="white", width=20)
+            im.save(os.path.join(pics, f"Selftest picture {k}.jpg"), quality=85)
+        names = sorted({n for v in PX.TRANSITIONS.values() for n in v})
+        imgs = [PX.prepare(os.path.join(pics, f), os.path.join(tempfile.gettempdir(), "selftest-px"), b.W, b.H, "blur", True)
+                for f in sorted(os.listdir(pics))]
+        fr = b.fps // 2
+        pclips = [{"img": imgs[k % len(imgs)], "frames": fr + 6 if k < len(names) else fr, "total": fr + 6, "start": 0,
+                  "motion": PX.motion_for(str(k), True), "caption": "Selftest · 2024"} for k in range(len(names) + 1)]
+        wd = tempfile.mkdtemp(prefix="selftest-px-")
+        cmd, dur = b.slideshow({"name": "Selftest", "id": "selftest"}, pclips, T=6 / b.fps, transitions=names,
+                               music=[], fade_in=True, work_dir=wd)
+        r = subprocess.run(cmd, capture_output=True, timeout=300)
+        say(r.returncode == 0 and len(r.stdout) > 100_000, f"pictures: {len(names)} transitions, zoom and pan, captions",
+            r.stderr.decode("utf-8", "replace").strip()[-300:] if r.returncode else f"{dur:.1f} s of video")
+        shutil.rmtree(wd, ignore_errors=True)
+    except Exception as e:
+        say(False, "pictures: slideshow", repr(e))
+
     if a.quick:
         if a.media is None:
             shutil.rmtree(media, ignore_errors=True)
@@ -201,6 +227,29 @@ def main():
     pv = ((stats or {}).get("probe") or {}).get("video") or {}
     say(bool(pv.get("codec")), "Stats for Nerds reads the file", f"{pv.get('codec')} {pv.get('width')}x{pv.get('height')} {pv.get('hdr')}")
 
+    # ---- a pictures channel on the server
+    try:
+        pch = next((c for c in api(base, "GET", "channels") if c.get("name") == "Selftest Pictures"), None) or \
+            api(base, "POST", "channels", {"number": 991, "name": "Selftest Pictures", "type": "pictures"})
+        api(base, "PUT", f"channels/{pch['id']}", {"pictures": {"paths": [pics], "seconds": 3, "transition": "random",
+                                                                 "caption": "folder_date"}})
+        got, pstats = 0, None
+        with urllib.request.urlopen(base + f"/stream/{pch['id']}.ts?via=selftest", timeout=30) as r:
+            t0 = time.time()
+            while time.time() - t0 < 12:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if pstats is None and time.time() - t0 > 8:
+                    pstats = api(base, "GET", f"tv/stats/{pch['id']}")
+        say(got > 300_000, "pictures channel streams", f"{got // 1024} KB")
+        say(((pstats or {}).get("playing") or {}).get("kind") == "picture", "pictures channel in Stats for Nerds",
+            ((pstats or {}).get("pictures") or {}).get("path"))
+    except Exception as e:
+        say(False, "pictures channel", repr(e))
+        pch = None
+
     # ---- the checks, the report, a backup
     checks = api(base, "GET", "diag/checks", timeout=90)["checks"]
     bad = [f"{c['title']}: {c['detail']}" for c in checks if c["status"] == "fail"]
@@ -215,6 +264,8 @@ def main():
 
     if a.cleanup:
         api(base, "DELETE", f"channels/{cid}")
+        if pch:
+            api(base, "DELETE", f"channels/{pch['id']}")
         api(base, "POST", "settings", {"folders": folders, "stats_for_nerds": bool(settings.get("stats_for_nerds"))})
         shutil.rmtree(media, ignore_errors=True)
     return finish()

@@ -35,6 +35,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
 - [The bumper library](#the-bumper-library)
 - [The guide channel](#the-guide-channel)
 - [The weather channel](#the-weather-channel)
+- [Pictures channels](#pictures-channels)
 - [Subtitles](#subtitles)
 - [Watching](#watching)
   - [In Jellyfin and other apps](#in-jellyfin-and-other-apps)
@@ -230,6 +231,7 @@ services:
       - ./data:/data                       # everything Bumperline keeps
       - /mnt/media:/media:ro               # videos to play from folders, or for "Read files directly"
       - /mnt/media/music:/music:ro         # bumper and guide music, fonts, logos... anything a setting points to
+      - /mnt/photos:/photos:ro             # pictures for a pictures channel
     # user: "1000:1000"                    # the owner of ./data, if it isn't user 1000 (id -u / id -g)
     # devices: ["/dev/dri:/dev/dri"]       # Intel / AMD hardware encoding (see below)
     # group_add: ["44", "993"]             # ...with the host's video and render groups: getent group video render
@@ -1413,6 +1415,71 @@ only downloads the newest picture, and a failed refresh tries again within 2 min
 channel keeps showing the last good forecast.
 
 ---
+
+## Pictures channels
+
+A pictures channel is a slideshow of your photos, on the air like any other channel: point it at a folder (or a few)
+on the computer Bumperline runs on, and it shows them one after another with slow zooms and pans, a transition between
+each, an optional caption with the folder and the date the photo was taken, the channel's clock and logo, and music if
+you give it some. It's in the guide, in Jellyfin's Live TV, on the TV page, the TV app and Chromecasts.
+
+<p align="center"><img src="docs/screenshots/pictures-channel.jpg" alt="A pictures channel: a lake at sunset with the caption Lake Trip 2023 · July 14, 2023 and the clock" width="760"></p>
+
+**Making one:** on the Channels page, click **🖼 Pictures channel** (or change an existing channel's **Type** to
+**Pictures channel**). The channel opens on its **🖼 Pictures** tab:
+
+<p align="center"><img src="docs/screenshots/pictures-tab.png" alt="The Pictures tab: the folders, what was found, the slideshow settings and the music" width="640"></p>
+
+1. Under **Where the pictures are**, type a folder (or a single picture) and click **Add**, or click **📁 Browse…** to
+   pick a folder. Add as many as you like. **Include the folders inside them** reads everything below each folder.
+2. Click **Save**. The line under the folders says how many pictures were found and the years they were taken, with a
+   few of them to check it's the right folder.
+3. Choose how the slideshow looks (below), and optionally some music, then **Save** again.
+
+| Setting | What it does |
+| --- | --- |
+| **Seconds per picture** | How long each picture is on screen (2 to 600). 6 to 10 seconds suits most photos. |
+| **Order** | **Shuffled**: every picture once before any comes round again, in a new order each round. **By folder and file name**: in order, folder by folder. **Oldest first** / **Newest first**: by the date the photo was taken. **Memories**: photos taken this week in other years first (oldest year first), then the rest shuffled. Every order picks up where it left off after a restart. |
+| **Transition** | Crossfade, fade through black, fade through white, dissolve, slide, soft wipe, wipe, circle, clock wipe, zoom in, blur, pixelate, squeeze or through grey; **A different one each time**; or **None (cut)**. Slides and wipes go a different way each time. |
+| **Transition length** | ¼ second to 3 seconds. |
+| **Movement** | **Slow zoom and pan** (the "Ken Burns" effect): each picture slowly zooms in or out while drifting across, a little differently each time. **Still**: no movement. |
+| **Framing** | **Whole picture, blurred copy behind**: nothing is cut off, and a blurred, darkened copy of the photo fills the sides (good for portrait photos on a wide screen). **Whole picture, black bars**. **Fill the screen**: the picture fills the screen and the edges are cut off. |
+| **Caption** | **None**, **Date taken** ("July 14, 2023", in the station's language), **Folder name**, **Folder and date** or **File name**, while each picture is on screen by itself, fading in and out. |
+| **Caption position** | Bottom left, centre or right, or top left or right. Keep it out of the clock's and the logo's corner. |
+
+**Music** is a song or a folder of music on the same computer. Songs play whole, one after another in a shuffled order
+(each once before any repeats), carrying on across the slideshow without restarting, at the same loudness as your other
+channels (the **Bumpers** page has the music volume setting for all background music). Without music the channel is silent. The music
+doesn't change how long pictures stay up.
+
+**On the 🎨 Appearance tab** are the channel's clock and logo, like on any channel, and the **Preview** button shows
+one of the pictures with them. **In the guide**, a pictures channel is listed in hour-long blocks under its name (or
+the block title you give it), with the folders it shows; **Hidden** leaves it out of the guide channel.
+
+**Skip** on the TV page, the TV app or the phone remote brings new pictures right away, and the next song.
+[Stats for Nerds](#stats-for-nerds) shows the picture on screen (its file, size, the date taken, whether it was
+turned), the song, and the slideshow's settings.
+
+**Which pictures:** JPEG, PNG, WebP, GIF (the first frame), BMP and TIFF. Left out: HEIC (iPhone photos saved as
+HEIC: export them as JPEG, or set the iPhone to **Most Compatible**), RAW camera files, videos, pictures smaller than
+320 pixels (icons and thumbnails), hidden folders, and the thumbnail folders NAS systems make (Synology's `@eaDir`,
+`.thumbnails`, Picasa's originals). Phone photos stored sideways are turned the right way up. The date taken comes from
+the photo's own information (EXIF); pictures without it go by the file's date for the orders that use dates, and have
+no date in captions. New pictures in the folders are picked up within 15 minutes.
+
+**Good to know:**
+
+- The pictures have to be on the computer Bumperline runs on, or a network share mounted there (on Windows,
+  `\\server\share\Photos` works; on Linux, mount the share). In [Docker](#run-it-in-docker), mount the photos into
+  the container (`- /mnt/photos:/photos:ro`) and add `/photos`.
+- The first pictures come up a few seconds after tuning in. Each picture is turned, fitted and saved once at screen
+  size (in `data/cache/pictures`, the most recent 3,000 are kept), so large photo libraries don't slow it down after
+  the first time round. A library of many thousands of photos is listed at once and its dates read in the background
+  (the **Oldest** / **Newest** / **Memories** orders settle once that's done).
+- A pictures channel encodes video like any channel. The slow zoom and pan costs a little more processor than
+  **Still**; ffmpeg uses about 300 MB of memory for it while someone's watching.
+- The setup check (Help) warns when a pictures channel has no folders, a folder can't be found, or there are no
+  pictures in it.
 
 ## Subtitles
 

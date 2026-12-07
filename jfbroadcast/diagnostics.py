@@ -509,7 +509,8 @@ def app_checks(app):
     st = app.store.settings
     funcs = [lambda: basic_checks(app.store.data_dir, app.port, st)]
     funcs += [lambda: _check_encoder(app), lambda: _check_address(app), lambda: _check_update(app),
-              lambda: _check_youtube(app), lambda: _check_channels(app), lambda: _check_password(app)]
+              lambda: _check_youtube(app), lambda: _check_channels(app), lambda: _check_pictures(app),
+              lambda: _check_password(app)]
     for kind in app.media.configured():
         funcs.append(lambda kind=kind: _check_server(app, kind))
     if not app.media.configured():
@@ -637,8 +638,36 @@ def _check_youtube(app):
     return check("youtube", "Shows", "YouTube", OK, f"yt-dlp {ver}, {rt[0] if isinstance(rt, (list, tuple)) else rt}.")
 
 
+def _check_pictures(app):
+    """Pictures channels: the folders are there and have pictures in them."""
+    from .pictures import config
+    out = []
+    for ch in app.store.channels():
+        if ch.get("type") != "pictures" or not ch.get("enabled", True):
+            continue
+        cfg = config(ch)
+        name = f"Channel {ch.get('number')} {ch.get('name')}"
+        link = {"link": f"#/channel/{ch['id']}", "label": "Open the channel"}
+        if not cfg["paths"]:
+            out.append(check(f"pictures_{ch['id']}", "Channels", name, WARN, "No folders or pictures chosen yet.",
+                             "Add folders on the channel's Pictures tab.", link))
+            continue
+        items = app.pictures.items(cfg, wait=True)
+        missing = app.pictures.status(cfg).get("missing") or []
+        if missing:
+            out.append(check(f"pictures_{ch['id']}", "Channels", name, WARN, "Can't find: " + ", ".join(missing),
+                             "Check the path (in Docker: the folder has to be mounted into the container, and the path is "
+                             "the one inside it).", link))
+        elif not items:
+            out.append(check(f"pictures_{ch['id']}", "Channels", name, WARN, "No pictures found in " + ", ".join(cfg["paths"]),
+                             "JPEG, PNG, WebP, GIF, BMP and TIFF pictures are shown (not HEIC, RAW or videos).", link))
+        else:
+            out.append(check(f"pictures_{ch['id']}", "Channels", name, OK, f"{len(items)} pictures."))
+    return out
+
+
 def _check_channels(app):
-    chans = [c for c in app.store.channels() if c.get("type") not in ("guide", "weather")]
+    chans = [c for c in app.store.channels() if c.get("type") not in ("guide", "weather", "pictures")]
     if not chans:
         return check("channels", "Channels", "Channels", INFO, "No channels yet.",
                      "Click New channel on the Channels page.", {"link": "#/channels", "label": "Channels"})

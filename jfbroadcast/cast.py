@@ -247,6 +247,8 @@ class CastManager:
         try:
             if ch.get("type") == "weather":
                 subtitle = self.app.weather.summary(ch)
+            elif ch.get("type") == "pictures":
+                subtitle = "Pictures"
             elif ch.get("type") != "guide":
                 _, e = self.app.sched.entry_at(ch, time.time())
                 if e and e.get("i"):

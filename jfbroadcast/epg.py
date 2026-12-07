@@ -1,4 +1,5 @@
 """M3U playlist, XMLTV guide data and HDHomeRun emulation, so Jellyfin (or Plex/Emby/any IPTV app) can tune in."""
+import os
 import time
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape, quoteattr
@@ -32,7 +33,7 @@ def stream_url(app, base, ch):
 def m3u(app, base):
     lines = [f'#EXTM3U url-tvg="{base}/iptv/xmltv.xml" x-tvg-url="{base}/iptv/xmltv.xml"']
     for ch in content_channels(app):
-        group = ch.get("group") or {"guide": "Guide", "weather": "Weather"}.get(ch.get("type"), "Broadcast")
+        group = ch.get("group") or {"guide": "Guide", "weather": "Weather", "pictures": "Pictures"}.get(ch.get("type"), "Broadcast")
         name = ch["name"].replace(",", " ")
         lines.append(f'#EXTINF:-1 tvg-id="{tvg_id(ch)}" tvg-chno="{ch["number"]}" tvg-name="{name}" '
                      f'tvg-logo="{base}/logos/{ch["id"]}.png" group-title="{group}",{name}')
@@ -40,7 +41,24 @@ def m3u(app, base):
     return "\n".join(lines) + "\n"
 
 
-SPECIAL = ("guide", "weather")      # channel types with no schedule of their own
+SPECIAL = ("guide", "weather", "pictures")      # channel types with no schedule of their own
+
+
+def pictures_entries(app, ch, t0, t1):
+    """A pictures channel's listings: hour-long blocks named after the channel, saying where the pictures come from."""
+    from .pictures import config
+    cfg = config(ch)
+    names = [os.path.basename(p.rstrip("/\\")) or p for p in cfg["paths"]][:4]
+    count = app.pictures.status(cfg).get("count") or 0
+    summary = ", ".join(names) + (f" · {count} pictures" if count else "")
+    start = t0 - (t0 % 3600)
+    out = []
+    while start < t1:
+        out.append({"s": start, "d": 3600, "k": "program",
+                    "i": {"id": f"pictures-{ch['id']}", "title": ch.get("guide_block_title") or ch.get("name") or tr("Pictures"),
+                          "type": "Pictures", "summary": summary, "overview": summary, "genres": ["Photos"]}})
+        start += 3600
+    return out
 
 
 def weather_entries(app, ch, t0, t1):
@@ -66,6 +84,8 @@ def channel_entries(app, ch, t0, t1, wait=True):
         return []
     if ch.get("type") == "weather":
         return weather_entries(app, ch, t0, t1)
+    if ch.get("type") == "pictures":
+        return pictures_entries(app, ch, t0, t1)
     return merged_programs(app.sched.entries_between(ch, t0, t1, wait=wait))
 
 

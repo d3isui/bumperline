@@ -30,6 +30,7 @@ services:
     volumes:
       - ./data:/data                       # settings, channels, logos, backups, the TV app and its signing key
       # - /mnt/media:/media:ro               # your videos, to play from folders (Settings -> Folders: /media/...)
+      # - /mnt/photos:/photos:ro             # photos for a pictures channel (its Pictures tab: /photos)
       # - /mnt/media/bumpers:/media/bumpers:ro   # a folder of your own videos (bumpers, music...), if you use one
 
     # The container runs as user 1000. If ./data belongs to another user, put theirs here (id -u / id -g):

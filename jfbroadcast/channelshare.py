@@ -55,8 +55,8 @@ def _server(app, kind):
 
 
 def export(app, ch, version):
-    if ch.get("type") in ("guide", "weather"):
-        raise ShareError("The guide and weather channels can't be exported; they build themselves.")
+    if ch.get("type") in ("guide", "weather", "pictures"):
+        raise ShareError("The guide, weather and pictures channels can't be exported: they're made from things on this computer.")
     out = {k: copy.deepcopy(ch[k]) for k in FIELDS if k in ch}
     servers = {}
     for kind in _kinds(out):
