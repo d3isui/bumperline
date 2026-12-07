@@ -4,6 +4,8 @@ name: bumperline
 # Update:                docker compose pull && docker compose up -d
 # Build it yourself:     docker compose up -d --build     (from a copy of the repository; update with git pull first)
 # Logs:                  docker compose logs -f bumperline
+# Check it:              docker exec bumperline python /app/scripts/docker_selftest.py --cleanup
+# Everything else (NAS, Docker Desktop, Jellyfin in Docker, graphics cards, problems): GUIDE.md, "Run it in Docker"
 services:
   bumperline:
     image: ghcr.io/d3isui/bumperline:latest

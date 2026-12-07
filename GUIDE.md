@@ -10,6 +10,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
   - [Install and start](#install-and-start)
   - [The control panel](#the-control-panel)
   - [Start automatically with Windows](#start-automatically-with-windows)
+  - [Run it in Docker](#run-it-in-docker)
   - [Play files from folders](#play-files-from-folders)
   - [Connect your media servers](#connect-your-media-servers)
   - [Watch in Jellyfin, Emby or Plex](#watch-in-jellyfin-emby-or-plex)
@@ -186,54 +187,197 @@ If you skip this, Windows Firewall will ask the first time instead.
 ### Run it in Docker
 
 Bumperline comes as a Docker image for regular PCs and servers (amd64) and ARM machines like a Raspberry Pi 4 or 5
-(arm64): `ghcr.io/d3isui/bumperline`. It has everything inside: ffmpeg (with hardware encoding support), the YouTube
-tools, and Java for building the TV app.
+(arm64, with a 64-bit OS): `ghcr.io/d3isui/bumperline`. It has everything inside: ffmpeg (with Intel, AMD and NVIDIA
+hardware encoding support), the YouTube tools, and Java for building the TV app. Each new image is started and checked
+before it's published, and put through a fuller test right after (see [Checking a Docker install](#checking-a-docker-install)).
 
-1. Make a folder for it and put [`docker-compose.yml`](docker-compose.yml) from this repository in it.
-2. In that file, set `TZ` to your time zone (the guide and schedules run on it).
-3. To play videos [straight from folders](#play-files-from-folders), mount them into the container under `volumes:`
-   (read-only is fine, e.g. `- /mnt/media:/media:ro`); in **Settings → Folders** they're then `/media/...`.
-4. Run `docker compose up -d`, then open **http://&lt;that machine&gt;:8420** and choose where your shows come from.
+Docker suits a Linux server or a NAS best. On a Windows or Mac desktop, the normal install (`start.bat` /
+`start.command`) is simpler and can use the graphics card and find Chromecasts more easily; Docker works there too, with
+the limits under [Docker Desktop](#docker-desktop-windows-and-mac).
 
-Everything Bumperline keeps is in the `data` folder next to `docker-compose.yml` (the container's `/data`): settings,
-channels, logos, backups, the TV app it builds, the app's signing key and the TV app's build tools. Back that folder
-up and you can replace the container at will.
+#### Quick start
 
-**Updating.** Settings → Updates still tells you when there's a new version, but installs it the Docker way: run
+1. Make a folder for it (for example `~/bumperline`) and put [`docker-compose.yml`](docker-compose.yml) from this
+   repository in it.
+2. In that file, set `TZ` to your time zone (the guide and schedules run on it): a name from the
+   [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), like `America/Chicago`.
+3. To play videos [straight from folders](#play-files-from-folders), mount them under `volumes:` (read-only is fine,
+   e.g. `- /mnt/media:/media:ro`); in **Settings → Folders** they're then `/media/...`.
+4. Run `docker compose up -d` in that folder, then open **http://&lt;that machine's address&gt;:8420** and choose
+   where your shows come from.
+5. Open **Help** in the admin page's menu: the setup check there knows about Docker and says what's missing.
+
+The same thing as a single command, if you don't use Compose:
+
+```sh
+docker run -d --name bumperline --restart unless-stopped --network host \
+  -e TZ=America/Chicago -v ~/bumperline/data:/data -v /mnt/media:/media:ro \
+  ghcr.io/d3isui/bumperline:latest
+```
+
+A fuller `docker-compose.yml`, with the parts most setups add (delete what you don't need):
+
+```yaml
+services:
+  bumperline:
+    image: ghcr.io/d3isui/bumperline:latest
+    container_name: bumperline
+    restart: unless-stopped
+    network_mode: host                     # finds Chromecasts; TVs and Jellyfin get this machine's own address
+    environment:
+      - TZ=America/Chicago
+    volumes:
+      - ./data:/data                       # everything Bumperline keeps
+      - /mnt/media:/media:ro               # videos to play from folders, or for "Read files directly"
+      - /mnt/media/music:/music:ro         # bumper and guide music, fonts, logos... anything a setting points to
+    # user: "1000:1000"                    # the owner of ./data, if it isn't user 1000 (id -u / id -g)
+    # devices: ["/dev/dri:/dev/dri"]       # Intel / AMD hardware encoding (see below)
+    # group_add: ["44", "993"]             # ...with the host's video and render groups: getent group video render
+```
+
+#### What lives where
+
+| In the container | What it is |
+| --- | --- |
+| `/data` | Everything Bumperline keeps: settings, channels, logos, profiles, backups (`/data/backups`), logs (`/data/broadcast.log`, `/data/logs`), the YouTube sign-in, the TV app it builds (`/data/tvapp`), its signing key (`/data/keys`) and the build tools (`/data/tools`). Back this folder up and you can replace the container at will. |
+| `/app` | The program itself. It's replaced with each new image, so don't keep anything there. |
+| Port `8420` | The admin page, the TV page, the streams, and the M3U and XMLTV addresses for Jellyfin, Emby and Plex. TCP only. |
+
+Every path you type into Bumperline's settings is a path **inside the container**: a folder of videos, bumper music, a
+font, a backup folder, a YouTube download folder. Mount the host folder somewhere (like `/music` above) and use that
+path.
+
+The [control panel](#the-control-panel) isn't used in Docker: Docker starts Bumperline and restarts it if it stops
+(`restart: unless-stopped`). Use the admin page's **Help** for the setup check, the log and the diagnostic report, and
+`docker compose logs -f bumperline` for what the server prints.
+
+#### Your data folder's owner
+
+The container runs as user 1000, the first user on most Linux systems. That user has to be able to write to the data
+folder:
+
+- If `./data` doesn't exist yet, create it as yourself (`mkdir data`) before the first start; a folder Docker creates
+  for you belongs to root.
+- If it belongs to someone else, either give it to 1000 (`sudo chown -R 1000:1000 data`) or set `user:` in the compose
+  file to its owner (`id -u` and `id -g` show yours). NAS systems often use other numbers: Unraid's appdata belongs to
+  `99:100`, the first Synology user is usually `1026:100`.
+- If the container can't write there, it stops at once and its log (`docker compose logs bumperline`) says so and gives
+  the command to fix it. If some files in it belong to another user (often root, after running the container as root
+  once), it starts but warns, because saving settings would fail.
+
+The same user needs to be able to **read** your media. Files readable by everyone are fine; if only a group can read
+them, add that group's number under `group_add:`.
+
+#### Networking
+
+The compose file uses **host networking** (`network_mode: host`), and that's what we recommend: the server then finds
+the Chromecasts on your network (discovery uses multicast, which doesn't cross Docker's own network), and the addresses
+it hands to Jellyfin, Plex and your TVs are the machine's own. To use another port with host networking, set
+`BUMPERLINE_PORT` (for example `- BUMPERLINE_PORT=8500`).
+
+**Without host networking** (Docker's default bridge network, `ports:` instead of `network_mode: host`):
+
+```yaml
+    ports:
+      - "8420:8420"                        # host port : container port (for another port: "8500:8420")
+    environment:
+      - TZ=America/Chicago
+      - BUMPERLINE_URL=http://192.168.1.10:8420     # this machine's address, with the host port
+```
+
+Inside the container, Bumperline only sees an address Docker made up (like `172.17.0.2`), which nothing else on your
+network can reach, so tell it the real one with `BUMPERLINE_URL` (or **Settings → Station → Address Jellyfin uses to
+reach this app**). The setup check warns when it's missing. Chromecasts aren't found by themselves then: add their
+addresses under **Settings → Chromecast → Chromecast IP addresses**.
+
+**A firewall on the host** (ufw, firewalld): with host networking it applies to Bumperline like to any other program,
+so allow the port (`sudo ufw allow 8420/tcp`). Ports published with `ports:` go around ufw.
+
+#### Connecting Jellyfin, Emby or Plex
+
+There are two directions, and both need an address the other side can reach:
+
+- **Bumperline → your media server** (Settings → Media servers): the server's address as seen from the container.
+- **Your media server → Bumperline** (the M3U and XMLTV addresses in [Watch in Jellyfin, Emby or
+  Plex](#watch-in-jellyfin-emby-or-plex)): Bumperline's address as seen from the media server.
+
+The machine's network address (like `http://192.168.1.10:8096` for Jellyfin and `http://192.168.1.10:8420` for
+Bumperline) works in every setup, so it's the safe choice. `localhost` / `127.0.0.1` only works when **both** run with
+host networking: inside a container on Docker's bridge network, `localhost` is that container itself. If both are in
+the same compose file on a shared bridge network, the service names work between them (`http://jellyfin:8096`), but
+TVs and phones still need the machine's address, so set `BUMPERLINE_URL` as above.
+
+**Read files directly** (Settings → Media access & tools) needs the media in the container at the paths Jellyfin
+reports. The easy way is to mount it at the same path Jellyfin's own container uses: if Jellyfin has
+`/mnt/storage/movies:/data/movies`, give Bumperline `- /mnt/storage/movies:/data/movies:ro`. Otherwise add a path
+mapping, `/data/movies => /media/movies`. A file it can't find is played through Jellyfin instead (the channel's log
+says so), so a wrong path costs speed, not playback.
+
+#### Hardware encoding
+
+A graphics card lets one machine run many more channels at once. After setting it up, choose the encoder in
+**Settings → Video encoder** (or use **⚡ Tune for this computer**), save, and check the **Video encoder** line in Help.
+
+**Intel or AMD (VAAPI, Quick Sync)**, on Linux:
+
+1. Check the host has the device: `ls -l /dev/dri` shows `renderD128` (and `card0`).
+2. Find the groups that own it: `getent group video render` (for example `video:x:44` and `render:x:993`).
+3. In the compose file, add `devices: ["/dev/dri:/dev/dri"]` and `group_add: ["44", "993"]` with your numbers, then
+   `docker compose up -d`.
+4. Choose **AMD or Intel graphics — Linux (VAAPI)**. On a machine with more than one graphics chip, pick the one you
+   want under **Graphics device**. `docker exec bumperline vainfo` lists what the card can decode and encode
+   (`VAEntrypointEncSlice` next to `H264` means it can encode H.264).
+
+The image has the drivers for AMD graphics and for Intel graphics from 2014 on (Broadwell and newer), including
+Intel's full driver with its video encoders. Unraid: add `/dev/dri` as a device in the container's settings. Synology:
+only models with Intel graphics have `/dev/dri`.
+
+**NVIDIA (NVENC)**, on Linux:
+
+1. Install the NVIDIA driver on the host and the
+   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+   then `sudo nvidia-ctk runtime configure --runtime=docker` and `sudo systemctl restart docker`.
+2. Check Docker can see the card: `docker run --rm --gpus all ubuntu nvidia-smi` lists it.
+3. Uncomment the `deploy:` block in the compose file (it asks for the `video` capability, which NVENC needs) and
+   `docker compose up -d`. With `docker run`: `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all`.
+4. Choose **NVIDIA (NVENC)**.
+
+Unraid: install the Nvidia Driver plugin, add `--runtime=nvidia` under Extra Parameters and the variables
+`NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=all`.
+
+**Raspberry Pi and other ARM boards** encode on the CPU. Keep to 720p or less and a fast preset; **⚡ Tune for this
+computer** measures how many channels it manages.
+
+#### Docker Desktop (Windows and Mac)
+
+- **Host networking** needs Docker Desktop 4.34 or newer, turned on under **Settings → Resources → Network**. Even then
+  Bumperline sees Docker's own address (`192.168.65.x`), so set `BUMPERLINE_URL` to the computer's address, and add
+  Chromecasts by address (Settings → Chromecast).
+- **Media on Windows drives**: mount them with forward slashes, `- D:/Media:/media:ro`. Reading through Docker Desktop
+  is slower than from a Linux disk, so **Read files directly** may not gain much there.
+- **Graphics**: NVIDIA can work on Windows (WSL 2, a recent driver) using the `deploy:` block. Intel and AMD encoding
+  don't work in Docker Desktop, and nothing does on a Mac: use the CPU, or the normal install, which can use them.
+- If other devices can't open the admin page, allow Docker Desktop through the Windows firewall when it asks (the
+  normal install's **Allow other devices** button is for the normal install only).
+
+#### Updating, pinning and going back
+
+**Settings → Updates** still tells you when there's a new version, but installs it the Docker way:
 `docker compose pull && docker compose up -d` (a tool like Watchtower can do that for you). Building the image
 yourself instead? From a copy of the repository: `git pull && docker compose up -d --build`.
 
-**Networking.** The compose file uses host networking (`network_mode: host`). That way the server finds the
-Chromecasts on your network, and the addresses it hands to Jellyfin, Plex and your TVs are the machine's own. Docker
-on Linux supports it; Docker Desktop on Windows and Mac does from version 4.34, once you turn it on under Settings →
-Resources → Network. Without host networking, publish the port instead (`ports: ["8420:8420"]`) and tell the
-server its address with `BUMPERLINE_URL=http://<machine's address>:8420` (or **Settings → Server address**):
-inside the container it can't see it. Casting then can't find Chromecasts by itself.
+The image has three kinds of tag: `latest`, each version (`ghcr.io/d3isui/bumperline:1.56.1`) and each commit
+(`sha-…`). To stay on one version, put its number in place of `latest`. To go back after an update, put the previous
+version's number there and `docker compose up -d`; click **Download a backup** first (Settings → Backup & restore) in
+case the newer
+version changed your settings in a way the older one doesn't expect.
 
-**Settings for the container** (`environment:` in the compose file):
+**Update YouTube support** (when the setup check asks) works in Docker too, but only lasts until the container is
+replaced; each new image brings the newest version anyway.
 
-| Variable | What it does |
-| --- | --- |
-| `TZ` | Your time zone, e.g. `America/Chicago`. |
-| `BUMPERLINE_URL` | How other devices reach this server, e.g. `http://192.168.1.10:8420`. Not needed with host networking. |
-| `BUMPERLINE_PORT` | Another port than 8420. |
+#### The TV app
 
-**Your data folder's owner.** The container runs as user 1000. If your `data` folder belongs to someone else, either
-give it to 1000 (`sudo chown -R 1000:1000 data`) or set `user: "<uid>:<gid>"` in the compose file to its owner. If the
-container can't write there, its log says so and how to fix it.
-
-**Media files.** For [folders](#play-files-from-folders), mount them into the container (step 3 above); a web folder
-(`http://…`) needs nothing. With a media server and the usual **stream** media access, nothing else is needed: Bumperline gets everything from
-Jellyfin, Emby or Plex over the network. For **direct** media access, mount your media folders into the container
-(read-only is fine, e.g. `- /mnt/media:/mnt/media:ro`), ideally at the same paths your media server uses. Otherwise
-add path mappings (**Settings → Media access & tools**, see the [Settings reference](#settings-reference)).
-
-**Hardware encoding.** For Intel or AMD graphics (VAAPI, Quick Sync), pass the GPU in with `devices: ["/dev/dri:/dev/dri"]`
-and add the host's `video` and `render` groups by number under `group_add` (`getent group video render` shows them).
-For NVIDIA (NVENC), install the NVIDIA Container Toolkit and use the `deploy:` block in the compose file. Then pick the
-encoder in **Settings → Video encoder**.
-
-**The TV app.** The image has Java, so this server can build the Android TV app. In **Settings → Updates**:
+The image has Java, so this server can build the Android TV app. In **Settings → Updates**:
 
 1. Click **Download the build tools** (once: about 90 MB, kept in `data/tools`).
 2. Give it a signing key:
@@ -242,14 +386,82 @@ encoder in **Settings → Video encoder**.
      the same key.
    - **New setup, no TV has the app yet:** click **Create a new signing key**.
 
-The server then builds the app and keeps it up to date, as on any other computer.
+The server then builds the app and keeps it up to date, as on any other computer. The key and the app are in the data
+folder, so they survive new images. Keep a copy of `data/keys`: without it, TVs have to uninstall the app before they
+can install one signed with a new key.
 
-**Moving an existing install into Docker.** Stop the old server, copy its `data` folder to the new `data` folder
-(and the signing key into `data/keys`, as above), then `docker compose up -d`. Remove the old Windows startup task with
-`scripts\install-windows-startup.ps1 -Uninstall` so the two don't compete for the port.
+#### Moving an existing install into Docker
 
-**A smaller image.** Building the image yourself with `--build-arg WITH_JDK=0` leaves Java out (about 250 MB less);
-that server then can't build the TV app.
+Stop the old server, copy its `data` folder to the new `data` folder (and the signing key into `data/keys`, as above),
+fix the owner (`sudo chown -R 1000:1000 data`), then `docker compose up -d`. Check paths in the settings: folders,
+music and fonts now have container paths (`/media/...`), not the old computer's. Remove the old Windows startup task
+with `scripts\install-windows-startup.ps1 -Uninstall` (or stop the old Linux service) so the two don't compete for the
+port. Restoring a backup in the admin page works too.
+
+#### Unraid, Synology, Portainer and friends
+
+Any tool that runs a compose file or a container works; what they call things differs:
+
+| | |
+| --- | --- |
+| **Portainer** | **Stacks → Add stack**, paste the compose file. |
+| **Unraid** | Add a container with repository `ghcr.io/d3isui/bumperline:latest`, network type **Host**, a path `/data` → `/mnt/user/appdata/bumperline`, your media paths, the variable `TZ`, and **Extra Parameters** `--user 99:100` (or `chown -R 1000:1000` the appdata folder). |
+| **Synology (Container Manager)** | **Project → Create**, paste the compose file. Use folders under `/volume1/docker/bumperline` and set `user:` to your account's numbers (`id` over SSH). Tick **Use the same network as Docker Host** if asked. |
+| **TrueNAS SCALE** | **Apps → Discover Apps → Custom App**, with the same image, host networking, a host path for `/data` owned by the app's user, and `TZ`. |
+
+#### Checking a Docker install
+
+- **Help** in the admin page runs the setup check: ffmpeg, the encoder, the address other devices get, the time zone,
+  your media servers and folders, and more, each with what to do about it.
+- `docker ps` shows `(healthy)` once Bumperline answers (Docker asks it every minute).
+- **The self-test** tries everything a channel needs, inside your container: ffmpeg's filters, HDR10 and HLG tone
+  mapping with Bumperline's own commands, a test folder and channel (number 990) that it watches for a few seconds,
+  Stats for Nerds, the diagnostic report and a backup. `--cleanup` removes its test folder and channel afterwards:
+
+  ```sh
+  docker exec bumperline python /app/scripts/docker_selftest.py --cleanup
+  ```
+- **The full Docker test**, from a copy of the repository on the Docker machine. It uses its own containers, a test
+  volume and port 18420, so it doesn't touch your install. It also tries host networking, a restart, `docker stop`, a
+  new container on the same data, data folders owned by other users, and with `--gpu` your graphics card:
+
+  ```sh
+  bash scripts/docker-test.sh ghcr.io/d3isui/bumperline:latest --gpu
+  ```
+
+  Each line says PASS or FAIL; send the output with a diagnostic report if something fails.
+
+#### Docker problems
+
+| What you see | What to do |
+| --- | --- |
+| The container stops at once; its log says it **can't write to /data** | The data folder belongs to another user: `sudo chown -R 1000:1000 data`, or set `user:` to its owner. See [Your data folder's owner](#your-data-folders-owner). |
+| The log warns **can't change some files** | Some files belong to another user (often root): the same `chown -R` fixes it. |
+| The admin page doesn't open from other devices | With host networking, check the host's firewall (`sudo ufw allow 8420/tcp`). Without it, check `ports:` and that you're using the host's address and port. |
+| Help says the address is **inside Docker**, or TVs and Jellyfin get a `172.…` address | Use host networking, or set `BUMPERLINE_URL` to the machine's address. |
+| No Chromecasts are found | Use host networking (on Linux), or add their addresses under **Settings → Chromecast**. |
+| The guide is hours off, or Help says **no time zone** | Set `TZ` and `docker compose up -d`. |
+| A folder **can't be opened** | It isn't mounted, or you typed the host's path: mount it and use the container path (`/media/...`). Check user 1000 can read it. |
+| A channel's log says **direct path not found, streaming instead** | Mount the media at the paths Jellyfin uses, or add a path mapping. |
+| The VAAPI encoder **can't start** | Pass `/dev/dri` and add the `render` group (`group_add`). Intel graphics older than 2014 aren't supported. |
+| NVENC **can't start**, or "Cannot load libcuda.so.1" | Install the NVIDIA Container Toolkit, use the `deploy:` block (or `--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all`), and check `docker run --rm --gpus all ubuntu nvidia-smi`. |
+| **exec format error** on a Raspberry Pi | The OS is 32-bit: the image needs a 64-bit OS. |
+| Port 8420 is already taken | Another Bumperline (the normal install?) or another program uses it: stop it, or use another port (`BUMPERLINE_PORT`, or `"8500:8420"` plus `BUMPERLINE_URL`). |
+| **Update** says to pull a new image | That's how Docker installs update: `docker compose pull && docker compose up -d`. |
+
+#### Settings for the container
+
+`environment:` in the compose file:
+
+| Variable | What it does |
+| --- | --- |
+| `TZ` | Your time zone, e.g. `America/Chicago`. Without it, schedules run on UTC (the setup check says so; dismiss that if UTC is what you want). |
+| `BUMPERLINE_URL` | How other devices reach this server, e.g. `http://192.168.1.10:8420`. Needed without host networking. Settings → Station → **Address Jellyfin uses to reach this app** overrides it. |
+| `BUMPERLINE_PORT` | Another port than 8420 (with host networking). |
+| `NVIDIA_DRIVER_CAPABILITIES` | `all` for NVENC with `docker run --gpus all` (the compose `deploy:` block already asks for it). |
+
+**A smaller image.** Building it yourself with `docker build --build-arg WITH_JDK=0 -t bumperline .` leaves Java out
+(about 250 MB less); that server then can't build the TV app.
 
 ### Play files from folders
 
@@ -370,7 +582,8 @@ enter its address by hand: `http://<broadcast-server>:8420`. On the guide step, 
 the XMLTV address.
 
 If the app runs on the same machine, `<broadcast-server>` can be `localhost`. If it doesn't, use the machine's LAN
-IP. You can pin that address under **Settings → Address Jellyfin uses to reach this app** (Emby and Plex use it too).
+IP. In Docker, `localhost` only works when both run with host networking: see [Connecting Jellyfin, Emby or
+Plex](#connecting-jellyfin-emby-or-plex). You can pin that address under **Settings → Address Jellyfin uses to reach this app** (Emby and Plex use it too).
 
 ### Find your way around the admin page
 
@@ -2080,6 +2293,7 @@ of the computer and the settings. Channel logs are in `data/logs`.
 
 ## Troubleshooting
 
+- **Running in Docker?** See [Docker problems](#docker-problems) first.
 - **"⚠ … can't start on this computer" under Settings → Video** (or "Cannot load libcuda.so.1" in the log): the
   hardware encoder chosen there doesn't work on this computer, often after restoring a backup from another machine.
   Channels keep playing on the CPU (libx264) meanwhile. Pick an encoder this computer has: **CPU**, **VAAPI** for

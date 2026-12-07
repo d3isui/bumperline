@@ -25,12 +25,20 @@ ENV PYTHONUNBUFFERED=1 \
 
 # ffmpeg (with VAAPI / Quick Sync / NVENC support: pass the GPU through to use them), tini (a tiny init: forwards
 # stop signals and reaps finished ffmpeg processes), time zones, and Java for building the TV app
+# On PCs: Intel's full media driver (Debian's "non-free" section; the free one lacks most of the video encoders),
+# and vainfo, to see what a passed-in graphics card can do (docker exec bumperline vainfo).
 RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    if [ "$arch" = amd64 ] && [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources; \
+    fi; \
     apt-get update; \
-    pkgs="ffmpeg tini tzdata ca-certificates"; \
+    pkgs="ffmpeg tini tzdata ca-certificates vainfo"; \
     if [ "$WITH_JDK" = "1" ]; then mkdir -p /usr/share/man/man1; pkgs="$pkgs openjdk-17-jdk-headless"; fi; \
-    case "$(dpkg --print-architecture)" in \
-      amd64) pkgs="$pkgs mesa-va-drivers intel-media-va-driver" ;; \
+    case "$arch" in \
+      amd64) if apt-cache show intel-media-va-driver-non-free >/dev/null 2>&1; then intel=intel-media-va-driver-non-free; \
+             else intel=intel-media-va-driver; fi; \
+             pkgs="$pkgs mesa-va-drivers $intel" ;; \
       arm64) pkgs="$pkgs mesa-va-drivers" ;; \
     esac; \
     apt-get install -y --no-install-recommends $pkgs; \

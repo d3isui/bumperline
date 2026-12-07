@@ -68,7 +68,7 @@ start() { gone "$1"; docker run -d --name "$@" >/dev/null; }
 echo "== Image: $IMAGE ${PLATFORM[*]}"
 docker pull "${PLATFORM[@]}" "$IMAGE" >/dev/null 2>&1 || echo "(not pulled: using the local copy)"
 docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "FAIL  no such image: $IMAGE"; exit 1; }
-docker run --rm "${PLATFORM[@]}" --entrypoint sh "$IMAGE" -c 'echo "      $(uname -m), $(ffmpeg -hide_banner -version | head -1)"; python --version'
+docker run --rm "${PLATFORM[@]}" --entrypoint sh "$IMAGE" -c 'echo "      $(uname -m), $(ffmpeg -hide_banner -version | head -1), $(python --version)"; dpkg-query -W -f "      \${Package} \${Version}\n" "intel-media-va-driver*" mesa-va-drivers vainfo 2>/dev/null || true'
 
 echo "== 1. A new volume, a published port"
 start $N "${PLATFORM[@]}" -p $PORT:8420 -e TZ=America/Chicago -v $VOL:/data "$IMAGE"

@@ -345,7 +345,8 @@ def clock_check(skew, offset_min, tzname):
 
 
 def _check_timezone():
-    if is_docker() and not os.environ.get("TZ"):
+    # (the image sets TZ=Etc/UTC so the container has a zone at all: that one means nobody chose)
+    if is_docker() and (os.environ.get("TZ") or "").strip() in ("", "Etc/UTC", "UTC", "Etc/UCT", "UCT"):
         return check("timezone", "Computer", "Time zone", WARN, "No time zone set for the container, so schedules run "
                      "on UTC.", "Set TZ in docker-compose.yml (for example TZ=America/Chicago) and recreate the container.")
     return None
@@ -685,7 +686,7 @@ def _check_address(app):
                      "which is an address inside Docker: TVs, phones, Jellyfin and Plex on your network can't reach it, "
                      "and Chromecasts can't be found.", "Use host networking (network_mode: host in docker-compose.yml), "
                      "or set BUMPERLINE_URL to this machine's address, like http://192.168.1.10:8420 (or Settings → "
-                     "Station → Server address).", {"link": "#/settings", "label": "Settings"})
+                     "Station → Address Jellyfin uses to reach this app).", {"link": "#/settings", "label": "Settings"})
     others = [f"http://{a}:{app.port}" for a in lan_addresses() if a != host][:3]
     return check("address", "Network", "Address for other devices", OK, base + (f" (also: {', '.join(others)})" if others else ""))
 

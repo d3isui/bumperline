@@ -108,7 +108,7 @@ def main():
             cmd = [ffmpeg, "-v", "error", "-y"] + src + ["-vf", vf, "-c:v", "libx265", "-preset", "ultrafast",
                                                          "-x265-params", x265, "-c:a", "aac", out]
         code, txt = run(cmd, 600)
-        if not say(code == 0 and os.path.exists(out), f"make test video {name}", txt.strip()[-200:]):
+        if not say(code == 0 and os.path.exists(out), f"make test video {name}", "" if code == 0 else txt.strip()[-200:]):
             return finish()
 
     # ---- HDR to SDR with Bumperline's own ffmpeg command, tagged and untagged
