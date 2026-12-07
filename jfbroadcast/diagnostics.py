@@ -680,8 +680,25 @@ def _check_address(app):
         return check("address", "Network", "Address for other devices", WARN, f"Other devices are told to use {base}, "
                      "which only works on this computer.", "Set the address in Settings → Station (this computer's "
                      "network address, like http://192.168.1.10:8420).", {"link": "#/settings", "label": "Settings"})
+    if is_docker() and not app.public_url() and docker_internal(host):
+        return check("address", "Network", "Address for other devices", WARN, f"Other devices are told to use {base}, "
+                     "which is an address inside Docker: TVs, phones, Jellyfin and Plex on your network can't reach it, "
+                     "and Chromecasts can't be found.", "Use host networking (network_mode: host in docker-compose.yml), "
+                     "or set BUMPERLINE_URL to this machine's address, like http://192.168.1.10:8420 (or Settings → "
+                     "Station → Server address).", {"link": "#/settings", "label": "Settings"})
     others = [f"http://{a}:{app.port}" for a in lan_addresses() if a != host][:3]
     return check("address", "Network", "Address for other devices", OK, base + (f" (also: {', '.join(others)})" if others else ""))
+
+
+def docker_internal(host):
+    """An address Docker gives a container on its own network (bridge: 172.17-31.x by default), or Docker Desktop's
+    own (192.168.65.x): it works inside the machine only. A real home network in those ranges is rare."""
+    try:
+        import ipaddress
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip in ipaddress.ip_network("172.16.0.0/12") or ip in ipaddress.ip_network("192.168.65.0/24")
 
 
 def _check_update(app):

@@ -6,7 +6,7 @@ name: Docker image
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md"]
+    paths-ignore: ["docs/**", "**.md", "scripts/docker-test.sh", "scripts/docker_selftest.py", ".github/workflows/docker-test.yml"]
   workflow_dispatch:
 
 permissions:
