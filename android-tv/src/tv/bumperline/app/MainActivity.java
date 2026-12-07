@@ -472,6 +472,18 @@ public class MainActivity extends Activity {
             return installedVersion();
         }
 
+        /** Open a web address in the app that handles it: a YouTube link opens the YouTube app (live alerts). */
+        @JavascriptInterface
+        public boolean openUrl(final String url) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return false;
+            ui.post(new Runnable() {
+                public void run() {
+                    openExternal(url);
+                }
+            });
+            return true;
+        }
+
         /** Download the APK at this path on the server and install it (Android asks the viewer to confirm). */
         @JavascriptInterface
         public void installUpdate(final String path) {
@@ -480,6 +492,31 @@ public class MainActivity extends Activity {
                     startUpdate(path);
                 }
             });
+        }
+    }
+
+    // ------------------------------------------------------------------ opening YouTube
+    void openExternal(String url) {
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost() == null ? "" : uri.getHost();
+        String vid = uri.getQueryParameter("v");
+        // a YouTube video: the YouTube app by its own scheme first (Android TV often has no browser for https links)
+        if (vid != null && (host.endsWith("youtube.com") || host.endsWith("youtu.be"))) {
+            Intent yt = new Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:" + vid));
+            yt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(yt);
+                return;
+            } catch (ActivityNotFoundException e) {
+                // no YouTube app: try the web address below
+            }
+        }
+        Intent view = new Intent(Intent.ACTION_VIEW, uri);
+        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(view);
+        } catch (ActivityNotFoundException e) {
+            js("window.tvNote && tvNote(" + jsString("Nothing on this TV can open " + url + ". Open it on your phone.") + ")");
         }
     }
 

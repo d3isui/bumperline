@@ -1335,6 +1335,9 @@ class ChannelSession(BaseSession):
                 hdr = "hlg" if "HLG" in yt["dynamic_range"].upper() else "pq"
             detail = {"item": item, "src": src, "headers": headers, "audio_src": audio_src, "info": info, "yt": yt,
                       "sub": sub, "hdr": hdr}
+            if kind == "program":
+                # YouTube live alerts (ytlive.py) go by the channel of the last YouTube video shown
+                self.last_yt = item if youtube.is_youtube(item) else None
             cmd = b.segment(ch, source=src, headers=headers, audio_source=audio_src, audio_headers=audio_headers,
                             offset=offset + entry.get("o", 0.0),
                             audio_index=info["audio_index"], has_audio=info["has_audio"], hdr=hdr,
@@ -2175,6 +2178,82 @@ class PicturesSession(BaseSession):
                                "order": cfg["order"], "now_transitions": sorted(set(n["plan"]["transitions"]))}
         return out
 
+class LiveSession(BaseSession):
+    """A YouTube live stream on a channel, for the viewers who chose "Watch live" on a live alert (ytlive.py). It
+    has the channel's clock and logo and is encoded like the channel; the channel itself carries on for everyone
+    else. Ends when the stream does (or nobody's watching)."""
+
+    def __init__(self, app, ch, vid, key):
+        super().__init__(app, ch)
+        self.cid, self.vid = key, vid
+        self.now_live = None
+
+    def _logo(self, ch):
+        p = self.app.store.data_dir / "logos" / f"{ch['id']}.png"
+        return str(p) if (ch.get("logo") or {}).get("file") and p.exists() else None
+
+    def run(self):
+        proc = None
+        ts, tries = 0.0, 0
+        try:
+            while not self.stop_evt.is_set() and not self.idle():
+                ch = self.app.store.channel(self.ch["id"]) or self.ch
+                b = self.app.builder()
+                item = {"id": youtube.PREFIX + self.vid}
+                if tries:
+                    youtube.forget(item)
+                try:
+                    r = youtube.resolve(item, b.H, attempt=min(tries, 2))
+                except Exception as e:
+                    self.last_error = f"YouTube: {e}"
+                    self.logf(f"live: couldn't open the live stream {self.vid}: {e}")
+                    tries += 1
+                    if tries > 3:
+                        break
+                    self.stop_evt.wait(5)
+                    continue
+                cmd = b.segment(ch, source=r["video"], headers=r.get("headers") or None, audio_source=r.get("audio"),
+                                audio_headers=r.get("audio_headers") or None, duration=12 * 3600.0, ts_offset=ts,
+                                logo_path=self._logo(ch))
+                self.logf(f"start live: {r.get('title') or self.vid} ts={ts:.1f}")
+                proc = self.cur_proc = Proc(cmd, self.logf, f"live: {self.vid}")
+                while not self.stop_evt.is_set():
+                    if self.idle():
+                        break
+                    try:
+                        chunk = proc.q.get(timeout=0.5)
+                    except queue.Empty:
+                        if proc.first_byte is None and time.time() - proc.started > 45:
+                            proc.kill()
+                        continue
+                    if chunk is None:
+                        break
+                    self.publish(chunk)
+                played = (time.time() - proc.first_byte) if proc.first_byte else 0
+                proc.kill()
+                self.fixer.boundary()
+                ts += played + GUARD
+                if self.stop_evt.is_set() or self.idle():
+                    break
+                # the stream stopped: a dropped connection or an expired address carries on, an ended stream ends
+                tries = 0 if played > 60 else tries + 1
+                still = None
+                url = (self.app.ytlive.known.get(self.vid) or (None,))[0] if hasattr(self.app, "ytlive") else None
+                if url:
+                    still = self.app.ytlive.check(url)
+                if (url and not (still.get("live") and still.get("id") == self.vid)) or tries > 3:
+                    self.logf(f"live: the stream {self.vid} has ended")
+                    break
+                self.stop_evt.wait(2)
+        except Exception as e:
+            log.exception("live session crashed on channel %s", self.ch.get("name"))
+            self.last_error = str(e)
+        finally:
+            if proc:
+                proc.kill()
+            self.broadcast.close()
+            self.app.sessions.discard(self)
+
 class Sessions:
     def __init__(self, app):
         self.app = app
@@ -2190,6 +2269,18 @@ class Sessions:
                                                                                                     ChannelSession)
             s = kind(self.app, ch)
             self.active[ch["id"]] = s
+            s.start()
+            return s
+
+    def get_live(self, ch, vid):
+        """The session showing YouTube live stream `vid` on channel `ch` (see LiveSession)."""
+        key = f"{ch['id']}~live~{vid}"
+        with self.lock:
+            s = self.active.get(key)
+            if s and s.is_alive() and not s.stop_evt.is_set():
+                return s
+            s = LiveSession(self.app, ch, vid, key)
+            self.active[key] = s
             s.start()
             return s
 

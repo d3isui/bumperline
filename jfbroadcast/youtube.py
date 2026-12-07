@@ -130,6 +130,47 @@ def clean_error(msg):
     return msg[:300]
 
 
+# ---------------------------------------------------------------- is a channel live right now?
+def channel_live_url(item_or_series):
+    """The address of a YouTube channel's live stream (…/live), from a video item (its channel) or "yt:<channel>".
+    None when the channel isn't known by its id or @handle."""
+    sid = item_or_series.get("series_id", "") if isinstance(item_or_series, dict) else str(item_or_series or "")
+    cid = sid[3:] if sid.startswith("yt:") else ""
+    if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", cid):
+        return f"https://www.youtube.com/channel/{cid}/live"
+    if re.fullmatch(r"@[\w.\-]{2,100}", cid):
+        return f"https://www.youtube.com/{cid}/live"
+    return None
+
+
+NOT_LIVE = ("not currently live", "will begin in", "premieres in", "this live event will", "is offline",
+            "no video formats", "does not have a live")
+
+
+def live_now(url, timeout=90):
+    """What a channel's …/live address is showing: {"live": True, "id", "title", "started", "channel", "viewers"}
+    when it's streaming now, {"live": False} when not (or when it's only scheduled), {"live": False, "error"} when
+    YouTube couldn't be asked."""
+    try:
+        d = _run(["-J", "--no-playlist", "--skip-download", "--ignore-no-formats-error", url], timeout)
+    except YouTubeError as e:
+        msg = str(e)
+        if any(k in msg.lower() for k in NOT_LIVE):
+            return {"live": False}
+        return {"live": False, "error": msg}
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return {"live": False, "error": str(e)[:200]}
+    if d.get("_type") == "playlist" or d.get("live_status") != "is_live" and not d.get("is_live"):
+        return {"live": False}
+    vid = str(d.get("id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+        return {"live": False}
+    started = d.get("release_timestamp") or d.get("timestamp")
+    return {"live": True, "id": vid, "title": (d.get("title") or "").strip(), "started": started,
+            "channel": d.get("channel") or d.get("uploader") or "", "viewers": d.get("concurrent_view_count"),
+            "url": f"https://www.youtube.com/watch?v={vid}"}
+
+
 # ---------------------------------------------------------------- listing a source
 _CHANNEL_RE = re.compile(r"^https?://(www\.|m\.)?youtube\.com/(@[^/?#]+|channel/[^/?#]+|c/[^/?#]+|user/[^/?#]+)/?$", re.I)
 

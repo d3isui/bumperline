@@ -31,6 +31,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
   - [Sharing a channel](#sharing-a-channel)
   - [Channel recipes](#channel-recipes)
 - [YouTube](#youtube)
+  - [YouTube live alerts](#youtube-live-alerts)
   - [Smooth YouTube playback](#smooth-youtube-playback)
 - [The bumper library](#the-bumper-library)
 - [The guide channel](#the-guide-channel)
@@ -1188,6 +1189,34 @@ it. Treat it like a password: anyone with it can use your YouTube account.
   **Log** says what went wrong.
 - **Subtitles and captions** work on YouTube videos too, under the channel's [Subtitles](#subtitles) settings: the
   uploader's own subtitles, YouTube's auto-generated captions, or a machine translation.
+
+### YouTube live alerts
+
+When a channel is playing a YouTube video and that video's YouTube channel starts streaming live, viewers on the TV
+page and in the TV app get a card at the side of the picture: a red **LIVE** badge, "*Retro Channel* is live", the
+stream's title, how long it's been live and how many people are watching, with three buttons:
+
+| Button | What it does |
+| --- | --- |
+| **▶ Watch live** | This TV switches to the live stream, with the channel's clock and logo, encoded like the channel. Everyone else watching the channel stays on its schedule. A **LIVE** strip at the top shows what it is; click it, press **Back** on the remote, or change channel to go back. When the stream ends, the TV goes back to the channel by itself. |
+| **Open in YouTube** | In a browser, the stream opens in a new tab. In the TV app, it opens in the YouTube app (this needs TV app 2.1.0 or newer, which the server offers as an update). |
+| **Dismiss** | The card goes away, and doesn't come back on this TV for the same stream. |
+
+The card goes away by itself after 20 seconds; a bar along its bottom shows the time left (hovering over it with the
+mouse keeps it up). On the TV app, ◀ ▶ pick a button and OK presses it; ▲ ▼ still change channel, and **Back**
+dismisses it.
+
+**Settings → YouTube → Live alerts** turns it on or off and sets:
+
+- **Check every (minutes)**: how often to look (5 by default; 2 at the least). The server only looks while someone's
+  watching a channel that's on a YouTube video, and once for each YouTube channel however many TVs are watching, so
+  it costs nothing the rest of the time. The first look comes within about 15 seconds of tuning in.
+- **The alert goes away after (seconds)**: 20 by default; **0** keeps it up until someone dismisses it.
+
+The YouTube channel checked is the one the video playing is from (the last one, during an ad break). For a playlist,
+that's each video's own channel when YouTube says so, otherwise the playlist's. Streams that are only scheduled
+("live in 2 hours") and premieres don't count until they're actually live. Phone remotes and Chromecasts don't show
+the card.
 
 ### Smooth YouTube playback
 

@@ -440,7 +440,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "video/mp2t")
             self.end_headers()
             return
-        session = self.app.sessions.get(ch)
+        vid = (qs or {}).get("live") or ""
+        if vid:                                   # a viewer switched to a YouTube live stream (live alert)
+            if not self.app.ytlive.allowed(vid):
+                return self.error(404, "That live stream isn't on any more")
+            session = self.app.sessions.get_live(ch, vid)
+        else:
+            session = self.app.sessions.get(ch)
         from .viewers import describe
         hosts = {d.get("host"): d.get("name") for d in self.app.sessions._cast_devices()}   # Google TVs by name
         who = describe(self.client_address[0], self.headers.get("User-Agent"), qs,
@@ -982,7 +988,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if rest == "remote" and method == "GET":
             return self.json({"skip": app.skips.status(prof), "nerds": bool(app.store.settings.get("stats_for_nerds"))})
-        m = re.fullmatch(r"(skip|subtitles|stats)/([^/]+)", rest)
+        m = re.fullmatch(r"(skip|subtitles|stats|live)/([^/]+)", rest)
         if not m:
             return self.error(404, "unknown action")
         ch = app.store.channel(m.group(2))
@@ -994,6 +1000,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(403, "This channel isn't on your profile")
         if m.group(1) == "stats" and method == "GET":
             return self.tv_stats(ch)
+        if m.group(1) == "live" and method == "GET":         # YouTube live alerts (ytlive.py)
+            on, every, dismiss = app.ytlive.settings()
+            live = app.ytlive.for_channel(ch["id"]) if on else None
+            return self.json({"enabled": on, "dismiss_seconds": dismiss, "check_minutes": round(every / 60, 1),
+                              "live": live, "now": time.time()})
         if ch.get("type") == "pictures" and m.group(1) == "skip" and method == "POST":
             def do():                          # new pictures now, and the next song
                 s = app.sessions.active.get(ch["id"])

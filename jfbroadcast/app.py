@@ -74,6 +74,8 @@ class App:
         from .updater import Updater
         self.updater = Updater(self)
         self.weather = WeatherService(self)
+        from .ytlive import LiveWatch
+        self.ytlive = LiveWatch(self)                      # YouTube live alerts
         from .pictures import Library
         self.pictures = Library(self.store.data_dir)      # pictures channels: what their folders hold
         self.adsplit = AdSplitter(self)
@@ -440,6 +442,7 @@ class App:
         loudness.init(self.store.data_dir / "cache" / "music-loudness.json", self.ffmpeg_path)
         threading.Thread(target=self.encoder_check, daemon=True, name="encoder-check").start()
         threading.Thread(target=self._setup_check, daemon=True, name="setup-check").start()
+        self.ytlive.start()
         threading.Thread(target=self._maintain, daemon=True, name="maintenance").start()
         threading.Thread(target=self.cast.start, daemon=True, name="cast-discovery").start()
 

@@ -144,6 +144,8 @@ function tune(i, retry) {
   if (!retry) retryCount = 0;
   const next = (i + channels.length) % channels.length;
   if (next !== idx) prevIdx = idx;
+  if (next !== idx && liveVid) endLive(null, true);
+  if (!retry) hideLive();
   idx = next;
   const ch = channels[idx];
   if (!REMOTE_ONLY) location.replace("#" + encodeURIComponent(ch.number));
@@ -166,7 +168,7 @@ function tune(i, retry) {
     return;
   }
   const tok = unlockTok();
-  player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: `${location.origin}/stream/${ch.id}.ts?via=${APP ? "app" : "tv"}${tok ? "&unlock=" + encodeURIComponent(tok) : ""}${profTok() ? "&profile=" + encodeURIComponent(profTok()) : ""}` },
+  player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: `${location.origin}/stream/${ch.id}.ts?via=${APP ? "app" : "tv"}${tok ? "&unlock=" + encodeURIComponent(tok) : ""}${profTok() ? "&profile=" + encodeURIComponent(profTok()) : ""}${liveVid ? "&live=" + encodeURIComponent(liveVid) : ""}` },
     { enableWorker: true, lazyLoad: false, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 16, liveBufferLatencyMinRemain: 3, enableStashBuffer: false });
   player.attachMediaElement(video);
   player.on(mpegts.Events.ERROR, (type, detail, info) => {
@@ -191,6 +193,7 @@ video.addEventListener("playing", () => {
 let retryCount = 0, progressAt = 0, progressT = -1, retryPending = false;
 function reconnect(why) {
   if (castDev || REMOTE_ONLY || !on || !player) return;
+  if (liveVid) return endLive("The live stream has ended");      // (or dropped: back to the channel)
   clearTimeout(retryTimer);
   const ch = channels[idx], id = ch && ch.id;
   if (!retryCount) clog("reconnecting", why);
@@ -613,6 +616,10 @@ function appKey(e) {
     else return false;
     pinFocusDraw(); return true;
   }
+  if (liveOpen()) {          // a live alert: ◀ ▶ pick a button, OK presses it; ▲ ▼ still change channel
+    if (k === "ArrowLeft" || k === "ArrowRight") { liveFocus = (liveFocus + (k === "ArrowLeft" ? 2 : 1)) % 3; liveFocusDraw(); clearTimeout(liveHide); return true; }
+    if (k === "Enter") { liveBtns()[liveFocus].click(); return true; }
+  }
   for (const pick of ["#subpick", "#vizpick"]) {
     if (!$(pick).classList.contains("on")) continue;
     if (k === "ArrowUp" || k === "ArrowDown") { navList(pick, k === "ArrowUp" ? -1 : 1); return true; }
@@ -651,6 +658,8 @@ window.tvBack = () => {        // true = handled; false = let the app close
   if ($("#vizpick").classList.contains("on")) { closeViz(); return true; }
   if (barOpen() && APP) { hideUI(); return true; }
   if (nerdsOpen()) { closeNerds(); return true; }
+  if (liveOpen()) { hideLive(true); return true; }
+  if (liveVid) { endLive(); return true; }
   if (dark) { screenOff(false); return true; }
   if ($("#castpick").classList.contains("on")) { $("#castpick").classList.remove("on"); return true; }
   if ($("#guide").classList.contains("on")) { toggleGuide(false); return true; }
@@ -698,6 +707,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.key === "v" || e.key === "V") return closeViz();
     if (e.key === "Enter") return;
   }
+  if (e.key === "Escape" && liveOpen()) return hideLive(true);
   if (e.key === "Escape" && nerdsOpen() && !$("#guide").classList.contains("on") && !$("#castpick").classList.contains("on")) return closeNerds();
   if (e.key === "Escape") { $("#castpick").classList.remove("on"); return toggleGuide(false); }
   const map = { ArrowUp: "up", PageUp: "up", ArrowDown: "down", PageDown: "down", g: "guide", G: "guide",
@@ -1106,6 +1116,90 @@ function drawNerds() {
   }
   $("#nerdt").innerHTML = cols.filter((c) => c.length).map((c) => `<table>${c.join("")}</table>`).join("");
 }
+// ---------------------------------------------------------------- YouTube live alerts (Settings → YouTube → Live alerts)
+// The channel is on a YouTube video and that video's YouTube channel is streaming live: say so, with Watch live (this
+// TV switches to the stream; the channel carries on for everyone else), Open in YouTube, or Dismiss.
+let liveVid = null, liveInfo = null, liveAlert = null, liveHide = null, liveTickT = null, liveAt = 0, liveSkew = 0;
+const liveSeen = () => { try { return JSON.parse(store.get("jfb-live-seen") || "[]"); } catch { return []; } };
+const liveOpen = () => $("#ytlive").classList.contains("on");
+function liveFor(started) {
+  if (!started) return "";
+  const m = Math.max(1, Math.round((Date.now() / 1000 + liveSkew - started) / 60));
+  return m < 60 ? T_("Live for {0} min", m) : T_("Live for {0} h {1} min", Math.floor(m / 60), m % 60);
+}
+async function liveCheck() {
+  const ch = tvChannel();
+  if (!on || !ch || castDev || REMOTE_ONLY || liveVid || dark || ch.type !== "standard" && ch.type) return;
+  let d;
+  try { d = await tvapi("GET", "live/" + encodeURIComponent(ch.id)); } catch { return; }
+  if (!d.enabled || !d.live || tvChannel() !== ch || liveVid) return;
+  liveSkew = d.now - Date.now() / 1000;
+  if (liveSeen().includes(d.live.id) || (liveOpen() && liveAlert && liveAlert.id === d.live.id)) return;
+  showLive(d.live, d.dismiss_seconds);
+}
+function showLive(info, secs) {
+  liveAlert = info;
+  $("#yl_ch").textContent = T_("{0} is live", info.channel || "YouTube");
+  $("#yl_title").textContent = info.title || "";
+  const draw = () => ($("#yl_for").textContent = [liveFor(info.started), info.viewers ? T_("{0} watching", Number(info.viewers).toLocaleString(LOC)) : ""].filter(Boolean).join(" · "));
+  draw(); clearInterval(liveTickT); liveTickT = setInterval(draw, 30000);
+  $("#yl_watch").textContent = "▶ " + T_("Watch live");
+  $("#yl_open").textContent = T_("Open in YouTube");
+  $("#yl_dismiss").textContent = T_("Dismiss");
+  const box = $("#ytlive");
+  box.classList.add("on"); requestAnimationFrame(() => box.classList.add("show"));
+  clearTimeout(liveHide);
+  const bar = $("#yl_bar");
+  bar.style.transition = "none"; bar.style.transform = "scaleX(1)";
+  if (secs > 0) {
+    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `transform ${secs}s linear`; bar.style.transform = "scaleX(0)"; }));
+    liveHide = setTimeout(() => hideLive(), secs * 1000);
+  }
+  $(".yl-bar").style.display = secs > 0 ? "" : "none";
+  if (APP) { liveFocus = 0; liveFocusDraw(); }
+}
+function hideLive(remember) {
+  if (remember && liveAlert) { const seen = liveSeen().filter((x) => x !== liveAlert.id).slice(-30); seen.push(liveAlert.id); store.set("jfb-live-seen", JSON.stringify(seen)); }
+  clearTimeout(liveHide); clearInterval(liveTickT);
+  const box = $("#ytlive");
+  if (!box.classList.contains("on")) return;
+  box.classList.remove("show");
+  setTimeout(() => { if (!box.classList.contains("show")) box.classList.remove("on"); }, 300);
+  if (box.contains(document.activeElement)) document.activeElement.blur();
+}
+function watchLive() {
+  const info = liveAlert; if (!info) return;
+  hideLive(true);
+  liveVid = info.id; liveInfo = info;
+  document.body.classList.add("livemode");
+  $("#ylp_title").textContent = info.title || info.channel || "";
+  $("#ylp_back").textContent = APP ? T_("Back: return to the channel") : T_("Back to the channel");
+  note(T_("Switching to the live stream…"));
+  tune(idx);
+}
+function endLive(msg, quiet) {
+  liveVid = null; liveInfo = null;
+  document.body.classList.remove("livemode");
+  if (msg) note(T_(msg));
+  if (!quiet) tune(idx);
+}
+function openLive() {
+  const info = liveAlert || liveInfo; if (!info) return;
+  const url = info.url || `https://www.youtube.com/watch?v=${info.id}`;
+  hideLive(true);
+  if (NATIVE && typeof NATIVE.openUrl === "function") { NATIVE.openUrl(url); return; }
+  if (APP) return note(T_("This TV app can't open YouTube yet: update it when it offers, or open {0} on your phone.", url), 9000);
+  window.open(url, "_blank", "noopener");
+}
+let liveFocus = 0;
+const liveBtns = () => [$("#yl_watch"), $("#yl_open"), $("#yl_dismiss")];
+function liveFocusDraw() { liveBtns().forEach((b, i) => b.classList.toggle("focus", i === liveFocus)); }
+$("#yl_watch").onclick = watchLive;
+$("#yl_open").onclick = openLive;
+$("#yl_dismiss").onclick = () => hideLive(true);
+$("#ytlive").addEventListener("mouseenter", () => { clearTimeout(liveHide); $("#yl_bar").style.transition = "none"; $("#yl_bar").style.transform = "scaleX(1)"; });
+$("#ytlivepill").onclick = () => endLive();
+window.tvNote = (t) => note(t, 6000);
 const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
 async function doSkip() {
   const ch = tvChannel(); if (!ch) return;
@@ -1213,6 +1307,8 @@ async function powerOn() {
   } catch { }
   loadSkip();
   setInterval(() => { if (!document.hidden) loadSkip(); }, 60000);
+  setInterval(() => { if (!document.hidden) liveCheck(); }, 30000);
+  setTimeout(liveCheck, 8000);
   if (REMOTE_ONLY) return openCastPicker();
   tune(idx);
   if (!APP) showUI();          // the TV app opens its menu bar with OK

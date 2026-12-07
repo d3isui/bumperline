@@ -32,7 +32,8 @@ ffmpeg that already comes with Jellyfin.
 - **Jellyfin, Emby and Plex** too, if you have them: connect one or all three, and mix them with folders and YouTube on
   the same channel.
 - **YouTube too**: add a video, a playlist or a whole YouTube channel to any channel. It streams straight from
-  YouTube, with no downloads and no YouTube ads.
+  YouTube, with no downloads and no YouTube ads. When the YouTube channel you're watching goes live, the TV says so
+  and can switch to the live stream or open it in YouTube.
 - Shuffle, classic reruns, in order or pure random, and the same show never airs twice in a row.
 - Programs start on the hour or half hour if you like, with filler and "Up Next" cards in the gaps.
 - **Time slots** put a show on at set times ("The Simpsons, weeknights at 8"), picking up with the next episode.

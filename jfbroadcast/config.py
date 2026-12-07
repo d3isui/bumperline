@@ -33,6 +33,9 @@ DEFAULT_SETTINGS = {
     "font_bold_path": "",
     "cjk_font_path": "",             # used for Japanese/Chinese/Korean titles
     "hw_decode": False,              # graphics-card encoders: decode the video on the card too, saving the processor
+    "youtube_live_alerts": True,     # tell viewers when the YouTube channel they're watching a video of is live
+    "youtube_live_minutes": 5,       # ...checking this often (only while someone watches it)
+    "youtube_live_dismiss_seconds": 20,  # the alert goes away by itself after this long (0 = when dismissed)
     "youtube_relay": True,           # YouTube streams go through this server, which recovers from refusals (403)
     "youtube_download_next": True,   # (old switch, kept for older backups: False = youtube_download_mode "off")
     # when YouTube videos are downloaded to this server's disk (they then play from there):
