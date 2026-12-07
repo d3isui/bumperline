@@ -295,17 +295,53 @@ def _check_internet():
         try:
             from email.utils import parsedate_to_datetime
             skew = time.time() - parsedate_to_datetime(date).timestamp()
-            if abs(skew) > 120:
-                clock = check("clock", "Computer", "Clock", WARN, f"This computer's clock is {abs(skew) / 60:.0f} minutes "
-                              f"{'ahead' if skew > 0 else 'behind'}.",
-                              "Schedules and the guide go by it, and secure connections fail when it's far off. Turn on "
-                              "automatic time in the computer's date and time settings.")
-            else:
-                clock = check("clock", "Computer", "Clock", OK, f"Correct (within {abs(skew):.0f} s). Time zone: "
-                              f"{time.strftime('%Z')}.")
+            clock = clock_check(skew, _utc_offset_minutes(), time.strftime("%Z"))
         except Exception:
             pass
     return inet, clock
+
+
+def _utc_offset_minutes():
+    return int(datetime.datetime.now().astimezone().utcoffset().total_seconds() // 60)
+
+
+def _fmt_offset(minutes):
+    sign = "+" if minutes >= 0 else "−"
+    return f"UTC{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+def clock_check(skew, offset_min, tzname):
+    """The clock check, from how far this computer's clock (its UTC time) is from a server's (skew, seconds; positive =
+    ahead), its time zone's UTC offset and name. A clock that's off by whole hours (or quarter hours) while the time
+    on screen looks right is almost always a wrong time zone: the screen shows UTC + time zone, so a clock moved to
+    "fix" the shown time under the wrong zone ends up hours off underneath."""
+    if abs(skew) <= 120:
+        return check("clock", "Computer", "Clock", OK, f"Correct (within {abs(skew):.0f} s). Time zone: {tzname} "
+                     f"({_fmt_offset(offset_min)}).")
+    mins = skew / 60
+    nearest = round(mins / 15) * 15
+    implied = offset_min + nearest              # the UTC offset at which the time on screen would be right
+    real_zone = nearest % 60 == 0 or implied in (-570, -210, 210, 270, 330, 345, 390, 525, 570, 630, 765, 825)
+    tz_like = nearest and abs(mins - nearest) <= 3 and real_zone and -12 * 60 <= implied <= 14 * 60
+    whole = abs(nearest) if tz_like else int(round(abs(mins)))
+    if whole >= 90 or (tz_like and whole >= 60):
+        h, m = divmod(whole, 60)
+        amount = f"{h} hour{'s' if h != 1 else ''}" + (f" {m} minutes" if m else "")
+    else:
+        amount = f"{abs(mins):.0f} minutes"
+    ahead = "ahead" if skew > 0 else "behind"
+    if tz_like:
+        return check("clock", "Computer", "Clock and time zone", WARN,
+                     f"This computer's clock is {amount} {ahead}, though the time it shows may look right: the time "
+                     f"zone is probably wrong. It's set to {tzname} ({_fmt_offset(offset_min)}); the time on screen "
+                     f"matches {_fmt_offset(implied)}.",
+                     "Schedules, the guide and secure connections go by the real time, so everything would be "
+                     f"{amount} off. In the computer's date and time settings, set the time zone to the one you're "
+                     "in (or turn on “Set time zone automatically”), and turn on “Set time automatically”. On a "
+                     "virtual machine, check its time zone and the host's time sync too.")
+    return check("clock", "Computer", "Clock", WARN, f"This computer's clock is {amount} {ahead}.",
+                 "Schedules and the guide go by it, and secure connections fail when it's far off. Turn on "
+                 "“Set time automatically” in the computer's date and time settings.")
 
 
 def _check_timezone():
