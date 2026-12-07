@@ -1194,12 +1194,12 @@ it. Treat it like a password: anyone with it can use your YouTube account.
 
 When a channel is playing a YouTube video and that video's YouTube channel starts streaming live, viewers on the TV
 page and in the TV app get a card at the side of the picture: a red **LIVE** badge, "*Retro Channel* is live", the
-stream's title, how long it's been live and how many people are watching, with three buttons:
+stream's title, how long it's been live and how many people are watching, with these buttons:
 
 | Button | What it does |
 | --- | --- |
 | **▶ Watch live** | This TV switches to the live stream, with the channel's clock and logo, encoded like the channel. Everyone else watching the channel stays on its schedule. A **LIVE** strip at the top shows what it is; click it, press **Back** on the remote, or change channel to go back. When the stream ends, the TV goes back to the channel by itself. |
-| **Open in YouTube** | In a browser, the stream opens in a new tab. In the TV app, it opens in the YouTube app (this needs TV app 2.1.0 or newer, which the server offers as an update). |
+| **Open in YouTube** | In a browser, the stream opens in a new tab. Not in the TV app: YouTube on Google TV and Android TV starts on its "Who's watching?" screen and then forgets which video it was asked for, so it would only open YouTube's home page. Use **Watch live** there. |
 | **Dismiss** | The card goes away, and doesn't come back on this TV for the same stream. |
 
 The card goes away by itself after 20 seconds; a bar along its bottom shows the time left (hovering over it with the

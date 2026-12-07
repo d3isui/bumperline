@@ -617,7 +617,7 @@ function appKey(e) {
     pinFocusDraw(); return true;
   }
   if (liveOpen()) {          // a live alert: ◀ ▶ pick a button, OK presses it; ▲ ▼ still change channel
-    if (k === "ArrowLeft" || k === "ArrowRight") { liveFocus = (liveFocus + (k === "ArrowLeft" ? 2 : 1)) % 3; liveFocusDraw(); clearTimeout(liveHide); return true; }
+    if (k === "ArrowLeft" || k === "ArrowRight") { const n = liveBtns().length; liveFocus = (liveFocus + (k === "ArrowLeft" ? n - 1 : 1)) % n; liveFocusDraw(); clearTimeout(liveHide); return true; }
     if (k === "Enter") { liveBtns()[liveFocus].click(); return true; }
   }
   for (const pick of ["#subpick", "#vizpick"]) {
@@ -1026,7 +1026,7 @@ function drawNerds() {
     const px = d.pictures;
     if (px) {
       sec("Picture");
-      row("File", `<span class="dim">${nEsc(px.path)}</span>`);
+      row("File", `<span class="dim one" title="${nEsc(px.path)}">${nEsc(px.path)}</span>`);
       row("Size", nEsc([px.width && px.height ? `${px.width}×${px.height}` : "", px.format || "", nSize(px.size)].filter(Boolean).join(" · ")));
       if (px.taken) row("Taken", nEsc(new Date(px.taken * 1000).toLocaleString(LOC, { dateStyle: "long", timeStyle: "short" })));
       if (px.orientation && px.orientation !== 1) row("Turned", nEsc(T_("from its camera tag ({0})", px.orientation)));
@@ -1045,8 +1045,8 @@ function drawNerds() {
       const HOW = { file: "Read straight from the file (direct path)", stream: "The original file, streamed from the media server (no transcoding there)",
         relay: "YouTube, through this server's relay", youtube: "Straight from YouTube", download: "YouTube, from the downloaded copy" };
       row("How", nEsc(T_(HOW[s.how] || s.how)));
-      row("Location", `<span class="dim">${nEsc(s.address)}</span>`);
-      if (s.audio_address) row("Sound from", `<span class="dim">${nEsc(s.audio_address)}</span>`);
+      row("Location", `<span class="dim one" title="${nEsc(s.address)}">${nEsc(s.address)}</span>`);
+      if (s.audio_address) row("Sound from", `<span class="dim one" title="${nEsc(s.audio_address)}">${nEsc(s.audio_address)}</span>`);
       if (pr === null) row("File", `<span class="dim">${nEsc(T_("Reading the file…"))}</span>`);
       else if (pr && pr.error) row("File", `<span class="warn">${nEsc(T_("Couldn't read it: {0}", pr.error))}</span>`);
       if (pr && !pr.error) {
@@ -1115,7 +1115,23 @@ function drawNerds() {
     row("Player", nEsc(`mpegts.js ${window.mpegts && mpegts.version || ""}${APP ? " · " + T_("TV app") : ""}`));
   }
   $("#nerdt").innerHTML = cols.filter((c) => c.length).map((c) => `<table>${c.join("")}</table>`).join("");
+  fitNerds();
 }
+// A TV can't scroll the box, so on a TV-shaped screen everything has to fit: the text gets smaller (down to about three
+// quarters) until it does. (A phone held upright scrolls it instead.)
+let nerdsScale = 1;
+function fitNerds() {
+  const box = $("#nerds"), over = () => box.scrollHeight > box.clientHeight + 1;
+  const set = (v) => box.style.setProperty("--nf", (nerdsScale = Math.round(v * 100) / 100));
+  if (!APP && !matchMedia("(min-aspect-ratio: 4/3)").matches) return set(1);
+  set(nerdsScale);
+  while (over() && nerdsScale > 0.72) set(Math.max(0.72, nerdsScale - 0.04));
+  while (nerdsScale < 1 && !over()) {
+    const was = nerdsScale; set(Math.min(1, was + 0.04));
+    if (over()) { set(was); break; }
+  }
+}
+addEventListener("resize", () => { if (nerdsOpen()) fitNerds(); });
 // ---------------------------------------------------------------- YouTube live alerts (Settings → YouTube → Live alerts)
 // The channel is on a YouTube video and that video's YouTube channel is streaming live: say so, with Watch live (this
 // TV switches to the stream; the channel carries on for everyone else), Open in YouTube, or Dismiss.
@@ -1187,12 +1203,14 @@ function openLive() {
   const info = liveAlert || liveInfo; if (!info) return;
   const url = info.url || `https://www.youtube.com/watch?v=${info.id}`;
   hideLive(true);
-  if (NATIVE && typeof NATIVE.openUrl === "function") { NATIVE.openUrl(url); return; }
-  if (APP) return note(T_("This TV app can't open YouTube yet: update it when it offers, or open {0} on your phone.", url), 9000);
+  if (APP) return;
   window.open(url, "_blank", "noopener");
 }
 let liveFocus = 0;
-const liveBtns = () => [$("#yl_watch"), $("#yl_open"), $("#yl_dismiss")];
+// The TV app has no Open in YouTube: YouTube on Google TV / Android TV opens on its "Who's watching?" screen and then
+// forgets which video it was asked to play, so the button would only land on YouTube's home page. Watch live does it here.
+if (APP) $("#yl_open").style.display = "none";
+const liveBtns = () => [$("#yl_watch"), $("#yl_open"), $("#yl_dismiss")].filter((b) => b.style.display !== "none");
 function liveFocusDraw() { liveBtns().forEach((b, i) => b.classList.toggle("focus", i === liveFocus)); }
 $("#yl_watch").onclick = watchLive;
 $("#yl_open").onclick = openLive;

@@ -345,7 +345,7 @@
     #nerds { position: fixed; left: calc(1.6vw + var(--safe-l, 0px)); top: calc(2vh + var(--safe-t, 0px)); z-index: 8; display: none;
       width: min(600px, 92vw); max-height: 86vh; overflow: auto; padding: 10px 14px 12px; border-radius: 10px;
       background: rgba(6, 8, 12, .80); border: 1px solid rgba(255, 255, 255, .14); color: #e9eef5;
-      font: clamp(11px, 1.55vh, 17px)/1.45 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+      font: calc(var(--nf, 1) * clamp(11px, 1.55vh, 17px))/1.4 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
       text-shadow: 0 1px 2px #000; scrollbar-width: thin; }
     #nerds.on { display: block; }
     #nerds .nh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
@@ -355,10 +355,12 @@
     #nerds .nh button:hover, #nerds .nh button:focus-visible { background: rgba(255,255,255,.14); outline: none; }
     body.app #nerds .nh button { display: none; }
     #nerds table { border-collapse: collapse; width: 100%; align-self: start; }
-    #nerdt { display: grid; gap: 0 22px; }
-    @media (min-width: 1000px) { #nerds { width: min(1120px, 94vw); } #nerdt { grid-template-columns: 1fr 1fr; } }
-    #nerds th { text-align: left; font-weight: 600; color: #9fb4c9; padding: 1px 14px 1px 0; white-space: nowrap; vertical-align: top; width: 1%; }
-    #nerds td { padding: 1px 0; overflow-wrap: anywhere; }
+    #nerdt { display: grid; gap: 0 20px; }
+    /* side by side on any landscape screen wide enough (a TV's page is often only 960 wide) */
+    @media (min-width: 720px) and (min-aspect-ratio: 4/3) { #nerds { width: min(1120px, 96vw); } #nerdt { grid-template-columns: 1fr 1fr; } }
+    #nerds th { text-align: left; font-weight: 600; color: #9fb4c9; padding: 1px 12px 1px 0; white-space: nowrap; vertical-align: top; width: 1%; }
+    #nerds td { padding: 1px 0; overflow-wrap: anywhere; max-width: 0; }
+    #nerds .one { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #nerds tr.sec td { padding-top: 7px; color: var(--yellow, #ffd34d); font-size: .82em; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
     #nerds .ok { color: #7ee2a0; } #nerds .warn { color: #ffcf66; } #nerds .bad { color: #ff8a80; }
     #nerds .dim { color: #9aa6b2; }
