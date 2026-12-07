@@ -76,6 +76,14 @@
   .stack > * + * { margin-top: 10px; }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -2px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .upd { display: grid; grid-template-columns: 22px 1fr; gap: 4px 10px; align-items: start; margin-bottom: 4px; }
+  .upd .ic { width: 22px; height: 22px; }
+  .upd .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .upd.ok .ic { color: var(--green); } .upd.warn .ic { color: var(--amber); } .upd.fail .ic { color: var(--red); } .upd.new .ic { color: var(--accent); }
+  .upd .sub { grid-column: 2; }
+  #updnotes { margin-top: 10px; }
+  #updnotes summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+  #updnotes .notes { white-space: pre-wrap; font-size: 13.5px; color: #c7d2fe; max-height: 240px; overflow: auto; padding: 6px 2px 2px; }
   @media (prefers-reduced-motion: reduce) { .dot.starting, .spin { animation: none; } }
 </style>
 </head>
@@ -110,6 +118,12 @@
     </section>
 
     <div class="stack">
+      <section class="card" id="updcard" aria-live="polite">
+        <div class="row" style="margin:0 0 8px"><h2 style="margin:0">Updates</h2><button class="small" id="updcheck" style="margin-left:auto">Check now</button></div>
+        <div id="updstate"></div>
+        <div class="row" id="updbtns" style="margin-top:6px"></div>
+        <details id="updnotes" style="display:none"><summary>What's new</summary><div class="notes" id="updnotestext" data-noi18n></div></details>
+      </section>
       <section class="card">
         <h2>Need help?</h2>
         <p style="margin:0 0 10px">Save a diagnostic report and send it to the developer on
@@ -190,7 +204,50 @@ function draw() {
   }
   if (s.ffmpeg.running) note(`Installing ffmpeg: ${s.ffmpeg.phase}` + (s.ffmpeg.total ? ` ${Math.round(s.ffmpeg.done * 100 / s.ffmpeg.total)}%` : ""));
   if (s.packages.running) note("Installing Python packages… (this can take a few minutes)");
+  drawUpdate(s.update);
 }
+// ---- updates: check and install from here, even when the server is stopped or can't start
+let updKey = "";
+function drawUpdate(u) {
+  const key = JSON.stringify(u || null);
+  if (key === updKey) return;
+  updKey = key;
+  if (!u) { $("#updcard").style.display = "none"; return; }
+  const line = (k, text, sub) => `<div class="upd ${k}"><span class="ic">${k === "busy" ? '<span class="spin"></span>' : ICON[k === "new" ? "info" : k]}</span>` +
+    `<div>${text}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+  const when = u.checked ? new Date(u.checked * 1000).toLocaleString((window.I18N && I18N.locale) || undefined,
+    { dateStyle: "medium", timeStyle: "short" }) : "";
+  const checkedLine = when ? `Last checked: ${esc(when)}` : "";
+  let html = "", btns = "";
+  if (u.docker) html = line("info", esc(u.docker_hint));
+  else if (u.busy === "installing" || u.busy === "rolling back") html = line("busy", esc(u.progress || "Installing the update…"), "Bumperline starts again by itself when it's done.");
+  else if (u.busy === "checking") html = line("busy", "Checking for updates…");
+  else {
+    if (u.result) html += line(u.result.ok ? "ok" : "fail", esc(u.result.message));
+    if (u.available) {
+      html += line("new", `<b>Version ${esc(u.latest)} is ready</b> (you have ${esc(u.version)}).`, checkedLine);
+      btns = `<button class="primary" id="updgo">Update to version ${esc(u.latest)}</button>`;
+    } else if (u.error) html += line("warn", esc(u.error), checkedLine);
+    else if (!u.result || !u.result.ok) html += line("ok", `You're on the newest version (${esc(u.version)}).`, checkedLine);
+    if (u.running && u.running !== u.version && !u.available)
+      html += `<p class="sub" style="margin:6px 0 0">The control panel itself switches to version ${esc(u.version)} the next time Bumperline is opened.</p>`;
+  }
+  $("#updstate").innerHTML = html;
+  $("#updbtns").innerHTML = btns;
+  $("#updcheck").disabled = !!u.busy || u.docker;
+  $("#updcheck").style.display = u.docker ? "none" : "";
+  const notes = u.available && u.notes ? u.notes : "";
+  $("#updnotes").style.display = notes ? "" : "none";
+  $("#updnotestext").innerHTML = esc(notes).replace(/^### (.*)$/gm, "<b>$1</b>");
+  if ($("#updgo")) $("#updgo").onclick = installUpdate;
+}
+async function installUpdate() {
+  const u = S && S.update;
+  if (!u || !u.available) return;
+  if (!confirm(`Install version ${u.latest} now? Your settings are backed up first, then the server restarts (about 10 seconds), and anyone watching sees a short interruption.`)) return;
+  await act("update_install");
+}
+
 function drawLog() {
   const only = $("#onlybad").checked;
   const el = $("#log"), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
@@ -248,12 +305,15 @@ async function loadChecks() {
     for (const c of [...cs].sort((a, b) => order[a.status] - order[b.status])) {
       const g = c.status === "ok" ? "Working" : c.status === "info" ? "Good to know" : "Needs attention";
       if (g !== grp) { html += `<div class="grp">${g}</div>`; grp = g; }
-      const fix = c.fix ? (c.fix.action ? `<button class="small" data-fix="${esc(c.fix.action)}">${esc(c.fix.label)}</button>`
+      const fix = c.id === "update" && S && S.update && S.update.available && !S.update.docker
+        ? `<button class="small" data-upd="1">${esc(c.fix ? c.fix.label : "Update")}</button>`
+        : c.fix ? (c.fix.action ? `<button class="small" data-fix="${esc(c.fix.action)}">${esc(c.fix.label)}</button>`
         : S && S.status === "running" ? `<a class="btn small" href="${esc(S.admin + c.fix.link)}" target="_blank" rel="noopener">${esc(c.fix.label)}</a>` : "") : "";
       html += `<div class="check ${c.status}"><span class="ic" role="img" aria-label="${LABEL[c.status]}">${ICON[c.status]}</span><div><b>${esc(c.title)}</b><div class="d">${esc(c.detail)}</div></div>${fix}
         ${c.status !== "ok" && c.help ? `<div class="h">${esc(c.help)}</div>` : ""}</div>`;
     }
     $("#checks").innerHTML = html;
+    document.querySelectorAll("[data-upd]").forEach((b) => (b.onclick = installUpdate));
     document.querySelectorAll("[data-fix]").forEach((b) => (b.onclick = async () => {
       b.disabled = true; b.innerHTML = '<span class="spin"></span> ' + b.textContent;
       const a = b.dataset.fix;
@@ -290,6 +350,7 @@ $("#firewall").onclick = () => act("firewall");
 $("#openlogs").onclick = () => act("open_logs");
 $("#opendata").onclick = () => act("open_data");
 $("#recheck").onclick = loadChecks;
+$("#updcheck").onclick = async () => { $("#updcheck").disabled = true; await act("update_check"); };
 $("#onlybad").onchange = drawLog;
 $("#useport").onclick = () => act("port", { port: +$("#newport").value });
 $("#report").addEventListener("click", () => note("Making the report… your browser saves it in a moment (usually in Downloads). Then send that file on Discord."));

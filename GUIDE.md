@@ -128,6 +128,11 @@ only opens on the computer Bumperline runs on.
   [Help](#getting-help) page too. Anything it can fix has a button: **Install ffmpeg**, **Install them** (missing
   Python packages), **Start with Windows**, **Allow other devices**.
 - **Save a diagnostic report** for [getting help](#getting-help).
+- **Updates**: whether a newer version is out (it looks when the panel opens, at most every few hours, and **Check
+  now** looks right away), with what's new in it. **Update to version …** stops Bumperline, backs up your settings,
+  installs the new version and starts it again, the same as installing from the admin page's
+  [Updates](#updates) settings. It works when the server is stopped or can't start too, so an update that fixes a
+  start-up problem can still be installed. In Docker, update by pulling the new image instead.
 - **What Bumperline is doing**: what the server prints, live. **Only problems** shows just warnings and errors.
 - **Quit Bumperline** stops everything. Closing the window doesn't: Bumperline keeps running in the background.
 

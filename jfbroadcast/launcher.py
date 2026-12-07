@@ -8,6 +8,7 @@ http://127.0.0.1:<port + 1>/ (8421 normally) for people who'd rather not touch a
   * the setup checks and one-click fixes (install ffmpeg, install missing packages, start with Windows, open the
     firewall),
   * "Save a diagnostic report" to send when asking for help,
+  * checking for updates and installing one (it works when the server is stopped, or can't start, too),
   * what to do when the port is taken (another program, or another copy of Bumperline).
 
 It only uses the standard library, so it works even when the server can't start at all (a missing package, a broken
@@ -87,6 +88,36 @@ def http_json(url, timeout=3, auth=None):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # never through a proxy: it's local
     with opener.open(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def installed_version():
+    """The version of the files on disk: after an update from the panel, newer than the code this launcher runs."""
+    try:
+        m = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "jfbroadcast" / "__init__.py").read_text("utf-8"))
+        return m.group(1) if m else __version__
+    except OSError:
+        return __version__
+
+
+class _PanelStore:
+    """What updater.Updater needs from the server's settings store, read straight from data/config.json."""
+    def __init__(self, data_dir):
+        self.data_dir = data_dir
+
+    @property
+    def settings(self):
+        try:
+            return (json.loads((self.data_dir / "config.json").read_text("utf-8")).get("settings") or {})
+        except (OSError, ValueError):
+            return {}
+
+
+class _PanelApp:
+    def __init__(self, data_dir):
+        self.store = _PanelStore(data_dir)
+
+    def restart(self):              # the panel stops and starts the server itself around an update
+        pass
 
 
 def port_owner(port):
@@ -237,6 +268,11 @@ class Supervisor:
         self.httpd = None
         self._startup = ("", 0)
         self._stopping = None
+        self._updater = None
+        self._looping = False
+        self._start_req = False
+        self._auto_check = 0
+        self.update_result = None               # {"ok", "message"} of the last install from the panel
         (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
         self.logfile = self.data_dir / "logs" / "launcher.log"
 
@@ -268,6 +304,13 @@ class Supervisor:
 
     # ---- the server process
     def start_child(self):
+        if self._looping and threading.current_thread() is not threading.main_thread():
+            # Linux ends the server when the thread that started it ends (_die_with_parent), and panel buttons and
+            # updates run on short-lived threads: so the main loop starts it
+            self._start_req = True
+            self.status, self.message = "starting", "Starting…"
+            self.wake.set()
+            return
         with self.lock:
             if self.child and self.child.poll() is None:
                 return
@@ -333,8 +376,12 @@ class Supervisor:
         if self.open_window:
             threading.Thread(target=self._open_when_ready, daemon=True).start()
         self.start_child()
+        self._looping = True
         try:
             while not self.quit_evt.is_set():
+                if self._start_req:
+                    self._start_req = False
+                    self.start_child()
                 with self.lock:
                     p = self.child
                 if p is None or p.poll() is not None and self.status in ("elsewhere", "port_busy", "stopped", "crashed"):
@@ -460,6 +507,15 @@ class Supervisor:
             ok, msg = winsetup.run_script(script, ["-Uninstall"] if act == "startup_off" else [], port=self.port)
             self._startup = ("", 0)
             return {"ok": ok, "message": msg}
+        elif act == "update_check":
+            if self.updater().busy:
+                return {"ok": False, "message": "Busy with an update already."}
+            self.update_check()
+            u = self.update_state()
+            return {"ok": not u["error"], "message": u["error"] or (f"Version {u['latest']} is ready." if u["available"]
+                                                                    else "You're on the newest version.")}
+        elif act == "update_install":
+            return self.update_install()
         elif act == "open_data":
             winsetup.open_folder(self.data_dir)
         elif act == "open_logs":
@@ -483,6 +539,95 @@ class Supervisor:
         except (OSError, ValueError):
             return ""
 
+    # ---- updates (the same updater the server uses, run from here so it works with the server stopped too)
+    def updater(self):
+        from . import updater as up
+        up.__version__ = installed_version()     # compare with the files on disk, not with this (maybe older) code
+        if self._updater is None:
+            sup = self
+
+            class PanelUpdater(up.Updater):
+                def _announce_install(self):    # the server says "updated from x to y" when it starts
+                    pass
+
+                def _pip(self):                 # the server's Python, which may not be the one running this
+                    self._step("Installing new Python packages…")
+                    r = subprocess.run([child_python(), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r",
+                                        str(ROOT / "requirements.txt")], capture_output=True, text=True, timeout=900,
+                                       creationflags=NO_WINDOW)
+                    if r.returncode != 0:
+                        sup.note("pip install after the update failed: " + (r.stderr or r.stdout)[-400:])
+
+            self._updater = PanelUpdater(_PanelApp(self.data_dir))
+        elif not self._updater.busy:
+            self._updater.state = self._updater._load()      # the server may have checked since
+        return self._updater
+
+    def update_state(self):
+        try:
+            u = self.updater()
+        except Exception as e:
+            return {"error": f"Updates aren't available here: {e}", "version": installed_version()}
+        from . import updater as up
+        lt = u.state.get("latest") or {}
+        mode = u.settings.get("update_mode") or "notify"
+        stale = time.time() - (u.state.get("checked") or 0) > 6 * 3600
+        if stale and mode != "off" and not up.IN_DOCKER and not u.busy and time.time() - self._auto_check > 600:
+            self._auto_check = time.time()      # look once when the panel opens (at most every ten minutes)
+            threading.Thread(target=self.update_check, daemon=True, name="panel-update-check").start()
+        return {"version": installed_version(), "running": __version__, "latest": lt.get("version"),
+                "available": bool(u.available()), "notes": lt.get("notes") or "", "page": lt.get("page") or "",
+                "checked": u.state.get("checked"), "error": u.state.get("error") or "", "busy": u.busy,
+                "progress": u.progress, "mode": mode, "docker": up.IN_DOCKER, "docker_hint": up.DOCKER_UPDATE,
+                "git": u.git_checkout(), "result": self.update_result}
+
+    def update_check(self):
+        u = self.updater()
+        if u.busy:
+            return
+        u.check(quiet=True)
+
+    def server_updating(self):
+        """True when the running server is installing an update by itself (night-time updates)."""
+        if self.status != "running":
+            return False
+        try:
+            return bool(((http_json(f"http://127.0.0.1:{self.port}/api/status", 3) or {}).get("update") or {}).get("busy"))
+        except Exception:
+            return False
+
+    def update_install(self):
+        u = self.updater()
+        if u.busy:
+            return {"ok": False, "message": "An update is already being installed."}
+        if self.server_updating():
+            return {"ok": False, "message": "Bumperline is installing an update by itself right now. Wait a minute."}
+        self.update_result = None
+        u.busy = "installing"                  # shows straight away; install() sets it again
+        u.progress = "Starting the update…"
+
+        def go():
+            with self.lock:
+                was = self.child is not None and self.child.poll() is None
+            if was:
+                self.wanted = True
+                u.progress = "Stopping Bumperline for the update…"
+                self.stop_child("installing an update")
+            u.busy = ""
+            res = u.install()
+            if res.get("ok"):
+                msg = f"Updated to version {res.get('version')}."
+                self.note(f"updated from the control panel to version {res.get('version')}")
+            else:
+                msg = res.get("error") or "The update didn't install."
+                self.note(f"update from the control panel: {msg}")
+            self.update_result = {"ok": bool(res.get("ok")), "message": msg}
+            if was or res.get("ok"):
+                self.action("restart" if was else "start", {})
+
+        threading.Thread(target=go, daemon=True, name="panel-update").start()
+        return {"ok": True, "message": "Installing the update…"}
+
     def state(self, since=0):
         from . import diagnostics, ffinstall, winsetup
         with self.lock:
@@ -490,13 +635,14 @@ class Supervisor:
             running = self.child is not None and self.child.poll() is None
         addrs = diagnostics.lan_addresses()
         return {"status": self.status, "message": self.message, "running": running, "port": self.port,
-                "version": __version__, "started": self.started, "restarts": self.restarts, "seq": self.seq,
+                "version": installed_version(), "started": self.started, "restarts": self.restarts, "seq": self.seq,
                 "retry_in": max(0, int(self.retry_at - time.time())) if self.retry_at else 0,
                 "admin": f"http://localhost:{self.port}/", "tv": f"http://localhost:{self.port}/tv",
                 "lan": [f"http://{a}:{self.port}/" for a in addrs], "lines": lines[-1500:],
                 "ffmpeg": dict(ffinstall.state), "packages": dict(winsetup.installing),
                 "windows": os.name == "nt", "startup": self.startup_state(), "account": diagnostics.account(),
-                "docker": diagnostics.is_docker(), "data": str(self.data_dir), "instance": self.instance}
+                "docker": diagnostics.is_docker(), "data": str(self.data_dir), "instance": self.instance,
+                "update": self.update_state()}
 
     def checks(self):
         from . import diagnostics
@@ -582,7 +728,7 @@ class Supervisor:
                                    if p.strip().startswith("bumperline_lang=")), "")
                     lang, choice, browser = i18n.choose(cookie, self.headers.get("Accept-Language"))
                     data = json.dumps(i18n.page_data(lang, choice, browser), ensure_ascii=False).replace("</", "<\\/")
-                    return self.send(200, html.replace("%%TOKEN%%", sup.token).replace("%%VERSION%%", __version__)
+                    return self.send(200, html.replace("%%TOKEN%%", sup.token).replace("%%VERSION%%", installed_version())
                                      .replace("%%I18N%%", data).replace('<html lang="en">', f'<html lang="{lang}">'),
                                      "text/html; charset=utf-8")
                 if url.path == "/i18n.js":
