@@ -9,6 +9,8 @@ http://127.0.0.1:<port + 1>/ (8421 normally) for people who'd rather not touch a
     firewall),
   * "Save a diagnostic report" to send when asking for help,
   * checking for updates and installing one (it works when the server is stopped, or can't start, too),
+  * after an update or a roll back (from here or the admin page) it starts itself again on the new files, so the panel
+    is the new version too; an open panel page reloads by itself,
   * what to do when the port is taken (another program, or another copy of Bumperline).
 
 It only uses the standard library, so it works even when the server can't start at all (a missing package, a broken
@@ -172,7 +174,7 @@ def open_app_window(url):
     for c in cands:
         if c and Path(c).is_file():
             try:
-                subprocess.Popen([str(c), f"--app={url}", "--window-size=1060,860"], stdout=subprocess.DEVNULL,
+                subprocess.Popen([str(c), f"--app={url}", "--window-size=1180,900"], stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
                 return True
             except OSError:
@@ -270,6 +272,8 @@ class Supervisor:
         self._stopping = None
         self._updater = None
         self._looping = False
+        self._reload_req = False
+        self.reloading = False
         self._start_req = False
         self._auto_check = 0
         self.update_result = None               # {"ok", "message"} of the last install from the panel
@@ -370,15 +374,18 @@ class Supervisor:
             pass
         return why
 
-    def run(self):
+    def run(self, start=True):
         """The main loop (in the main thread). Returns the exit code for the launcher."""
-        threading.Thread(target=self._serve_panel, daemon=True, name="panel").start()
-        if self.open_window:
-            threading.Thread(target=self._open_when_ready, daemon=True).start()
-        self.start_child()
+        if start:
+            threading.Thread(target=self._serve_panel, daemon=True, name="panel").start()
+            if self.open_window:
+                threading.Thread(target=self._open_when_ready, daemon=True).start()
+            self.start_child()
         self._looping = True
         try:
             while not self.quit_evt.is_set():
+                if self._reload_req:
+                    return self.reload()
                 if self._start_req:
                     self._start_req = False
                     self.start_child()
@@ -411,6 +418,8 @@ class Supervisor:
                         self.status, self.message = "stopped", "Bumperline is stopped."
                     continue
                 if code == RESTART_CODE and not self.quit_evt.is_set():
+                    if installed_version() != __version__:        # an update or a roll back from the admin page
+                        return self.reload()
                     self.note("restarting the server")
                     self.restarts += 1
                     self.start_child()
@@ -622,11 +631,81 @@ class Supervisor:
                 msg = res.get("error") or "The update didn't install."
                 self.note(f"update from the control panel: {msg}")
             self.update_result = {"ok": bool(res.get("ok")), "message": msg}
-            if was or res.get("ok"):
-                self.action("restart" if was else "start", {})
+            if res.get("ok") and installed_version() != __version__:
+                self.request_reload()                       # the new launcher starts the server
+            elif was:
+                self.action("restart", {})
 
         threading.Thread(target=go, daemon=True, name="panel-update").start()
         return {"ok": True, "message": "Installing the update…"}
+
+    # ---- starting again on new files
+    def request_reload(self):
+        self.reloading = True
+        self._reload_req = True
+        self.wake.set()
+
+    def reload(self):
+        """Start this launcher again from the files on disk (after an update), then end this one. The server is
+        stopped first; the new launcher starts it. Runs on the main thread."""
+        self.reloading = True
+        new = installed_version()
+        self.note(f"starting the launcher again for version {new}")
+        self.wanted = False
+        self.stop_child("updating the launcher too")
+        time.sleep(1.5)                                     # let an open panel page see "reloading" once more
+        if self.httpd:                                      # free the panel's port for the new launcher
+            try:
+                self.httpd.shutdown()
+                self.httpd.server_close()
+            except Exception:
+                pass
+        argv = [sys.executable, str(ROOT / "broadcast.py")] + sys.argv[1:]
+        env = dict(os.environ, BTV_RELOADED="1")
+        if os.name != "nt":
+            try:
+                sys.stdout.flush()
+            except Exception:
+                pass
+            try:
+                os.execve(sys.executable, argv, env)      # same process: a terminal, systemd or Docker keep it
+            except OSError as e:
+                self.note(f"couldn't start the launcher again ({e}); starting the server with this one")
+                return self._reload_fallback()
+        env["BTV_DETACHED"] = "1"
+        if self.interactive:                                # a console someone watches: run it here and wait
+            try:
+                return subprocess.call(argv, env=env, cwd=str(ROOT))
+            except OSError as e:
+                self.note(f"couldn't start the launcher again ({e})")
+                return self._reload_fallback()
+        pyw = sys.executable if sys.executable.lower().endswith("pythonw.exe") else str(Path(sys.executable).with_name("pythonw.exe"))
+        argv[0] = pyw if os.path.isfile(pyw) else sys.executable
+        base = 0x00000008 | 0x00000200                      # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        for flags in (base | 0x01000000, base):             # ... | CREATE_BREAKAWAY_FROM_JOB
+            try:
+                subprocess.Popen(argv, env=env, cwd=str(ROOT), creationflags=flags, close_fds=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.quit_reason = f"started again for version {new}"
+                self.quit_evt.set()
+                return 0
+            except OSError:
+                continue
+        self.note("couldn't start the launcher again; starting the server with this one")
+        return self._reload_fallback()
+
+    def _reload_fallback(self):
+        """The new launcher couldn't be started: carry on with this one (the server still gets the new files)."""
+        self.reloading = False
+        self._reload_req = False
+        self.wanted = True
+        threading.Thread(target=self._serve_panel, daemon=True, name="panel").start()
+        self.start_child()
+        return self.run_loop_again()
+
+    def run_loop_again(self):
+        self._looping = False
+        return self.run(start=False)
 
     def state(self, since=0):
         from . import diagnostics, ffinstall, winsetup
@@ -642,7 +721,7 @@ class Supervisor:
                 "ffmpeg": dict(ffinstall.state), "packages": dict(winsetup.installing),
                 "windows": os.name == "nt", "startup": self.startup_state(), "account": diagnostics.account(),
                 "docker": diagnostics.is_docker(), "data": str(self.data_dir), "instance": self.instance,
-                "update": self.update_state()}
+                "update": self.update_state(), "reloading": self.reloading}
 
     def checks(self):
         from . import diagnostics
@@ -880,11 +959,12 @@ def main(args, child_args):
         return 0 if make_shortcuts(data_dir, local_only=False) else 1
     # the control-panel window (shortcut, start.bat) is the GUI: never tied to a console, even if one is around
     interactive = not args.open and bool(sys.stdout) and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    reloaded = bool(os.environ.pop("BTV_RELOADED", ""))       # started again after an update: the window is open
     if args.open and os.name == "nt" and not os.environ.get("BTV_DETACHED") and not other_panel(panel_port):
         argv = [a for a in sys.argv[1:]]
         if detach(argv):
             return 0
-    if args.open or interactive:
+    if (args.open or interactive) and not reloaded:
         other = other_panel(panel_port)
         if other:                                   # already running: show that one instead of starting another
             url = f"http://127.0.0.1:{panel_port}/"
@@ -893,9 +973,9 @@ def main(args, child_args):
             if sys.stdout:
                 print(f"Bumperline is already running (control panel: {url}, admin page: http://localhost:{other.get('port')}/).")
             return 0
-    sup = Supervisor(child_args, data_dir, port, panel_port, interactive, args.open)
+    sup = Supervisor(child_args, data_dir, port, panel_port, interactive, args.open and not reloaded)
     sup.note(f"launcher {__version__} started ({'control panel window' if args.open else 'console' if interactive else 'in the background'}"
-             f"{', detached' if os.environ.get('BTV_DETACHED') else ''}; pid {os.getpid()})")
+             f"{', detached' if os.environ.get('BTV_DETACHED') else ''}{', after an update' if reloaded else ''}; pid {os.getpid()})")
     import signal
 
     def stop(signum, _frame):

@@ -300,6 +300,15 @@ def apply_pending(data_dir):
         f.unlink(missing_ok=True)
 
 
+def _release_title(first):
+    """(version, title) from a commit's first line: "1.55.0: a new panel" or "A new panel (1.55.0)"; else None."""
+    m = re.match(r"^v?(\d+\.\d+(?:\.\d+)?)\s*[:\-–]\s*(.*)$", first)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.match(r"^(.*?)\s*\(v?(\d+\.\d+(?:\.\d+)?)\)\s*$", first)
+    return (m.group(2), m.group(1)) if m and m.group(1) else None
+
+
 def _reflow(lines):
     """Commit messages are wrapped at ~80 columns: join each paragraph / bullet back into one line."""
     out = []
@@ -446,12 +455,12 @@ class Updater:
         for c in commits:
             msg = ((c.get("commit") or {}).get("message") or "").strip()
             first, _, rest = msg.partition("\n")
-            mv = re.match(r"^v?(\d+\.\d+(?:\.\d+)?)\s*[:\-–]\s*(.*)$", first)
-            if not mv or not newer(mv.group(1), __version__) or newer(mv.group(1), ver):
+            mv = _release_title(first)
+            if not mv or not newer(mv[0], __version__) or newer(mv[0], ver):
                 continue
             body = _reflow([line for line in rest.strip().splitlines()
                             if not re.match(r"^(Co-Authored-By|Claude-Session|Signed-off-by):", line, re.I)])
-            notes.append(f"### {mv.group(1)}: {mv.group(2)}" + (f"\n{body}" if body else ""))
+            notes.append(f"### {mv[0]}: {mv[1]}" + (f"\n{body}" if body else ""))
         when = ((head.get("commit") or {}).get("committer") or {}).get("date")
         return {"version": ver, "sha": sha, "name": ver, "notes": "\n\n".join(notes)[:20000], "published": when,
                 "zip": f"{api}/repos/{repo}/zipball/{sha}", "page": f"https://github.com/{repo}/commits/{br}"}

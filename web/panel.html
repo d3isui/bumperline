@@ -37,7 +37,7 @@
       linear-gradient(180deg, var(--bg2), var(--bg) 420px); background-color: var(--bg); }
   a { color: var(--accent); text-underline-offset: 2px; }
   ::selection { background: rgba(255, 210, 63, .35); }
-  main { max-width: 1080px; margin: 0 auto; padding: 20px 20px 48px; display: grid; gap: 18px; }
+  main { max-width: 2200px; margin: 0 auto; padding: 20px clamp(16px, 2.4vw, 40px) 48px; display: grid; gap: 18px; }
 
   /* ---- top bar */
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 2px; }
@@ -59,9 +59,23 @@
   .card-head h2 .hi { color: var(--faint); display: inline-flex; }
   .card-head > :last-child:not(h2) { margin-left: auto; }
   .sub { color: var(--muted); font-size: 14px; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 18px; align-items: start; }
+  /* the layout follows the window: one column on a phone, two in a normal window, three on a big screen */
+  .layout { display: grid; gap: 18px; align-items: start; grid-template-columns: minmax(0, 1fr); grid-template-areas: "check" "side" "log"; }
+  .a-check { grid-area: check; } .a-side { grid-area: side; } .a-log { grid-area: log; }
   .stack { display: grid; gap: 18px; align-content: start; min-width: 0; }
-  @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+  @media (min-width: 880px) {
+    .layout { grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr); grid-template-areas: "check side" "log log"; }
+  }
+  @media (min-width: 1500px) {
+    .layout { grid-template-columns: minmax(0, 1.2fr) minmax(340px, .85fr) minmax(0, 1.25fr); grid-template-areas: "check side log"; }
+    .a-log { position: sticky; top: 18px; }
+    .a-log pre#log { height: calc(100vh - 110px); min-height: 420px; }
+  }
+  @media (min-width: 1200px) {          /* a wide window: the buttons sit beside the status */
+    .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 28px; align-items: center; }
+    .hero > .hero-actions { margin-top: 0; justify-content: flex-end; }
+    .hero > .addrs, .hero > .portbox, .hero > .meta { grid-column: 1 / -1; }
+  }
 
   /* ---- icons (the admin pages' set, drawn with strokes) */
   svg[viewBox="0 0 24 24"] { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -204,7 +218,7 @@
   .seg button { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 13px; }
   .seg button[aria-pressed="true"] { background: var(--surface3); color: var(--text); }
   .seg button:hover { background: var(--surface2); }
-  pre#log { margin: 0; height: 320px; overflow: auto; background: var(--well); padding: 14px 20px; font: 12.5px/1.6 var(--mono); white-space: pre-wrap;
+  pre#log { margin: 0; height: clamp(320px, 42vh, 720px); overflow: auto; background: var(--well); padding: 14px 20px; font: 12.5px/1.6 var(--mono); white-space: pre-wrap;
     overflow-wrap: anywhere; color: #c3ccf5; }
   pre#log:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
   pre#log .w { color: #fcd34d; } pre#log .e { color: #fca5a5; } pre#log .l { color: #93c5fd; }
@@ -270,15 +284,15 @@
     <div class="meta" id="meta"></div>
   </section>
 
-  <div class="cols">
-    <section class="card">
+  <div class="layout">
+    <section class="card a-check">
       <div class="card-head"><h2><span class="hi i" data-ic="shield"></span>Setup check</h2><button class="small" id="recheck"><span class="i" data-ic="restart"></span>Check again</button></div>
       <div class="summary" id="csum" role="status"><span class="spin"></span> Checking this computer…</div>
       <div class="counts" id="ccounts"></div>
       <div class="checks" id="checks"></div>
     </section>
 
-    <div class="stack">
+    <div class="stack a-side">
       <section class="card" id="updcard">
         <div class="card-head"><h2><span class="hi i" data-ic="download"></span>Updates</h2><button class="small" id="updcheck"><span class="i" data-ic="restart"></span>Check now</button></div>
         <div id="updstate" role="status" aria-live="polite"></div>
@@ -318,18 +332,18 @@
         <button class="danger" id="quit"><span class="i" data-ic="power"></span>Quit Bumperline</button>
       </section>
     </div>
+    <section class="card term a-log">
+      <div class="term-bar">
+        <h2><span class="i" data-ic="terminal"></span>What Bumperline is doing</h2><span class="live off" id="live"><i></i><span>LIVE</span></span>
+        <div class="seg" role="group" aria-label="Which lines">
+          <button id="logall" aria-pressed="true">Everything</button><button id="logbad" aria-pressed="false">Only problems</button>
+        </div>
+        <input type="checkbox" id="onlybad" hidden>
+      </div>
+      <pre id="log" tabindex="0" aria-label="Server output"></pre>
+    </section>
   </div>
 
-  <section class="card term">
-    <div class="term-bar">
-      <h2><span class="i" data-ic="terminal"></span>What Bumperline is doing</h2><span class="live off" id="live"><i></i><span>LIVE</span></span>
-      <div class="seg" role="group" aria-label="Which lines">
-        <button id="logall" aria-pressed="true">Everything</button><button id="logbad" aria-pressed="false">Only problems</button>
-      </div>
-      <input type="checkbox" id="onlybad" hidden>
-    </div>
-    <pre id="log" tabindex="0" aria-label="Server output"></pre>
-  </section>
 </main>
 <div id="note" role="status" aria-live="polite"><span class="t"></span><button type="button" aria-label="Close" id="noteclose"></button></div>
 <script>
@@ -395,8 +409,19 @@ const PILL = { running: "On the air", starting: "Starting…", stopped: "Off the
 const ORB = { running: "tower", starting: "loader", stopped: "pause", crashed: "alert", port_busy: "alert", elsewhere: "tower" };
 const dur = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? `${h} h ${m} min` : m ? `${m} min` : `${Math.max(1, Math.floor(sec))} s`; };
 let addrKey = "";
+function drawReloading() {
+  $("#hero").className = "card hero starting";
+  $("#orb").dataset.k = "reloading"; $("#orb").innerHTML = ICON.loader;
+  $("#pilltext").textContent = "Starting…";
+  $("#headline").textContent = "Starting Bumperline…";
+  $("#msg").className = "msg";
+  $("#msg").textContent = "Bumperline is starting again with the new version. This page reloads by itself.";
+  ["#open", "#tv", "#start", "#restart", "#stop"].forEach((q) => ($(q).style.display = "none"));
+  $("#live").className = "live off";
+}
 function draw() {
   const s = S;
+  if (s.reloading) { drawReloading(); drawUpdate(s.update); return; }
   $("#hero").className = "card hero " + s.status;
   if ($("#orb").dataset.k !== s.status) { $("#orb").dataset.k = s.status; $("#orb").innerHTML = ICON[ORB[s.status] || "pause"]; }
   $("#pilltext").textContent = PILL[s.status] || s.status;
@@ -477,8 +502,6 @@ function drawUpdate(u) {
       btns = `<button class="primary" id="updgo">${ICON.download}Update to version ${esc(u.latest)}</button>`;
     } else if (u.error) html += line("warn", esc(u.error), checkedLine);
     else if (!u.result || !u.result.ok) html += line("ok", `You're on the newest version (${esc(u.version)}).`, checkedLine);
-    if (u.running && u.running !== u.version && !u.available)
-      html += `<p class="sub" style="margin:10px 0 0">The control panel itself switches to version ${esc(u.version)} the next time Bumperline is opened.</p>`;
   }
   $("#updstate").innerHTML = html;
   $("#updbtns").innerHTML = btns;
@@ -514,7 +537,7 @@ async function poll() {
     if (instance && s.instance !== instance && !handing) { location.reload(); return; }
     instance = s.instance;
     if (s.seq < seq) { lines = []; }
-    S = s; seq = s.seq;
+    S = s; seq = s.seq; poll.failingSince = 0;
     lines.push(...s.lines.map((x) => x[1]));
     if (lines.length > 4000) lines = lines.slice(-3000);
     draw(); if (s.lines.length) drawLog();
@@ -522,6 +545,10 @@ async function poll() {
     lastStatus = s.status;
     if (handing && s.startup) handOver();
   } catch (e) {
+    if (S && (S.reloading || (S.update && S.update.busy === "installing")) && Date.now() - (poll.failingSince ||= Date.now()) < 90000) {
+      drawReloading();              // the launcher is starting again on the new files: the new one answers in a moment
+      return;
+    }
     $("#hero").className = "card hero " + (handing ? "starting" : "crashed");
     $("#pilltext").textContent = handing ? "Starting…" : "Problem";
     $("#headline").textContent = handing ? "Switching to the copy that starts with Windows…" : "The control panel isn't answering";

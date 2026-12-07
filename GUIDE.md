@@ -134,6 +134,8 @@ only opens on the computer Bumperline runs on.
   installs the new version and starts it again, the same as installing from the admin page's
   [Updates](#updates) settings. It works when the server is stopped or can't start too, so an update that fixes a
   start-up problem can still be installed. In Docker, update by pulling the new image instead.
+  After an update, from here or the admin page, the control panel starts again on the new version too; an open
+  panel window reloads by itself.
 - **What Bumperline is doing**: what the server prints, live. **Only problems** shows just warnings and errors.
 - The setup check folds what's working away under **Working**, so problems come first.
 - **Quit Bumperline** stops everything. Closing the window doesn't: Bumperline keeps running in the background.
