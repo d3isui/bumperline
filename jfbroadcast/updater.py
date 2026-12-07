@@ -33,6 +33,7 @@ import zipfile
 from pathlib import Path
 
 from . import __version__, net
+from .config import NO_WINDOW
 
 log = logging.getLogger("update")
 
@@ -713,12 +714,12 @@ class Updater:
     def _install_git(self):
         if not shutil.which("git"):
             return {"ok": False, "error": "This copy is a git checkout, but git isn't installed. Update it with git pull."}
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True, text=True)
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True, stdin=subprocess.DEVNULL, text=True)
         if dirty.stdout.strip():
             return {"ok": False, "error": "This copy is a git checkout with changes of your own; update it with git pull yourself."}
         old_req = (ROOT / "requirements.txt").read_bytes() if (ROOT / "requirements.txt").is_file() else b""
         self._step("Running git pull…")
-        r = subprocess.run(["git", "pull", "--ff-only"], cwd=ROOT, capture_output=True, text=True, timeout=300)
+        r = subprocess.run(["git", "pull", "--ff-only"], cwd=ROOT, capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=300)
         if r.returncode != 0:
             return {"ok": False, "error": "git pull failed: " + (r.stderr or r.stdout).strip()[-400:]}
         if "Already up to date" in r.stdout:
@@ -734,7 +735,7 @@ class Updater:
     def _pip(self):
         self._step("Installing new Python packages…")
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r",
-                            str(ROOT / "requirements.txt")], capture_output=True, text=True, timeout=900)
+                            str(ROOT / "requirements.txt")], capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=900)
         if r.returncode == 0:
             venv = Path(sys.prefix)
             if (venv / "pyvenv.cfg").is_file():
@@ -770,7 +771,8 @@ class Updater:
         if not force:
             if self.settings.get("tvapp_rebuild", True) is False or not (src and apk and src[0] > apk[0]):
                 return {"ok": False}
-            if self.state.get("build_failed_for") == src[0]:       # don't retry a failing build every ten minutes
+            # don't retry a failing build every ten minutes (a new version of Bumperline tries again)
+            if self.state.get("build_failed_for") == [src[0], __version__]:
                 return {"ok": False}
         env, missing, _jdk, _t = build_tools()
         if missing:
@@ -786,11 +788,23 @@ class Updater:
             self.dir.mkdir(parents=True, exist_ok=True)
             base = f"http://127.0.0.1:{self.app.port}"
             log.info("building the TV app %s", src[1] if src else "")
-            r = subprocess.run([sys.executable, str(ROOT / "android-tv" / "build.py"), "--brand", base], cwd=ROOT / "android-tv",
-                               env=env, capture_output=True, text=True, timeout=1200)
-            logf.write_text(r.stdout + "\n" + r.stderr, encoding="utf-8")
+            # the log is written as the build goes (a build that hangs still says how far it got), and the build
+            # gets no input: under the control panel this server's own input is the panel's pipe, which never
+            # closes, so a tool that stopped to ask something waited forever instead of failing
+            with open(logf, "w", encoding="utf-8", errors="replace") as lf:
+                lf.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} building the TV app {src[1] if src else ''} "
+                         f"with Bumperline {__version__}\n")
+                lf.flush()
+                try:
+                    r = subprocess.run([sys.executable, "-u", str(ROOT / "android-tv" / "build.py"), "--brand", base],
+                                       cwd=ROOT / "android-tv", env=dict(env, PYTHONUNBUFFERED="1"),
+                                       stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, text=True,
+                                       timeout=1500, creationflags=NO_WINDOW)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("it took longer than 25 minutes; the log shows the step it was on")
             if r.returncode != 0:
-                raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else "build failed")
+                tail = [ln for ln in logf.read_text("utf-8", "replace").strip().splitlines() if ln.strip()]
+                raise RuntimeError(tail[-1] if tail else "build failed")
             got = apk_version(WEB_APK)
             if src and (not got or got[0] < src[0]):
                 raise RuntimeError(f"the build finished but {WEB_APK.name} is still version {got[1] if got else '?'}")
@@ -799,7 +813,7 @@ class Updater:
             (WEB_APK.parent / "BarnesTV.apk").unlink(missing_ok=True)     # the app's file name before the rename
         except Exception as e:
             self.build_error = f"The TV app build failed: {e} (details in {logf})"
-            self.state["build_failed_for"] = src[0] if src else None
+            self.state["build_failed_for"] = [src[0], __version__] if src else None
             log.warning("%s", self.build_error)
         finally:
             self.building = False
@@ -815,7 +829,7 @@ class Updater:
         env = dict(os.environ)
         env["PATH"] = str(find_jdk()) + os.pathsep + env.get("PATH", "")
         r = subprocess.run([sys.executable, str(ROOT / "android-tv" / "build.py"), "--keystore-only"], cwd=ROOT / "android-tv",
-                           env=env, capture_output=True, text=True, timeout=120)
+                           env=env, capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=120)
         if r.returncode != 0 or not signing_key_here():
             return {"ok": False, "error": ((r.stderr or r.stdout).strip().splitlines() or ["couldn't create the key"])[-1]}
         log.info("created a new signing key for the TV app in %s", keys_dir())
@@ -838,7 +852,7 @@ class Updater:
                 # install folders, which build.py doesn't)
                 jdk_flag = "--no-jdk" if find_jdk() else "--jdk"
                 r = subprocess.run([sys.executable, str(ROOT / "android-tv" / "build.py"), "--get-tools", jdk_flag],
-                                   cwd=ROOT / "android-tv", env=env, capture_output=True, text=True, timeout=3600)
+                                   cwd=ROOT / "android-tv", env=env, capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=3600)
                 if r.returncode != 0:
                     raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or ["failed"])[-1])
                 log.info("downloaded the TV app build tools into %s", tools_dir())

@@ -223,11 +223,27 @@ def get_tools(jdk=None):
     print("build tools ready in", TOOLS)
 
 
+STEP_TIMEOUT = 600          # no single step takes anywhere near this long; one that does is stuck
+
+
 def run(cmd, **kw):
-    print("+", " ".join(str(c) for c in cmd[:6]), "...")
-    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    """Run one build step. It gets no input (a tool that stops to ask something fails instead of waiting forever),
+    no console window on Windows, and at most STEP_TIMEOUT seconds."""
+    import time
+    print(time.strftime("%H:%M:%S"), "+", " ".join(str(c) for c in cmd[:6]), "...", flush=True)
+    t0 = time.time()
+    try:
+        r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=kw.pop("timeout", STEP_TIMEOUT),
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0, **kw)
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"")[-3000:] if isinstance(e.stdout, bytes) else (e.stdout or "")[-3000:]
+        err = (e.stderr or b"")[-3000:] if isinstance(e.stderr, bytes) else (e.stderr or "")[-3000:]
+        sys.exit(f"{out}\n{err}\nstuck: {Path(str(cmd[0])).name} {' '.join(str(c) for c in cmd[1:4])} ... "
+                 f"was still running after {int(time.time() - t0)} s")
     if r.returncode != 0:
         sys.exit(r.stdout[-3000:] + "\n" + r.stderr[-3000:])
+    print(f"   done in {time.time() - t0:.1f} s", flush=True)
     return r.stdout
 
 

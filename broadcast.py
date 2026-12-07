@@ -102,10 +102,26 @@ def log_environment(app, args):
 
 
 def control_thread(shutdown):
-    """Under the launcher: "stop" on stdin (or the launcher going away) shuts the server down cleanly."""
+    """Under the launcher: "stop" on stdin (or the launcher going away) shuts the server down cleanly.
+    The launcher's pipe is kept to ourselves: standard input becomes "nothing" for everything this server starts
+    (ffmpeg, yt-dlp, the TV app build...), so a program that stops to read input gets an end instead of waiting
+    on a pipe that never closes (that hung the TV app build), and none of them can read the launcher's words."""
+    try:
+        ctrl = os.fdopen(os.dup(0), "r", encoding="utf-8", errors="replace")   # (a dup isn't inherited by children)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.close(null)
+        if os.name == "nt":       # (the C runtime only updates the process's standard handle in console programs)
+            import ctypes
+            import msvcrt
+            ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))      # STD_INPUT_HANDLE
+        sys.stdin = open(os.devnull, "r")
+    except OSError:
+        ctrl = sys.stdin
+
     def run():
         try:
-            for line in sys.stdin:
+            for line in ctrl:
                 if line.strip() == "stop":
                     break
         except Exception:

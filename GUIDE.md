@@ -2267,6 +2267,11 @@ computer can build it. The card lists anything missing:
 
 **Rebuild the TV app now** builds it on demand. Once the card has nothing missing, later versions build themselves.
 
+Each build writes `data/updates/tvapp-build.log` as it goes: every step (compiling, packing, signing) with the time it
+started and how long it took, and the error if one fails. A step that's still running after 10 minutes is stopped and
+named in the log, so a build can't hang. A build that failed isn't tried again on its own until the next Bumperline
+update (or **Rebuild the TV app now**).
+
 The TVs then offer the new app (see [TV app updates](#tv-app-for-google-tv-and-android-tv)). Untick **Offer the newer
 app on the TVs** to stop that.
 
