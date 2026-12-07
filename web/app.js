@@ -53,7 +53,10 @@ function drawHealth() {
   el.innerHTML = (srv.length ? srv.map((x) => x.kind === "files"
     ? `<a class="hl" href="#/settings/folders" title="Videos played straight from folders"><span class="dot on"></span><b>${STATUS.folders || ""} folder${STATUS.folders === 1 ? "" : "s"}</b></a>`
     : `<div class="hl" title="Media server"><span class="dot on"></span><b>${esc(x.label)} connected</b></div>`).join("")
-    : `<a class="hl" href="#/settings/folders" title="Where shows come from: folders of videos, Jellyfin, Emby or Plex. YouTube channels need none of them."><span class="dot"></span><b>No library connected</b></a>`) + `
+    : `<a class="hl" href="#/settings/folders" title="Where shows come from: folders of videos, Jellyfin, Emby or Plex. YouTube channels need none of them."><span class="dot"></span><b>No library connected</b></a>`) +
+    (STATUS.problems && (STATUS.problems.fail || STATUS.problems.warn) ? `<a class="hl" href="#/help" title="Setup check: see Help"><span class="dot ${STATUS.problems.fail ? "bad" : "warn"}"></span><b>${STATUS.problems.fail
+      ? `${STATUS.problems.fail} setup problem${STATUS.problems.fail > 1 ? "s" : ""}` : `${STATUS.problems.warn} thing${STATUS.problems.warn > 1 ? "s" : ""} to check`}</b></a>` : "") +
+    (STATUS.ffmpeg && !STATUS.ffmpeg.version ? `<a class="hl" href="#/help"><span class="dot bad"></span><b>${STATUS.ffmpeg.install && STATUS.ffmpeg.install.running ? "Installing ffmpeg…" : "ffmpeg missing"}</b></a>` : "") + `
     <div class="hl" title="Channels streaming right now"><span class="dot ${live ? "live" : ""}"></span><b>${live ? `${live} channel${live > 1 ? "s" : ""} streaming` : "Nothing streaming"}</b></div>
     ${encName ? `<div class="hl" title="Video encoder${enc.problem ? ": " + esc(enc.problem) : ""}"><span class="dot ${enc.problem ? "warn" : "on"}"></span><b>${esc(encName)}</b></div>` : ""}
     ${STATUS.update && STATUS.update.available ? `<a class="hl upnote" href="#/settings/updates">${ic("download")}<b>Version ${esc(STATUS.update.latest)} is ready</b></a>` : ""}`;
@@ -229,7 +232,7 @@ async function loadStatus() {
 
 // --------------------------------------------------------------------------- router
 const routes = { channels: showChannels, channel: showChannel, guide: showGuide, settings: showSettings, connect: showConnect, appearance: showAppearance, theme: showThemeBuilder,
-  bumpers: showBumpers, bumper: showBumper, profiles: showProfiles };
+  bumpers: showBumpers, bumper: showBumper, profiles: showProfiles, help: showHelp };
 let timer = null, leaveGuard = null, prevHash = location.hash, skipRoute = false;
 async function route() {
   if (skipRoute) { skipRoute = false; return; }
@@ -261,6 +264,7 @@ async function showChannels() {
     view.innerHTML = `<div class="card empty welcome"><img class="brandart" src="/brand/wordmark.png?v=${BRAND.version}" alt="${esc(BRAND.name)}" style="width:min(460px,80%);margin:0 auto 18px;display:block">
       <h1>Welcome to ${esc(BRAND.name)}</h1>
       <p>Where should your channels' shows come from? Pick one to start; you can mix them later.</p>
+      ${ffmpegStrip(st)}
       <div class="startgrid">
         <a class="startopt" href="#/settings/folders"><b>📁 Folders of videos</b><span>Video files on this computer, a network share or a web server. No media server needed.</span></a>
         <a class="startopt" id="start_yt" href="#/channels" role="button"><b>▶ YouTube</b><span>Channels and playlists from YouTube. Nothing to set up.</span></a>
@@ -3513,3 +3517,94 @@ async function showConnect() {
 
 route();
 loadStatus();
+
+// --------------------------------------------------------------------------- help & diagnostics
+// the video engine: missing, downloading, or failed (welcome screen and Help)
+function ffmpegStrip(st) {
+  const f = st && st.ffmpeg;
+  if (!f || f.version) return "";
+  const i = f.install || {};
+  if (i.running) return `<div class="warnbox ffstrip"><span class="spin"></span> <b>Getting ffmpeg, the video engine</b> (once, about 100 MB): ${esc(i.phase || "")}
+    ${i.total ? `${Math.round(i.done * 100 / i.total)}%` : ""}<div class="ffbar"><i style="width:${i.total ? Math.round(i.done * 100 / i.total) : 5}%"></i></div></div>`;
+  return `<div class="warnbox ffstrip"><b>❌ ffmpeg, the video engine, isn't installed</b>, so channels can't play yet.
+    ${i.error ? `<br>The automatic install failed: ${esc(i.error)}` : ""}<br><span class="sub">${esc(f.how || "")}</span>
+    ${f.can_install ? `<div class="row" style="margin-top:8px"><button class="btn primary" type="button" onclick="installFfmpeg(this)">Install ffmpeg</button></div>` : ""}</div>`;
+}
+async function installFfmpeg(btn) {
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Starting…'; }
+  try { await api("POST", "diag/fix", { action: "install_ffmpeg" }); } catch (e) { toast(e.message, true); }
+  const tick = async () => {
+    const st = await loadStatus();
+    $$(".ffstrip").forEach((el) => { el.outerHTML = ffmpegStrip(st) || `<div class="warnbox ffstrip">✅ <b>ffmpeg is installed.</b> Channels can play now.</div>`; });
+    if (st && st.ffmpeg && st.ffmpeg.install && st.ffmpeg.install.running) setTimeout(tick, 1500);
+  };
+  setTimeout(tick, 800);
+}
+
+const CHECK_ICON = { ok: "ok", warn: "warn", fail: "bad", info: "info" };
+async function showHelp(arg) {
+  view.innerHTML = `<h1>Help</h1><div class="stack pagestack">
+    <div class="card" id="hcheck"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Setup check</h2><span class="spacer"></span>
+      <button class="btn small" id="h_re">Check again</button></div>
+      <p class="sub" style="margin-top:0">Bumperline checks the computer it runs on, ffmpeg, where your shows come from, every channel and the network.
+        Anything it can fix itself has a button.</p>
+      <div id="h_ff"></div><div id="h_sum"><span class="spin"></span> Checking…</div><div id="h_list" class="checklist"></div></div>
+    <div class="card"><h2>Ask for help</h2>
+      <p>Something not working? Download a diagnostic report and send it to the developer on
+        <a href="https://discord.gg/2j7YNsF9xh" target="_blank" rel="noopener">Discord</a>, with a sentence about what's wrong.</p>
+      <div class="row"><a class="btn primary" id="h_report" href="/api/diag/report" download>${ic("download")} Download a diagnostic report</a><span class="sub" id="h_rep_note"></span></div>
+      <p class="sub">It has the setup check, details of the computer, your settings and channels, ffmpeg's capabilities and the recent logs.
+        Passwords, API keys and tokens are replaced by [hidden]; there are no videos, pictures or YouTube sign-in in it.</p>
+      <p class="sub">On the computer Bumperline runs on, there's also a control panel at <code>http://127.0.0.1:${(STATUS?.base_url || "").match(/:(\d+)/) ? +(STATUS.base_url.match(/:(\d+)/)[1]) + 1 : 8421}/</code> (the Bumperline shortcut opens it):
+        it can start, stop and restart Bumperline, and still works when the server itself won't start.</p></div>
+    <div class="card" id="log"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Log</h2><span class="spacer"></span>
+      <select id="h_lvl" aria-label="Which lines"><option value="INFO">Everything</option><option value="WARNING">Warnings and errors</option><option value="ERROR">Errors only</option></select>
+      <select id="h_n" aria-label="How many lines"><option>200</option><option selected>500</option><option>2000</option></select>
+      <button class="btn small" id="h_logre">Refresh</button></div>
+      <pre class="logbox" id="h_log">Loading…</pre></div></div>`;
+  const loadLog = async () => {
+    try {
+      const d = await api("GET", `diag/log?lines=${$("#h_n").value}&level=${$("#h_lvl").value}`);
+      const el = $("#h_log");
+      el.innerHTML = d.lines.length ? d.lines.map((l) => {
+        const c = /\b(ERROR|CRITICAL)\b|Traceback/.test(l) ? "e" : /\bWARNING\b/.test(l) ? "w" : "";
+        return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+      }).join("\n") : "Nothing here.";
+      el.scrollTop = el.scrollHeight;
+    } catch (e) { $("#h_log").textContent = e.message; }
+  };
+  const load = async () => {
+    $("#h_sum").innerHTML = '<span class="spin"></span> Checking… (up to half a minute when a media server is slow to answer)';
+    const st = await loadStatus();
+    $("#h_ff").innerHTML = ffmpegStrip(st);
+    try {
+      const d = await api("GET", "diag/checks");
+      const cs = d.checks, bad = cs.filter((c) => c.status === "fail").length, warn = cs.filter((c) => c.status === "warn").length;
+      $("#h_sum").innerHTML = bad ? `<p><b>${bad} problem${bad > 1 ? "s" : ""}</b> to fix${warn ? ` and ${warn} thing${warn > 1 ? "s" : ""} to look at` : ""}.</p>`
+        : warn ? `<p>Bumperline works; <b>${warn} thing${warn > 1 ? "s" : ""}</b> worth a look.</p>` : `<p>✅ <b>Everything looks good.</b></p>`;
+      const order = { fail: 0, warn: 1, info: 2, ok: 3 };
+      const sorted = [...cs].sort((a, b) => order[a.status] - order[b.status]);
+      let grp = "";
+      $("#h_list").innerHTML = sorted.map((c) => {
+        const g = c.status === "ok" ? "Working" : c.status === "info" ? "Good to know" : "Needs attention";
+        const head = g !== grp ? `<div class="cgrp">${g}</div>` : ""; grp = g;
+        const fix = c.fix ? (c.fix.action ? `<button class="btn small" data-fix="${esc(c.fix.action)}">${esc(c.fix.label)}</button>`
+          : `<a class="btn small" href="${esc(c.fix.link)}">${esc(c.fix.label)}</a>`) : "";
+        return `${head}<div class="citem ${c.status}">${ic(CHECK_ICON[c.status])}<div><b>${esc(c.title)}</b> <span class="sub">${esc(c.group)}</span>
+          <div class="cd">${esc(c.detail)}</div>${c.status !== "ok" && c.help ? `<div class="ch">${esc(c.help)}</div>` : ""}</div>${fix}</div>`;
+      }).join("");
+      $$("[data-fix]", $("#h_list")).forEach((b) => (b.onclick = async () => {
+        if (b.dataset.fix === "install_ffmpeg") return installFfmpeg(b);
+        b.disabled = true;
+        try { const r = await api("POST", "diag/fix", { action: b.dataset.fix }); toast(r.message || "Done", r.ok === false); }
+        catch (e) { toast(e.message, true); }
+        setTimeout(load, 4000);
+      }));
+    } catch (e) { $("#h_sum").innerHTML = `<p>⚠ The check couldn't run: ${esc(e.message)}</p>`; }
+  };
+  $("#h_re").onclick = load;
+  $("#h_logre").onclick = loadLog; $("#h_lvl").onchange = loadLog; $("#h_n").onchange = loadLog;
+  $("#h_report").addEventListener("click", () => { $("#h_rep_note").textContent = "Making it… your browser saves it in a moment (usually in Downloads)."; });
+  load(); loadLog();
+  if (arg === "log") setTimeout(() => $("#log").scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+}

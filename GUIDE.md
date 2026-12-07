@@ -8,6 +8,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
 - [Getting started](#getting-started)
   - [What you need](#what-you-need)
   - [Install and start](#install-and-start)
+  - [The control panel](#the-control-panel)
   - [Start automatically with Windows](#start-automatically-with-windows)
   - [Play files from folders](#play-files-from-folders)
   - [Connect your media servers](#connect-your-media-servers)
@@ -58,6 +59,7 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
 - [Backup and restore](#backup-and-restore)
 - [Performance](#performance)
 - [How it works](#how-it-works)
+- [Getting help](#getting-help)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
 
@@ -69,8 +71,8 @@ then [Building a channel](#building-a-channel). For a quick overview of what the
 
 | | |
 |---|---|
-| **Python 3.10+** (or [Docker](#run-it-in-docker)) | Windows: `winget install Python.Python.3.12`, or get it from python.org (tick "Add to PATH"). Linux: usually already installed. Install `python3-venv` if needed. |
-| **ffmpeg** | Found automatically. It looks for **Jellyfin's own ffmpeg** first (`C:\Program Files\Jellyfin\Server\ffmpeg.exe` or `/usr/lib/jellyfin-ffmpeg/ffmpeg`), then for any ffmpeg on your PATH. |
+| **Python 3.10+** (or [Docker](#run-it-in-docker)) | Windows: nothing to do, `start.bat` installs it if it's missing. Linux: usually already installed (install `python3-venv` if `start.sh` asks). macOS: from python.org. |
+| **ffmpeg** | Nothing to do. Bumperline uses **Jellyfin's own ffmpeg** if it's there (`C:\Program Files\Jellyfin\Server\ffmpeg.exe` or `/usr/lib/jellyfin-ffmpeg/ffmpeg`), then any ffmpeg on your PATH. If there's none, it **downloads one by itself** the first time it starts (about 100 MB, into `data/tools/ffmpeg`; Windows and Linux). On macOS: `brew install ffmpeg`. |
 | **Pillow, PyChromecast, yt-dlp, Deno** | Installed automatically by the start script (yt-dlp and Deno are only used for [YouTube](#youtube)). |
 | **Somewhere for the shows to come from** | Any mix of: [folders of video files](#play-files-from-folders) (no media server needed), [YouTube](#youtube) (nothing to set up), or [Jellyfin, Emby or Plex](#connect-your-media-servers) (an API key or token). |
 
@@ -79,28 +81,71 @@ network shares or web addresses, and media servers are reached over HTTP.
 
 ### Install and start
 
-**Windows**
+**Windows: one double-click**
 
-1. Copy the project folder to the computer with your videos or media server, for example `C:\JellyfinBroadcast`.
-2. Double-click **`start.bat`**. The first run creates a private Python environment and installs what it needs. Later
-   runs only reinstall packages when `requirements.txt` has changed.
-3. Open **http://localhost:8420**. The first page asks where your shows come from: **Folders of videos**
+1. Download the zip, right-click it, choose **Extract All…** and put it somewhere like `C:\Bumperline` (not inside
+   Program Files).
+2. Double-click **`start.bat`** in that folder. That's all. The first time it:
+   - installs **Python** if it isn't there (through Microsoft's winget, or straight from python.org, checking the
+     download is signed by the Python Software Foundation),
+   - installs everything else Bumperline needs, and **ffmpeg** if there's none,
+   - puts a **Bumperline** shortcut on the desktop and in the Start menu,
+   - opens the [control panel](#the-control-panel).
+3. Click **Open Bumperline**. The first page asks where your shows come from: **Folders of videos**
    ([below](#play-files-from-folders)), **YouTube**, or **Jellyfin, Emby or Plex** ([below](#connect-your-media-servers)).
+
+After that, use the **Bumperline** shortcut. If something's wrong (no internet, a folder Windows won't let it write to,
+running it from inside the zip), `start.bat` says what to do in plain words. `start.bat --console` runs it in the
+window instead, printing everything, the way older versions did.
 
 **Linux**
 
 ```bash
-./start.sh                       # or: python3 broadcast.py --port 8420 --data ./data
+./start.sh                       # add --open to open the control panel in a browser
 ```
 
-To run it as a service, see `scripts/jellyfin-broadcast.service`.
+**macOS**: double-click **`start.command`** (the first time, right-click it and choose **Open**), or run
+`./start.sh --open` in Terminal. Install ffmpeg with `brew install ffmpeg`.
 
-**Command-line options** (both systems): `--port 8420`, `--data <folder>` (where settings and schedules are kept) and
-`--host 0.0.0.0`.
+To run it as a service on Linux, see `scripts/jellyfin-broadcast.service`.
+
+**Command-line options** (all systems): `--port 8420`, `--data <folder>` (where settings and schedules are kept),
+`--host 0.0.0.0`, `--open` (open the control panel), `--panel-port` (the control panel's port; normally the server's
+plus one) and `--no-supervise` (run the server directly, without the launcher and control panel).
+
+### The control panel
+
+Bumperline runs in two parts: a small **launcher** that keeps the server running, and the server itself. The launcher
+has a control panel at **http://127.0.0.1:8421/**, which opens in its own window from the **Bumperline** shortcut. It
+only opens on the computer Bumperline runs on.
+
+<p align="center"><img src="docs/screenshots/control-panel.png" alt="The control panel: Bumperline is running, a setup check, Need help? and the live log" width="760"></p>
+
+- **Open Bumperline**, **Watch TV**, **Restart**, **Stop** / **Start**.
+- **The setup check**: Python and its packages, ffmpeg, the data folder and free space, the internet and the clock,
+  Windows Firewall, starting with Windows, recent crashes and errors, and (while the server runs) everything on the
+  [Help](#getting-help) page too. Anything it can fix has a button: **Install ffmpeg**, **Install them** (missing
+  Python packages), **Start with Windows**, **Allow other devices**.
+- **Save a diagnostic report** for [getting help](#getting-help).
+- **What Bumperline is doing**: what the server prints, live. **Only problems** shows just warnings and errors.
+- **Quit Bumperline** stops everything. Closing the window doesn't: Bumperline keeps running in the background.
+
+Because the launcher is separate, the control panel works even when the server can't start, and says why:
+
+- **The server stops unexpectedly**: the launcher starts it again after 2 seconds, then 5, 15, 30 and 60 if it keeps
+  happening, and keeps a record (`data/logs/crashes.json`) that the setup check and the diagnostic report include.
+- **The port is taken** by another program: the panel says so and offers a free port; click **Use this port** (it's
+  remembered in `data/launcher.json`).
+- **Bumperline is already running** (for example the copy that starts with Windows): the shortcut opens that one's
+  panel instead of starting a second copy.
 
 ### Start automatically with Windows
 
-Run this from an **administrator** PowerShell in the project folder:
+In the [control panel](#the-control-panel), click **Start with Windows** and then **Yes** when Windows asks for
+permission. A window shows what it's doing; press Enter when it says it's done. The control panel then switches over to
+the copy Windows runs, by itself. **Allow other devices** does just the firewall part.
+
+Or run this from an **administrator** PowerShell in the project folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install-windows-startup.ps1
@@ -114,14 +159,16 @@ If you skip this, Windows Firewall will ask the first time instead.
 - The task starts at boot, before anyone signs in, and restarts the server if it ever quits.
 - To stop it by hand, use **End** on the "Bumperline" task in Task Scheduler: that stops the server and all
   its ffmpeg processes. **Run** starts it again.
-- After installing it, close any `start.bat` window: only one copy can use port 8420.
+- Only one copy can use port 8420. An open control panel hands over to the startup task by itself; a
+  `start.bat --console` window needs closing.
 - To ride out power cuts, set the PC's BIOS/UEFI option **Restore on AC power loss** (also called *After power
   failure* or *AC back*) to **Power On**, and set Windows **Sleep** to **Never**.
 - `-Check` shows whether the server is running and how the firewall is set up (it changes nothing).
 - `-AnyAddress` also allows connections from outside your network, for example over a VPN.
 - `-Uninstall` removes the task and its firewall rules.
-- The task runs as the SYSTEM account. If you use direct media access with network shares, use UNC paths
-  (`\\server\share`), not mapped drive letters.
+- The task runs as the SYSTEM account. For network shares use `\\server\share` paths (with the share's user name and
+  password in **Settings → Folders**), not mapped drive letters.
+- The control panel of the startup task's copy is at the same address (http://127.0.0.1:8421/); the shortcut opens it.
 
 ### Run it in Docker
 
@@ -1919,6 +1966,37 @@ viewer tunes in ──► session: one ffmpeg per program (seeks to the right sp
 
 ---
 
+## Getting help
+
+**Help** in the admin page's menu has the same **setup check** as the [control panel](#the-control-panel), with
+everything the running server knows on top: whether the video encoder works and ffmpeg can draw subtitles, whether each
+media server answers and each folder can be read, YouTube support, every channel (nothing chosen to play, sources that
+can't be read, playback problems), the address other devices are given, updates, and whether there's an admin
+password. Problems have a plain explanation and, where it can, a button that fixes them. The menu's status box shows
+how many problems there are. The check also runs by itself shortly after Bumperline starts, and writes what it finds to
+the log.
+
+<p align="center"><img src="docs/screenshots/admin-help.png" alt="Help: the setup check, Ask for help and the log" width="760"></p>
+
+**Asking for help**: click **Download a diagnostic report** (on the Help page, or **Save a diagnostic report** in the
+control panel) and send the file on [Discord](https://discord.gg/2j7YNsF9xh) with a sentence about what's wrong. It's a
+zip with:
+
+- `report.txt`: the setup check, the computer (system, CPU, memory, graphics, addresses), where shows come from and
+  every channel's state, in one page,
+- your settings and channels, the recent logs (`broadcast.log`, each channel's log, the launcher's log, crashes),
+  ffmpeg's version, encoders and filters, and the Python packages.
+
+Every password, API key, token and share password is replaced by `[hidden]`, in the settings and in the logs. There
+are no videos, pictures, backups or YouTube sign-in in it. Show titles and folder names are, because they're often
+what's wrong.
+
+**The log**: the Help page shows the end of the log, all of it or just warnings and errors. It's
+`data/broadcast.log`; older parts are kept as `broadcast.log.1` to `.5` (5 MB each). Each start begins with a summary
+of the computer and the settings. Channel logs are in `data/logs`.
+
+---
+
 ## Troubleshooting
 
 - **"⚠ … can't start on this computer" under Settings → Video** (or "Cannot load libcuda.so.1" in the log): the
@@ -1935,7 +2013,14 @@ viewer tunes in ──► session: one ffmpeg per program (seeks to the right sp
   [How shows are recognised](#play-files-from-folders)). Put each show in its own folder, add `S01E02`-style numbers
   or `Season 1` folders, or set **What's in it** to **TV shows** for a folder that only has shows. A `tvshow.nfo` with
   a `<title>` in the show's folder overrides the folder name.
-- **"ffmpeg not found"**: set the path in Settings, for example `C:\Program Files\Jellyfin\Server\ffmpeg.exe`.
+- **First stop for anything**: the [setup check](#getting-help) (Help, or the control panel). It finds most problems
+  and fixes many of them.
+- **"ffmpeg not found"**: Bumperline downloads it by itself on Windows and Linux; if that failed (no internet, a
+  proxy), click **Install ffmpeg** on the Help page to try again, install it yourself (`winget install Gyan.FFmpeg`,
+  `sudo apt install ffmpeg`, `brew install ffmpeg`), or set the path in Settings, for example
+  `C:\Program Files\Jellyfin\Server\ffmpeg.exe`.
+- **Bumperline won't start**: open the control panel (the Bumperline shortcut, or http://127.0.0.1:8421/ on that
+  computer). It says what went wrong (a missing package, a damaged settings file, a port in use) and what to do.
 - **Other devices can't reach the server** (but it works on the server itself): Windows Firewall. Run
   `powershell -ExecutionPolicy Bypass -File scripts\open-firewall.ps1` from an administrator PowerShell, or re-run the
   startup installer. Add `-Check` to the installer to see the current state.

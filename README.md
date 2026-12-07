@@ -79,6 +79,12 @@ ffmpeg that already comes with Jellyfin.
 - Hardware encoding with NVENC, QSV, AMF, VAAPI or VideoToolbox, or CPU encoding anywhere.
 - Saving changes is instant, and startup never waits on your library.
 
+**🧰 Easy to set up, easy to fix**
+- One double-click on Windows: Python, ffmpeg and everything else install themselves.
+- A control panel window to start, stop and restart it, with a live log, that works even when the server won't start.
+- A setup check that explains problems in plain words and fixes what it can with one click, and a diagnostic report
+  (passwords and keys taken out) to send when you need help.
+
 ---
 
 ## Screenshots
@@ -115,14 +121,19 @@ ffmpeg that already comes with Jellyfin.
 
 ## Quick start
 
-You need **Python 3.10+** and ffmpeg, which is found automatically (Jellyfin's own copy is used if it's there). A
-media server is optional.
+**Windows: download the ZIP, extract it (right-click → Extract All), double-click `start.bat`. That's it.** It installs
+Python and ffmpeg if they're missing, sets up everything else, puts a **Bumperline** shortcut on your desktop and opens
+the **control panel**: start/stop, a setup check that fixes what it can, and a one-click diagnostic report to send if
+you need help. No command line needed.
+
+**Linux:** `./start.sh` (it downloads ffmpeg too if there's none). **macOS:** double-click `start.command`, and
+`brew install ffmpeg`. A media server is optional.
 
 1. Get the project onto the computer with your videos or your media server (download the ZIP from GitHub, or
    `git clone`).
-2. Start it: double-click **`start.bat`** on Windows, or run **`./start.sh`** on Linux. The first run sets everything
-   up.
-3. Open **http://localhost:8420** and choose where your shows come from: **Settings → Folders** for folders of video
+2. Start it: double-click **`start.bat`** on Windows, run **`./start.sh`** on Linux, or double-click
+   **`start.command`** on a Mac. The first run sets everything up.
+3. Click **Open Bumperline** in the control panel (or open **http://localhost:8420**) and choose where your shows come from: **Settings → Folders** for folders of video
    files ([how](GUIDE.md#play-files-from-folders)), **Settings → Media servers** for Jellyfin, Emby or Plex
    ([how](GUIDE.md#connect-your-media-servers)), or nothing at all if your channels will only use YouTube.
 4. Optional: add your channels to Jellyfin's, Emby's or Plex's Live TV with the steps on the app's **Connect apps**
@@ -142,6 +153,7 @@ Want it to start with Windows, survive power cuts, or reach your other devices t
 | I want to… | Read |
 |---|---|
 | Install it | [Getting started](GUIDE.md#getting-started) |
+| Something's not working | [Getting help](GUIDE.md#getting-help) (setup check and diagnostic report) · [Troubleshooting](GUIDE.md#troubleshooting) |
 | Play video files from folders, with no media server | [Play files from folders](GUIDE.md#play-files-from-folders) |
 | Connect Jellyfin, Emby or Plex | [Connect your media servers](GUIDE.md#connect-your-media-servers) |
 | Build channels: sources, order, start times | [Building a channel](GUIDE.md#building-a-channel) |

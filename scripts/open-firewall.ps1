@@ -5,8 +5,11 @@
   -AnyAddress also accepts devices outside your local network (VPNs); -Remove takes the rules away again.
   (install-windows-startup.ps1 does this too.)
 #>
-param([int]$Port = 8420, [switch]$AnyAddress, [switch]$Remove, [switch]$Public)   # -Public: old option, no longer needed
+param([int]$Port = 8420, [switch]$AnyAddress, [switch]$Remove, [switch]$Public, [switch]$Pause)   # -Public: old option, no longer needed
 $ErrorActionPreference = "Stop"
+function Done([int]$Code = 0) { if ($Pause) { Write-Host ""; Read-Host "Press Enter to close this window" | Out-Null }; exit $Code }
+trap { Write-Host ""; Write-Host "Something went wrong: $_" -ForegroundColor Red; Done 1 }
+
 $Name = "Bumperline"
 $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "firewall-common.ps1")
@@ -16,6 +19,9 @@ if ($Remove) {
         Remove-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue
     }
     Write-Host "Firewall rules removed."
-    exit 0
+    Done
 }
 Set-BumperlineFirewall $Root $Port ([bool]$AnyAddress)
+Write-Host ""
+Write-Host "Done: TVs, phones and other computers on your network can reach Bumperline now." -ForegroundColor Green
+Done

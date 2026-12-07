@@ -83,6 +83,7 @@ DEFAULT_SETTINGS = {
     "emby_user_id": "",
     "plex_url": "",                  # Plex Media Server (http://host:32400)
     "plex_token": "",                # its X-Plex-Token
+    "ffmpeg_auto_install": True,     # no ffmpeg on this computer: download one into data/tools/ffmpeg (ffinstall.py)
     "folders": [],                   # play files straight from folders, no media server: [{id, name, path, kind,
                                      # username, password}] (localfiles.py)
     "update_mode": "notify",         # updates: notify (show them, install with a click) | auto | off
@@ -585,6 +586,15 @@ def find_ffmpeg(configured="", remembered=""):
         if c and os.path.isfile(c):
             return c
     return configured or "ffmpeg"
+
+
+def ffmpeg_usable(path):
+    """Whether this ffmpeg setting points at a program that exists (a full path, or a name on the PATH)."""
+    if not path:
+        return False
+    if os.path.isfile(path):
+        return True
+    return not os.path.isabs(path) and shutil.which(path) is not None
 
 
 def ffmpeg_version(path):

@@ -455,3 +455,21 @@ label.dim { opacity: .45; }
 .bflist button:hover, .bflist button:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .bflist > p { padding: 10px 12px; margin: 0; }
 #folders .sub code, .modal .sub code { word-break: normal; overflow-wrap: anywhere; }
+
+/* ---- Help: setup check and log */
+.checklist { display: grid; gap: 8px; }
+.cgrp { margin: 10px 0 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+.citem { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border-radius: 10px;
+  background: var(--panel2); border: 1px solid transparent; }
+.citem > svg { width: 20px; height: 20px; margin-top: 2px; }
+.citem.ok > svg { color: var(--green); } .citem.warn > svg { color: var(--amber); } .citem.fail > svg { color: var(--red); } .citem.info > svg { color: var(--blue); }
+.citem.fail { border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.citem.warn { border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.citem .cd { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.citem .ch { font-size: 13.5px; margin-top: 4px; }
+.logbox { margin: 0; max-height: 460px; overflow: auto; background: #070b18; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: #cbd5ff; }
+.logbox .w { color: #fcd34d; } .logbox .e { color: #fca5a5; }
+.ffstrip { margin: 0 auto 14px; max-width: 820px; text-align: left; }
+.ffbar { height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; margin-top: 8px; }
+.ffbar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }

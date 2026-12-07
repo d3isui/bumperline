@@ -670,7 +670,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "status" and method == "GET":
             st = store.settings
             return self.json({"version": __version__, "brand": branding.public(), "started": app.started, "ffmpeg": app.ffmpeg_info(), "fonts": app.font_paths(),
-                              "base_url": self.base, "configured": app.media.any(), "servers": app.media.servers(), "folders": len(app.media.folders()),
+                              "base_url": self.base, "configured": app.media.any(), "servers": app.media.servers(),
+                              "problems": getattr(app, "diag_last", None), "folders": len(app.media.folders()),
                               "sessions": app.sessions.status(), "time": time.time(),
                               "encoder": dict(zip(("using", "problem"), app.encoder_check()),
                                               wanted=st.get("video_encoder") or "libx264"),
@@ -825,6 +826,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 cli = (Emby if kind == "emby" else Jellyfin)(url, key, data.get(f"{kind}_user_id") or "", timeout=15)
             return self.json(dict(cli.test(), ok=True, kind=kind))
+        if path.startswith("diag/"):
+            return self.diag_api(method, path[5:], qs)
         if path == "files/browse" and method == "GET":         # folder picker: folders on this computer
             from . import localfiles
             return self.json(localfiles.browse(qs.get("path", "")))
@@ -1236,6 +1239,47 @@ class Handler(BaseHTTPRequestHandler):
                     self.app.sched.reset(ch, keep_current=True)
                 except Exception as e:
                     log.info("reschedule after bumper change failed for %s: %s", ch["name"], e)
+
+    def diag_api(self, method, action, qs):
+        """Help & diagnostics: setup checks, one-click fixes, the log, and the report to send for help."""
+        from . import diagnostics, ffinstall, winsetup
+        app = self.app
+        if action == "checks" and method == "GET":
+            return self.json({"checks": diagnostics.app_checks(app), "system": diagnostics.system_info(app.store.data_dir),
+                              "ffmpeg": app.ffmpeg_info(), "packages": dict(winsetup.installing)})
+        if action == "report" and method == "GET":
+            checks = diagnostics.app_checks(app)
+            name, data = diagnostics.build_report(app.store.data_dir, checks, app)
+            log.info("diagnostic report made (%d KB)", len(data) // 1024)
+            return self.send(200, data, "application/zip", {"Content-Disposition": f'attachment; filename="{name}"',
+                                                            "Cache-Control": "no-store"})
+        if action == "log" and method == "GET":
+            n = max(20, min(int(qs.get("lines") or 400), 5000))
+            return self.json({"lines": diagnostics.recent_log(app.store.data_dir, n, (qs.get("level") or "INFO").upper(),
+                                                               app.store.settings)})
+        if action == "fix" and method == "POST":
+            act = (self.body_json() or {}).get("action")
+            if act == "install_ffmpeg":
+                started = ffinstall.start(app.store.data_dir, on_done=app.ffmpeg_installed)
+                return self.json({"ok": True, "message": "Downloading ffmpeg (about 100 MB)…" if started else
+                                  "ffmpeg is already being installed.", "ffmpeg": app.ffmpeg_info()})
+            if act == "install_packages":
+                winsetup.install_packages()
+                return self.json({"ok": True, "message": "Installing the missing Python packages…"})
+            if act == "update_youtube":
+                from . import youtube
+                youtube.update()
+                return self.json({"ok": True, "message": "Updating YouTube support in the background…"})
+            if act in ("firewall", "startup"):
+                ok, msg = winsetup.run_script("open-firewall.ps1" if act == "firewall" else "install-windows-startup.ps1",
+                                              port=app.port)
+                if ok and not winsetup.is_admin():
+                    msg += " (The prompt appears on the screen of the computer Bumperline runs on.)"
+                return self.json({"ok": ok, "message": msg})
+            return self.error(400, "unknown fix")
+        if action == "ffmpeg" and method == "GET":
+            return self.json(app.ffmpeg_info())
+        return self.error(404, "not found")
 
     def youtube_api(self, method, action, qs):
         from . import youtube

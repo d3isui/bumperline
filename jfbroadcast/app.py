@@ -7,7 +7,7 @@ import threading
 import time
 
 from .cast import CastManager
-from .config import Store, find_ffmpeg, find_fonts, ffmpeg_version
+from .config import Store, find_ffmpeg, find_fonts, ffmpeg_usable, ffmpeg_version
 from .ffmpeg import Builder
 from . import fontlib, themes
 from .weather import WeatherService
@@ -99,13 +99,16 @@ class App:
 
     def ffmpeg_path(self):
         key = self.store.settings.get("ffmpeg_path", "")
-        if self._ffmpeg[0] != key:
+        if self._ffmpeg[0] != key or not ffmpeg_usable(self._ffmpeg[1]):
             mem = self.store.data_dir / "state" / "ffmpeg-path.txt"
             try:
                 remembered = mem.read_text(encoding="utf-8").strip() if mem.exists() else ""
             except OSError:
                 remembered = ""
             found = find_ffmpeg(key, remembered)
+            if not ffmpeg_usable(found):            # none on this computer: the one Bumperline downloaded, if any
+                from . import ffinstall
+                found = ffinstall.installed(self.store.data_dir) or found
             self._ffmpeg = (key, found)
             if os.path.isabs(found) and os.path.isfile(found) and found != remembered:
                 try:
@@ -169,8 +172,31 @@ class App:
         return name in cache[1]
 
     def ffmpeg_info(self):
+        from . import ffinstall
         p = self.ffmpeg_path()
-        return {"path": p, "version": ffmpeg_version(p)}
+        own = ffinstall.installed(self.store.data_dir)
+        return {"path": p, "version": ffmpeg_version(p), "downloaded": bool(own and os.path.abspath(own) == os.path.abspath(p)),
+                "install": dict(ffinstall.state), "can_install": ffinstall.can_install(), "how": ffinstall.how_to_install()}
+
+    def ensure_ffmpeg(self):
+        """No working ffmpeg anywhere: download one (in the background) unless that's switched off."""
+        from . import ffinstall
+        if ffmpeg_usable(self.ffmpeg_path()) or not self.store.settings.get("ffmpeg_auto_install", True):
+            return False
+        if not ffinstall.can_install():
+            log.warning("ffmpeg isn't installed and can't be downloaded automatically here. %s", ffinstall.how_to_install())
+            return False
+        log.warning("ffmpeg isn't installed: downloading it now (about 100 MB, once) into %s",
+                    ffinstall.folder(self.store.data_dir))
+        return ffinstall.start(self.store.data_dir, on_done=lambda path: self.ffmpeg_installed(path))
+
+    def ffmpeg_installed(self, path):
+        self._ffmpeg = (None, None)                  # look again: the new one is found now
+        log.info("ffmpeg is ready: %s", path)
+        try:
+            self.sessions.stop_all()                 # anything that started without it starts properly next time
+        except Exception:
+            pass
 
     def font_paths(self):
         return find_fonts(self.store.settings)
@@ -403,10 +429,32 @@ class App:
         return self.media.image_bytes(item_id, h, wide)
 
     def start_maintenance(self):
+        try:
+            self.ensure_ffmpeg()
+        except Exception:
+            log.exception("checking for ffmpeg failed")
         loudness.init(self.store.data_dir / "cache" / "music-loudness.json", self.ffmpeg_path)
         threading.Thread(target=self.encoder_check, daemon=True, name="encoder-check").start()
+        threading.Thread(target=self._setup_check, daemon=True, name="setup-check").start()
         threading.Thread(target=self._maintain, daemon=True, name="maintenance").start()
         threading.Thread(target=self.cast.start, daemon=True, name="cast-discovery").start()
+
+    def _setup_check(self):
+        """A setup check soon after starting, written to the log (and counted on the admin page)."""
+        self.stop_evt.wait(25)
+        if self.stop_evt.is_set():
+            return
+        try:
+            from . import diagnostics
+            checks = diagnostics.app_checks(self)
+            bad = [c for c in checks if c["status"] in ("fail", "warn")]
+            if not bad:
+                log.info("setup check: everything looks good (%d checks)", len(checks))
+            for c in bad:
+                (log.error if c["status"] == "fail" else log.warning)("setup check: %s / %s: %s", c["group"], c["title"],
+                                                                     c["detail"])
+        except Exception:
+            log.exception("setup check failed")
 
     def _update_tick(self):
         try:

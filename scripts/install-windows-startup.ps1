@@ -7,15 +7,19 @@
       -Uninstall    remove the startup task and the firewall rules
       -AnyAddress   also accept connections from outside your local network (e.g. a VPN like Tailscale)
       -Port 8420    a different port
+      -Pause        wait for Enter at the end (used when Bumperline's control panel runs it in its own window)
 #>
-param([int]$Port = 8420, [switch]$Uninstall, [switch]$Check, [switch]$AnyAddress)
+param([int]$Port = 8420, [switch]$Uninstall, [switch]$Check, [switch]$AnyAddress, [switch]$Pause)
 $ErrorActionPreference = "Stop"
+function Done([int]$Code = 0) { if ($Pause) { Write-Host ""; Read-Host "Press Enter to close this window" | Out-Null }; exit $Code }
+trap { Write-Host ""; Write-Host "Something went wrong: $_" -ForegroundColor Red; Done 1 }
+
 $Name = "Bumperline"
 $OldNames = @("Barnes TV Broadcast", "Jellyfin Broadcast")   # the startup task's name in earlier versions
 $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "firewall-common.ps1")
 
-if ($Check) { Show-BumperlineStatus $Root $Port $Name; exit 0 }
+if ($Check) { Show-BumperlineStatus $Root $Port $Name; Done }
 
 if ($Uninstall) {
     foreach ($t in @($Name) + $OldNames) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
@@ -23,7 +27,7 @@ if ($Uninstall) {
         foreach ($r in @($n, "$n (Chromecast discovery)", "$n (Python)")) { Remove-NetFirewallRule -DisplayName $r -ErrorAction SilentlyContinue }
     }
     Write-Host "Removed the startup task and firewall rules."
-    exit 0
+    Done
 }
 
 $Py = Join-Path $Root ".venv\Scripts\pythonw.exe"
@@ -63,5 +67,7 @@ Write-Host ""
 Show-BumperlineStatus $Root $Port $Name
 Write-Host ""
 Write-Host "Installed. Bumperline starts with Windows (before anyone signs in)."
-Write-Host "Close any start.bat window: only one copy can use port $Port."
-Write-Host "Note: it runs as the SYSTEM account. If you use 'direct' media access with network shares, use UNC paths (\\server\share)."
+Write-Host "Only one copy can use port ${Port}: an open Bumperline control panel hands over to this one by itself."
+Write-Host "Note: it runs as the SYSTEM account. For network shares use \\server\share paths (with the share's user name and"
+Write-Host "password in Settings -> Folders), not mapped drive letters."
+Done
