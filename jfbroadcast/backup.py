@@ -31,7 +31,7 @@ def _manifest_name(z):
     names = z.namelist()
     return MANIFEST if MANIFEST in names else OLD_MANIFEST if OLD_MANIFEST in names else None
 FILES = ["config.json", "profiles.json"]
-DIRS = ["avatars", "brand", "logos", "fonts", "youtube", "cache/adsplit", "state"]
+DIRS = ["avatars", "brand", "logos", "fonts", "themes", "youtube", "cache/adsplit", "state"]
 SKIP = {"state/restart.json", "state/ffmpeg-path.txt"}         # this machine only
 SECRET_SETTINGS = ("jellyfin_api_key", "emby_api_key", "plex_token", "admin_password", "map_api_key")
 SECRET_FILES = ("youtube/cookies.txt",)

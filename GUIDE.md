@@ -1950,9 +1950,10 @@ determined adult on your network: anyone who finds the Jellyfin playlist address
 
 ### Themes
 
-There are 23 built-in station themes: Bumperline Classic, Retro Cable, Groovy '70s, Sleek Futuristic, Art Deco, Corporate
+There are 28 built-in station themes: Bumperline Classic, Retro Cable, Groovy '70s, Sleek Futuristic, Art Deco, Corporate
 Memphis, Synthwave, Teletext, Tokyo Broadcast, Frutiger Aero, Green Phosphor, Atomic Age, 8-Bit Arcade, Streamline,
-Newsroom, Saturday Morning, TV Listings, Neon Diner, Desktop '95, Desktop '01, Desktop '09, Horizon 2040 and Planet Expedition '94. Each one restyles the guide channel, the weather
+Newsroom, Saturday Morning, TV Listings, Neon Diner, Desktop '95, Desktop '01, Desktop '09, Horizon 2040, Planet
+Expedition '94, Street Mural, Rooftop Radio, Cyberdeck, Vapor Plaza and Tracker. Each one restyles the guide channel, the weather
 channel, the "Up Next" and standby cards, the "Up next" banner, the admin page, the TV page and the phone remote.
 
 Newer ones:
@@ -1988,6 +1989,18 @@ progress bar fills with energy tanks.
 
 <p align="center"><img src="docs/screenshots/theme-expedition94.jpg" alt="Planet Expedition '94: the guide, an Up Next card, the admin page and the TV page" width="860"></p>
 
+The newest five:
+
+| Theme | The look |
+| --- | --- |
+| **Street Mural** | Spray-paint psychedelia: the logo and clock sit in a midnight shape wrapped in rainbow echo lines that ripple across the whole header, with teal, violet, pink and orange boxes outlined in ink |
+| **Rooftop Radio** | Cel-shaded street style: a hot orange wall of stripes, the clock on a black shape with a jagged white outline, heavy black listings, lime and yellow hits |
+| **Cyberdeck** | Inked cyberpunk: a magenta sky, cables hanging in from the top, a console strip of vents, ports and readouts along the bottom, violet cut-corner boxes and acid-yellow bars |
+| **Vapor Plaza** | Vaporwave: a pastel sky, a slatted sun setting behind the clock, palm trees and a teal grid floor, with soft pink, lilac and aqua boxes (light theme) |
+| **Tracker** | A terminal after midnight: near-black, a drift of dim characters, a gradient made of dots along the bottom, thin outlines and monospace everything |
+
+<p align="center"><img src="docs/screenshots/themes-160.jpg" alt="The guide channel in Street Mural, Rooftop Radio, Cyberdeck, Vapor Plaza and Tracker, and a Street Mural Up Next card" width="860"></p>
+
 Open **Appearance** in the admin page. Click a theme to preview it: the admin page restyles itself immediately, and
 you see a guide channel frame and an "Up Next" card in that theme. Click **Save** to apply it. A running guide
 channel switches to the new look within a few seconds, with no restart.
@@ -2005,8 +2018,8 @@ Every theme has a finish, which sets how polished it looks on air and on the pag
 | **Sheen** | Light from above on programme boxes and panels, a glossy time bar with lit edges, soft shadows, glowing badges, progress bars and buttons, ambient light in the theme's colours behind the pages, cards that lift when you point at them | Bumperline Classic, Groovy '70s, Sleek Futuristic, Synthwave, Frutiger Aero, Streamline, Newsroom, Neon Diner, Desktop '01, Desktop '09 |
 | **Foil** | A metallic sheen in the accent colour: gold time bar, gold frames, gold headings and buttons | Art Deco |
 | **Glass** | Frosted glass that shows what's behind it, blurred, with glowing edges | Horizon 2040 |
-| **Matte** | Depth and soft shadows without gloss or glow, for flat-design looks | Corporate Memphis, Tokyo Broadcast, Atomic Age, Saturday Morning, Planet Expedition '94 |
-| **Flat** | Exactly as drawn, because the era didn't have any of the above | Retro Cable, Teletext, Green Phosphor, 8-Bit Arcade, TV Listings, Desktop '95 |
+| **Matte** | Depth and soft shadows without gloss or glow, for flat-design looks | Corporate Memphis, Tokyo Broadcast, Atomic Age, Saturday Morning, Planet Expedition '94, Street Mural, Cyberdeck |
+| **Flat** | Exactly as drawn, because the era didn't have any of the above | Retro Cable, Teletext, Green Phosphor, 8-Bit Arcade, TV Listings, Desktop '95, Rooftop Radio, Tracker |
 
 Animations such as the card lift follow your system's **reduce motion** setting, and see-through panels turn solid
 when it asks for less transparency.
@@ -2015,7 +2028,7 @@ when it asks for less transparency.
 
 ### Theme builder
 
-On **Appearance**, click **Create a theme** (or **Copy & customise** on any theme). You can change:
+On **Appearance**, click **Create a theme**, or **Copy** on any theme to start from it. You can change:
 
 - **Colours** for every part of the guide channel (background, header, channel column, up to four alternating
   programme-box colours, time bar, spotlight, "now" line), the text and highlight colours, and the admin/TV page
@@ -2025,11 +2038,60 @@ On **Appearance**, click **Create a theme** (or **Copy & customise** on any them
   glossy, pixel…), a header decoration from any built-in theme, corner rounding, spacing, neon glow, scanlines, ALL
   CAPS, genre-coloured boxes, light or dark, the logo's colour, and how the admin/TV pages look.
 - **Finish**: how polished it all looks (see below), and **soft shadows** under panels.
+- **Guide header picture**: your own picture across the top of the guide (see below).
 
 The guide and "Up Next" previews redraw a moment after each change, and the admin page restyles itself live. Click
 **Save & use for the station** to put it on air, or **Save** to keep it for later. Your themes appear alongside the
 built-in ones everywhere, including each channel's **Theme** menu. A running guide channel picks up edits to the
 theme it's showing within a few seconds. Deleting a theme sends anything that used it back to the station theme.
+
+#### Your own picture in the guide's header
+
+The top of the guide (behind the logo, the clock and the "Now on" box) normally shows the theme's colours and its
+decoration. In the theme builder, the **Guide header picture** card puts your own picture there instead:
+
+1. Click **Upload a picture…** and pick one. A wide picture works best (about 1920 × 450); JPEG, PNG and WebP all work.
+   A picture with see-through parts (a PNG) is laid over the header's colours.
+2. Choose **How it fits**: **Fill the header** crops what doesn't fit (the two sliders choose which part shows),
+   **Stretch** squeezes it to the header's shape, and **Repeat** tiles a pattern.
+3. **Blend into the header colour** fades the picture toward the theme's header colour, which keeps the logo and
+   clock readable over a busy picture. **Blur** softens it.
+4. **Show through the "Now on" box** makes the box see-through, so the picture carries on behind the listing. At 0 the
+   box is solid, as before.
+
+The preview redraws after each change. Uploading a picture sets the **Header decoration** (under Style) to None; turn
+it back on to draw a decoration over the picture. The picture is saved with the theme, is included in backups, and
+travels with the theme when you export it. Up Next cards and the weather channel keep the theme's own background.
+
+<p align="center"><img src="docs/screenshots/theme-header-picture.jpg" alt="The theme builder with a skyline picture across the guide's header, showing through the Now on box" width="860"></p>
+
+#### Changing and hiding the built-in themes
+
+Every theme card on **Appearance** has the same buttons:
+
+| Button | What it does |
+| --- | --- |
+| **Edit** | Opens the theme in the builder. For a built-in theme, saving changes that theme on this server, everywhere it's used. Its card then says **edited**. |
+| **Copy** | Starts a new theme of your own from it, and leaves the original alone. |
+| **⬇** (export) | Saves the theme to a file. |
+| **Hide** (the crossed-out eye, built-in themes only) | Takes the theme out of the lists here and in each channel's **Theme** menu. |
+| **↺** (edited built-in themes only) | Puts the theme back to how it came. **Back to the original** in the builder does the same. |
+
+Hidden themes move to **Hidden themes** under the list, each with a **Show** button. A channel that already uses a
+hidden theme keeps it, and the station's own theme can't be hidden until you pick another. An edited built-in theme
+keeps its own page look (the admin page, TV page and remote); the page style and pattern options are for themes of
+your own.
+
+#### Sharing themes: export and import
+
+- **Export:** click **⬇** on a theme's card, or **Export** in the builder. You get a `.bumperline-theme.json` file with
+  everything the builder sets and, if the theme has a header picture, the picture too. The file holds the theme as
+  last saved.
+- **Import:** click **Import a theme** at the end of the list and pick a file. The theme is added as one of your own
+  (with a number after its name if you already have one called that) and opens in the builder.
+
+Fonts travel by name. A font the other server doesn't have (one of your own `.ttf` files) falls back to the font of
+the theme it was started from. A theme exported from an edited built-in arrives as an ordinary theme of your own.
 
 ### Fonts
 

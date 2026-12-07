@@ -745,7 +745,7 @@ async function showChannel(id) {
       <p class="sub wide gl_note${A(ch, CD, "guide_listing", "guide_block_title", "guide_block_minutes")}" style="margin:0"></p>`}
       <label class="f wide${guide ? "" : A(ch, CD, "theme")}">Theme ${weather ? "(the whole weather channel)" : guide ? "(the whole guide channel)" : "(Up Next / standby cards, Up Next banner, default clock font)"}
         <select id="theme"><option value="">Station theme (${esc(themeName(stationTheme))})</option>
-        ${TH.themes.map((t) => `<option value="${t.id}" ${ch.theme === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+        ${TH.themes.filter((t) => !t.hidden || ch.theme === t.id).map((t) => `<option value="${t.id}" ${ch.theme === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
     </div>
     <div class="row" style="margin-top:14px;gap:8px"><button class="btn small" id="restart">Restart stream</button>
       <a class="btn small" href="/api/channels/${ch.id}/log" target="_blank">Log</a>
@@ -2299,6 +2299,21 @@ async function showGuide() {
 }
 
 // --------------------------------------------------------------------------- appearance
+// One theme in the gallery. Built-in ones can be edited in place, copied, exported and hidden; your own edited,
+// copied, exported (and deleted, from the builder).
+function themeCard(t) {
+  return `<div class="theme" role="button" tabindex="0" data-theme="${t.id}">
+    <div class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join("")}</div>
+    <b style="font-family:${fontCss(t.fonts.display)}"><span data-noi18n>${esc(t.name)}</span>${t.custom ? ' <span class="badge">yours</span>' : t.modified ? ' <span class="badge">edited</span>' : ""}${t.hidden ? ' <span class="badge off">hidden</span>' : ""}</b><small>${esc(t.desc || "")}</small>
+    <span class="row themeacts" style="gap:6px;margin-top:auto">
+      <a class="btn small" href="#/theme/${t.id}" data-edit title="${t.custom ? "Change this theme" : "Change this built-in theme (you can put it back)"}">✎ Edit</a>
+      <a class="btn small" href="#/theme/new~${t.id}" data-edit title="Make a new theme that starts as a copy of this one">⧉ Copy</a>
+      <a class="btn small" href="/api/themes/${t.id}/export" download data-edit title="Save this theme to a file you can share or keep" aria-label="Export">⬇</a>
+      ${t.builtin ? (t.hidden ? `<button class="btn small" data-show="${t.id}" data-edit>Show</button>`
+        : `<button class="btn small" data-hide="${t.id}" data-edit title="Take this theme out of the lists" aria-label="Hide">${ic("eyeoff")}</button>`) : ""}
+      ${t.modified ? `<button class="btn small" data-reset="${t.id}" data-edit title="Put this built-in theme back to how it came">↺</button>` : ""}
+    </span></div>`;
+}
 async function showAppearance() {
   const [TH, s] = await Promise.all([loadThemes(true), api("GET", "settings"), loadDefs()]);
   const S = (...keys) => advAt(s, DEFS.settings, keys);
@@ -2333,12 +2348,16 @@ async function showAppearance() {
     <div class="card"><h2>Station theme</h2>
       <p class="sub" style="margin-top:0">One look for the guide channel, the “Up Next” and standby cards, the Up Next banner, this admin page, the TV page and the phone remote.
         Each channel can pick a different theme in its own settings.</p>
-      <div class="themes" id="themes">${TH.themes.map((t) => `<div class="theme" role="button" tabindex="0" data-theme="${t.id}">
-        <div class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join("")}</div>
-        <b style="font-family:${fontCss(t.fonts.display)}">${esc(t.name)}${t.custom ? ' <span class="badge">yours</span>' : ""}</b><small>${esc(t.desc || "")}</small>
-        <span class="row" style="gap:6px;margin-top:auto">${t.custom ? `<a class="btn small" href="#/theme/${t.id}" data-edit>✎ Edit</a>` : ""}<a class="btn small" href="#/theme/new~${t.id}" data-edit>⧉ Copy &amp; customise</a></span></div>`).join("")}
+      <div class="themes" id="themes">${TH.themes.filter((t) => !t.hidden || t.id === cur).map(themeCard).join("")}
         <a class="theme" href="#/theme/new~${esc(s.theme || "classic")}" style="text-decoration:none;align-items:center;justify-content:center;min-height:150px;border-style:dashed">
-          <b style="font-size:34px;line-height:1">＋</b><b>Create a theme</b><small>Start from the current theme and change anything: colours, fonts, boxes, decorations.</small></a></div></div>
+          <b style="font-size:34px;line-height:1">＋</b><b>Create a theme</b><small>Start from the current theme and change anything: colours, fonts, boxes, decorations, your own header picture.</small></a>
+        <button type="button" class="theme" id="th_import" style="align-items:center;justify-content:center;min-height:150px;border-style:dashed">
+          <b style="font-size:30px;line-height:1">⬆</b><b>Import a theme</b><small>Add a theme from a file someone exported (or one you kept).</small></button>
+        <input type="file" id="th_importfile" accept=".json,application/json" hidden></div>
+      ${TH.themes.some((t) => t.hidden && t.id !== cur) ? `<details class="hiddenthemes"><summary>Hidden themes (${TH.themes.filter((t) => t.hidden && t.id !== cur).length})</summary>
+        <p class="sub">Out of the lists here and on each channel. A channel that already uses one keeps it.</p>
+        <div class="row" style="flex-wrap:wrap;gap:8px">${TH.themes.filter((t) => t.hidden && t.id !== cur).map((t) => `<span class="hiddentheme"><span class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join("")}</span>
+          <b data-noi18n>${esc(t.name)}</b><button class="btn small" data-show="${t.id}">Show</button></span>`).join("")}</div></details>` : ""}</div>
     <div class="card"><h2>Preview: <span id="pvname"></span></h2>
       <div class="prevpair"><div><div class="sub">Guide channel</div><img id="pv_guide" alt=""></div><div><div class="sub">Up Next card</div><img id="pv_slate" alt=""></div></div></div>
     <div class="card${(s.ui_font || "theme") === "theme" ? " adv" : ""}" id="fonts"><h2>Fonts</h2><div class="form">
@@ -2399,6 +2418,36 @@ async function showAppearance() {
     $("#save").classList.toggle("dirty", changed);
   };
   $$("[data-edit]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+  // hide / show / reset built-in themes, and import
+  const redo = async () => { THEMES = null; await showAppearance(); };
+  const guardUnsaved = () => cur === saved.cur && $("#ui_font").value === saved.uiFont || confirm("That reloads this page. Leave the theme you're previewing unsaved?");
+  $$("[data-hide]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const t = TH.themes.find((x) => x.id === b.dataset.hide);
+    if (t.id === saved.cur) return toast("That's the station's theme: pick another one and save first.", true);
+    if (!guardUnsaved()) return;
+    try { await api("POST", `themes/${t.id}/hide`); toast(`“${t.name}” hidden. It's under Hidden themes, below the list.`); leaveGuard = null; redo(); } catch (err) { toast(err.message, true); }
+  }));
+  $$("[data-show]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!guardUnsaved()) return;
+    try { await api("POST", `themes/${b.dataset.show}/show`); leaveGuard = null; redo(); } catch (err) { toast(err.message, true); }
+  }));
+  $$("[data-reset]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const t = TH.themes.find((x) => x.id === b.dataset.reset);
+    if (!confirm(`Put “${t.name}” back to how it came? Your changes to it are thrown away.`)) return;
+    try { await api("POST", `themes/${t.id}/reset`); $("#themecss").href = `/theme.css?v=${Date.now()}`; toast("Back to the original"); leaveGuard = null; redo(); } catch (err) { toast(err.message, true); }
+  }));
+  $("#th_import").onclick = () => $("#th_importfile").click();
+  $("#th_importfile").onchange = async () => {
+    const f = $("#th_importfile").files[0]; $("#th_importfile").value = "";
+    if (!f) return;
+    try {
+      const spec = await api("POST", "themes/import", undefined, f);
+      toast(`“${spec.name}” imported`); leaveGuard = null; THEMES = null; location.hash = "#/theme/" + spec.id;
+    } catch (err) { toast(err.message, true); }
+  };
   $$("[data-theme]").forEach((b) => (b.onclick = () => {
     cur = b.dataset.theme;
     const v = $("#ui_font").value; $("#ui_font").innerHTML = fontOptions(v, T().fonts.ui);
@@ -2444,7 +2493,11 @@ const DECO_LABELS = { none: "None", stripes: "Diagonal stripes", vhs: "Rainbow b
   crt: "CRT scanlines + vignette", starburst: "Atomic starbursts", pixel: "Pixel stars + mountains", aurora: "Soft glow",
   newsdesk: "News desk stripes", halftone: "Halftone + zaps", newsprint: "Newsprint rules", checker: "Neon + checkerboard",
   titlebar: "Grey window, navy title bar", hillside: "Green hill, blue sky, blue title bar", glassdesk: "Light swooshes + glass title bar",
-  lightstream: "Streams of light + particles (2040)", cavern: "Alien cavern, crystals + room map (16-bit)" };
+  lightstream: "Streams of light + particles (2040)", cavern: "Alien cavern, crystals + room map (16-bit)",
+  mural: "Rainbow echo lines (spray-paint mural)", street: "Striped wall + jagged cel-shaded outline",
+  cyberdeck: "Hanging cables + console strip (inked cyberpunk)", vapor: "Pastel sunset, palms + grid floor (vaporwave)",
+  dither: "Drifting characters + dotted gradient (terminal)" };
+const BANNER_DEFAULT = { file: "", fit: "cover", x: 50, y: 50, dim: 30, blur: 0, through: 0 };
 const PAGE_STYLE_LABELS = { soft: "Soft (rounded cards)", square: "Square corners", chunky: "Chunky outlines + shadows", glow: "Glowing edges", glass: "Frosted glass" };
 const PAGE_PATTERN_LABELS = { none: "None", grid: "Grid", dots: "Dots", scanlines: "Scanlines", stripes: "Stripes" };
 const FONT_ROLE_LABELS = [["ui", "Admin, TV page & remote text"], ["display", "Headings"], ["guide", "Guide listings"],
@@ -2547,22 +2600,48 @@ async function showThemeBuilder(arg) {
   await loadThemes(true);
   const isNew = !arg || arg.startsWith("new");
   const from = isNew ? (arg || "new~classic").split("~")[1] || "classic" : arg;
-  let t = await api("GET", `themes/${from}/spec`);
-  if (isNew) { t = { ...t, id: "", desc: "" }; if (!t.name.includes("(copy)")) t.name += " (copy)"; }
+  const info = THEMES.themes.find((x) => x.id === from) || {};
+  const builtin = !isNew && !!info.builtin;        // a built-in theme, changed in place ("Back to the original" undoes it)
+  let t = await api("GET", `themes/${from}/spec` + (builtin ? "?edit=1" : ""));
+  if (isNew) { t = { ...t, id: "", desc: "", builtin: false }; if (!t.name.includes("(copy)")) t.name += " (copy)"; }
+  let banner = { ...BANNER_DEFAULT, ...(t.banner || {}) };
   const colorInput = (k, label) => `<label class="f">${label}<input type="color" data-c="${k}" value="${esc(t.c[k])}"></label>`;
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><a href="#/appearance" class="btn small">← Appearance</a>
-      <h1 style="margin:0">${isNew ? "New theme" : "Edit theme"}</h1><span class="spacer"></span>
-      ${!isNew ? '<button class="btn danger" id="tb_delete">Delete</button>' : ""}
+      <h1 style="margin:0">${isNew ? "New theme" : "Edit theme"}</h1>${builtin ? ' <span class="badge">built-in</span>' : ""}<span class="spacer"></span>
+      ${!isNew ? `<a class="btn" id="tb_export" href="/api/themes/${esc(from)}/export" download title="Save this theme (as last saved) to a file you can share or keep">⬇ Export</a>` : ""}
+      ${builtin ? (info.modified ? '<button class="btn danger" id="tb_reset">Back to the original</button>' : "") : !isNew ? '<button class="btn danger" id="tb_delete">Delete</button>' : ""}
       <button class="btn" id="tb_save">Save</button><button class="btn primary" id="tb_use">Save &amp; use for the station</button></div>
     <div class="editor"><div class="stack">
+      ${builtin ? `<p class="sub" style="margin:0">This is one of the built-in themes. Saving changes it on this server, everywhere it's used;
+        <b>Back to the original</b> puts it back at any time. To keep the original as well, go back and choose <b>Copy</b> instead.</p>` : ""}
       <div class="card"><div class="form">
         <label class="f">Name<input type="text" id="tb_name" value="${esc(t.name)}" maxlength="40"></label>
         <label class="f">Start over from<select id="tb_base"><option value="">—</option>${TH_LIST().map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></label>
         <label class="f wide">Description<input type="text" id="tb_desc" value="${esc(t.desc || "")}" maxlength="160" placeholder="optional"></label>
       </div></div>
+      <div class="card" id="tb_bcard"><h2>Guide header picture</h2>
+        <p class="sub" style="margin-top:0">Your own picture across the top of the guide, behind the logo, the clock and the “Now on” box. A wide picture works best
+          (about 1920 × 450); anything else is cropped to fit. Pictures with see-through parts are laid over the header's colours.</p>
+        <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
+          <img id="tb_bimg" alt="" class="bannerthumb" style="display:none">
+          <input type="file" id="tb_bfile" accept="image/*" hidden>
+          <button class="btn" type="button" id="tb_bup">Upload a picture…</button>
+          <button class="btn small danger" type="button" id="tb_brm" style="display:none">Remove</button>
+          <span class="sub" id="tb_bnote"></span></div>
+        <div class="form" id="tb_bopts" style="margin-top:10px;display:none">
+          <label class="f">How it fits<select id="tb_bfit"><option value="cover">Fill the header (crop what doesn't fit)</option><option value="stretch">Stretch to the header's shape</option><option value="tile">Repeat (a pattern)</option></select></label>
+          <label class="f tb_bpos"><span>Left ↔ right: <b id="tb_bx_v" data-noi18n></b>%</span><input type="range" id="tb_bx" min="0" max="100"></label>
+          <label class="f tb_bpos"><span>Top ↔ bottom: <b id="tb_by_v" data-noi18n></b>%</span><input type="range" id="tb_by" min="0" max="100"></label>
+          <label class="f"><span>Blend into the header colour: <b id="tb_bdim_v" data-noi18n></b>%</span><input type="range" id="tb_bdim" min="0" max="90"></label>
+          <label class="f"><span>Blur: <b id="tb_bblur_v" data-noi18n></b></span><input type="range" id="tb_bblur" min="0" max="30"></label>
+          <label class="f"><span>Show through the “Now on” box: <b id="tb_bthru_v" data-noi18n></b>%</span><input type="range" id="tb_bthru" min="0" max="85"></label>
+          <p class="sub wide" style="margin:0">Blending keeps the logo and clock readable over a busy picture. The header decoration (under Style) is drawn on top of the
+            picture: it's set to None when you upload one, and you can turn it back on.</p>
+        </div></div>
       ${COLOR_GROUPS.map(([title, keys], gi) => `<div class="card"><h2>${title}</h2><div class="form">
         ${gi === 0 ? `<div class="f wide"><span class="sub">Programme boxes (they alternate in this order — 1 to 4 colours)</span><div class="row" id="tb_cells"></div></div>` : ""}
-        ${keys.map(([k, l]) => colorInput(k, l)).join("")}</div></div>`).join("")}
+        ${keys.map(([k, l]) => colorInput(k, l)).join("")}</div>
+</div>`).join("")}
       <div class="card"><h2>Fonts</h2><div class="form">${FONT_ROLE_LABELS.map(([r, l]) =>
         `<label class="f">${l}<select data-font="${r}">${fontOptions(t.fonts[r], undefined, { clock: r === "clock" || r === "guide_display" })}</select></label>`).join("")}</div></div>
       <div class="card"><h2>Style</h2><div class="form">
@@ -2577,11 +2656,11 @@ async function showThemeBuilder(arg) {
         <label class="check"><input type="checkbox" id="tb_upper" ${t.upper ? "checked" : ""}> ALL CAPS titles</label>
         <label class="check"><input type="checkbox" id="tb_genre" ${t.genre_colors ? "checked" : ""}> Colour boxes by genre (Japanese-listings style)</label>
         <label class="check wide"><input type="checkbox" id="tb_light" ${t.light ? "checked" : ""}> Light theme <span class="sub">(dark logo artwork and light panels on the TV page)</span></label>
-        <label class="f">Finish<select id="tb_finish">${[["sheen", "Sheen: lit from above, glossy bars, glows"], ["foil", "Foil: metallic accents"], ["matte", "Matte: depth, no gloss"], ["flat", "Flat: exactly as drawn (retro)"]]
+        <label class="f">Finish<select id="tb_finish">${[["sheen", "Sheen: lit from above, glossy bars, glows"], ["foil", "Foil: metallic accents"], ["glass", "Glass: frosted, with glowing accents"], ["matte", "Matte: depth, no gloss"], ["flat", "Flat: exactly as drawn (retro)"]]
           .map(([k, l]) => `<option value="${k}" ${(t.finish || "sheen") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="check"><input type="checkbox" id="tb_shadow" ${t.shadow !== false ? "checked" : ""}> Soft shadows under panels</label>
-        <label class="f">Page style<select id="tb_pstyle">${Object.entries(PAGE_STYLE_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_style === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f">Page background pattern<select id="tb_ppat">${Object.entries(PAGE_PATTERN_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_pattern === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f"${builtin ? ' style="display:none"' : ""}>Page style<select id="tb_pstyle">${Object.entries(PAGE_STYLE_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_style === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f"${builtin ? ' style="display:none"' : ""}>Page background pattern<select id="tb_ppat">${Object.entries(PAGE_PATTERN_LABELS).map(([k, l]) => `<option value="${k}" ${t.page_pattern === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div></div>
     </div><div class="stack" style="position:sticky;top:80px">
       <div class="card"><h2>Preview</h2>
@@ -2606,12 +2685,41 @@ async function showThemeBuilder(arg) {
     const b = $("#tb_brand").value; if (b === "text") c.brand = "text"; else if (b === "tint") c.brand = $("#tb_brandc").value;
     const fonts = {}; $$("[data-font]").forEach((x) => (fonts[x.dataset.font] = x.value));
     return { id: isNew ? "" : t.id, base: t.base, name: $("#tb_name").value.trim(), desc: $("#tb_desc").value.trim(), c, fonts,
+      banner: { ...banner }, timebar_gloss: !!t.timebar_gloss,
       cell: $("#tb_cell").value, deco: $("#tb_deco").value, radius: +$("#tb_radius").value, gap: +$("#tb_gap").value,
       glow: $("#tb_glow").checked, body: $("#tb_scan").checked ? "scanlines" : "", upper: $("#tb_upper").checked,
       genre_colors: $("#tb_genre").checked, light: $("#tb_light").checked, page_style: $("#tb_pstyle").value, page_pattern: $("#tb_ppat").value,
       finish: $("#tb_finish").value, shadow: $("#tb_shadow").checked };
   };
   let deb, seq = 0, dirty = false;
+  const BSL = [["tb_bx", "x"], ["tb_by", "y"], ["tb_bdim", "dim"], ["tb_bblur", "blur"], ["tb_bthru", "through"]];
+  const drawBanner = () => {
+    const has = !!banner.file;
+    $("#tb_bimg").style.display = $("#tb_brm").style.display = has ? "" : "none";
+    $("#tb_bopts").style.display = has ? "" : "none";
+    $("#tb_bup").textContent = has ? "Change the picture…" : "Upload a picture…";
+    if (has && $("#tb_bimg").dataset.f !== banner.file) { $("#tb_bimg").dataset.f = banner.file; $("#tb_bimg").src = "/api/themes/banner/" + banner.file; }
+    $("#tb_bfit").value = banner.fit;
+    BSL.forEach(([id, k]) => { $("#" + id).value = banner[k]; $("#" + id + "_v").textContent = banner[k]; });
+    $$(".tb_bpos").forEach((x) => (x.style.display = banner.fit === "cover" ? "" : "none"));
+  };
+  $("#tb_bup").onclick = () => $("#tb_bfile").click();
+  $("#tb_bfile").onchange = async () => {
+    const f = $("#tb_bfile").files[0]; $("#tb_bfile").value = "";
+    if (!f) return;
+    $("#tb_bnote").textContent = "Uploading…";
+    try {
+      const r = await api("POST", "themes/banner", undefined, f);
+      const first = !banner.file;
+      banner.file = r.file;
+      if (first) $("#tb_deco").value = "none";
+      $("#tb_bnote").textContent = `${r.width} × ${r.height}`;
+      drawBanner(); changed();
+    } catch (e) { $("#tb_bnote").textContent = ""; toast(e.message, true); }
+  };
+  $("#tb_brm").onclick = () => { banner.file = ""; $("#tb_bnote").textContent = ""; drawBanner(); changed(); };
+  $("#tb_bfit").onchange = () => { banner.fit = $("#tb_bfit").value; drawBanner(); };
+  BSL.forEach(([id, k]) => ($("#" + id).oninput = () => { banner[k] = +$("#" + id).value; $("#" + id + "_v").textContent = banner[k]; }));
   const livecss = document.createElement("style"); livecss.id = "tb_livecss"; document.head.appendChild(livecss);
   const refresh = async () => {
     if (!$("#tb_name")) return;          // left the page meanwhile
@@ -2628,13 +2736,14 @@ async function showThemeBuilder(arg) {
     } catch (e) { toast(e.message, true); }
   };
   const changed = () => { dirty = true; clearTimeout(deb); deb = setTimeout(refresh, 450); };
-  ["input", "change"].forEach((ev) => $(".editor").addEventListener(ev, (e) => { if (e.target.id !== "tb_base") changed(); }));
+  ["input", "change"].forEach((ev) => $(".editor").addEventListener(ev, (e) => { if (!["tb_base", "tb_bfile"].includes(e.target.id)) changed(); }));
   $("#tb_base").onchange = async () => {
     const b = $("#tb_base").value; if (!b) return;
     if (!confirm("Replace every setting below with that theme's? (The name stays.)")) { $("#tb_base").value = ""; return; }
     const name = $("#tb_name").value;
     const n = await api("GET", `themes/${b}/spec`);
-    t = { ...n, id: t.id, name }; skipRoute = false;
+    t = { ...n, id: t.id, name, builtin: t.builtin, base: builtin ? t.base : n.base }; skipRoute = false;
+    banner = { ...BANNER_DEFAULT, ...(n.banner || {}) }; drawBanner();
     cells = [...t.c.cells];
     $$("[data-c]").forEach((x) => (x.value = t.c[x.dataset.c]));
     $$("[data-font]").forEach((x) => (x.value = t.fonts[x.dataset.font]));
@@ -2652,11 +2761,18 @@ async function showThemeBuilder(arg) {
       dirty = false; THEMES = null; livecss.remove(); clearTimeout(deb); seq++;
       toast(use ? `“${spec.name}” saved and on the air` : `“${spec.name}” saved`);
       $("#themecss").href = `/theme.css?v=${Date.now()}`;
-      location.hash = use ? "#/appearance" : "#/theme/" + spec.id;
+      const to = use ? "#/appearance" : "#/theme/" + spec.id;
+      if (location.hash === to) route(); else location.hash = to;
     } catch (e) { toast(e.message, true); }
   };
   $("#tb_save").onclick = () => save(false);
   $("#tb_use").onclick = () => save(true);
+  if ($("#tb_export")) $("#tb_export").onclick = (e) => { if (dirty && !confirm("The file holds the theme as it was last saved, without the changes on this page. Export anyway?")) e.preventDefault(); };
+  if ($("#tb_reset")) $("#tb_reset").onclick = async () => {
+    if (!confirm(`Put “${info.name}” back to how it came? Your changes to it are thrown away.`)) return;
+    try { await api("POST", `themes/${t.id}/reset`); dirty = false; THEMES = null; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; toast("Back to the original"); location.hash = "#/appearance"; }
+    catch (e) { toast(e.message, true); }
+  };
   if ($("#tb_delete")) $("#tb_delete").onclick = async () => {
     if (!confirm(`Delete “${t.name}”? Channels using it go back to the station theme.`)) return;
     try { await api("DELETE", "themes/custom/" + t.id); dirty = false; livecss.remove(); $("#themecss").href = `/theme.css?v=${Date.now()}`; location.hash = "#/appearance"; }
@@ -2666,7 +2782,7 @@ async function showThemeBuilder(arg) {
     if (dirty && (silent || !confirm("Leave without saving this theme?"))) return false;
     livecss.remove(); clearTimeout(deb); seq++; return true;
   };
-  drawCells(); refresh();
+  drawCells(); drawBanner(); refresh();
 }
 
 // --------------------------------------------------------------------------- settings

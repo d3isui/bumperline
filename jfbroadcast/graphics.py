@@ -801,7 +801,14 @@ class GuideRenderer:
             cf = D.get(70 * s, True, clock)
             short = branding.short()
             line = f"P100  {short.upper()[:18]}  100  {dt.strftime('%a %d %b')}  {dt.strftime('%H:%M:%S')}"
-            td.text((30 * s, 12 * s), line, font=F.get(26 * s, False, line), fill=c["text"])
+            lf = F.get(26 * s, False, line)
+            for size in (26, 23, 20, 17):                  # it stops before the Now On box
+                lf = F.get(size * s, False, line)
+                if text_w(td, line, lf) <= 470 * s:
+                    break
+            else:
+                line = line[:line.rindex("  ")]            # still too wide (a long station name): without the seconds
+            td.text((30 * s, 12 * s), line, font=lf, fill=c["text"])
             big = F.get(44 * s, True, short)
             bw = int(text_w(td, short.upper(), big)) + 4
             tmp = Image.new("RGBA", (bw, int(50 * s)), (0, 0, 0, 0))
@@ -965,6 +972,15 @@ class GuideRenderer:
         if x1 - x0 < 120 * s or y1 - y0 < 80 * s:
             return
         panel(d, (x0, y0, x1, y1), T, s, img=head)
+        through = (T.spec.get("banner") or {}).get("through") or 0
+        if through and T.cell != "glass" and themes.banner_layer(T, self.W, self.top_h) is not None:
+            # the theme's own header picture shows through the box (as much as the theme says)
+            bx0, by0, bx1, by1 = (int(round(v)) for v in (x0, y0, x1, y1))
+            lw = max(2, int(3 * s))
+            m = Image.new("L", (bx1 - bx0, by1 - by0), 0)
+            ImageDraw.Draw(m).rounded_rectangle((lw, lw, bx1 - bx0 - lw - 1, by1 - by0 - lw - 1),
+                                                radius=max(0, int(T.radius * s) - lw), fill=round(255 * through / 100))
+            head.paste(self._header_bg().crop((bx0, by0, bx1, by1)), (bx0, by0), m)
         pad = 22 * s
         neon = T.cell == "glass" or T.glow            # glowing badge and progress bar
         shine = T.finish in ("sheen", "foil", "glass")  # a glassy highlight on them

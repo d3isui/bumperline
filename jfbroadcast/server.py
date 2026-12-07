@@ -895,10 +895,52 @@ class Handler(BaseHTTPRequestHandler):
         if m and method == "GET":
             return self.theme_preview(m.group(1), m.group(2), qs)
         m = re.fullmatch(r"themes/([a-z0-9_-]+)/spec", path)
-        if m and method == "GET":       # a theme in the builder's format (built-in ones as a starting point)
-            if m.group(1) in themes.CUSTOM:
+        if m and method == "GET":       # a theme in the builder's format (built-in ones as a starting point, or with
+            if m.group(1) in themes.CUSTOM:                # ?edit=1 to change the built-in one itself)
                 return self.json(themes.CUSTOM[m.group(1)])
-            return self.json(themes.builtin_spec(m.group(1)))
+            return self.json(themes.builtin_spec(m.group(1), original=qs.get("original") == "1", edit=qs.get("edit") == "1"))
+        if path == "themes/banner" and method == "POST":       # a picture for the guide's header (theme builder)
+            if len(self.body()) > 40 * 1024 * 1024:
+                return self.error(400, "Pick a picture smaller than 40 MB")
+            try:
+                return self.json(themes.save_banner(self.body()))
+            except Exception as e:
+                return self.error(400, f"That doesn't look like an image ({e})")
+        m = re.fullmatch(r"themes/banner/([a-f0-9]{16}\.(?:jpg|png))", path)
+        if m and method == "GET":
+            f = themes.banner_path(m.group(1))
+            if not f:
+                return self.error(404, "no such picture")
+            return self.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg",
+                             {"Cache-Control": "max-age=86400"})
+        m = re.fullmatch(r"themes/([a-z0-9_-]+)/export", path)
+        if m and method == "GET":       # a theme as a file to share or keep
+            from . import themeshare
+            try:
+                doc = themeshare.export(m.group(1), __version__)
+            except themeshare.ShareError as e:
+                return self.error(404, str(e))
+            return self.send(200, json.dumps(doc, indent=1), "application/json", {
+                "Content-Disposition": f'attachment; filename="{themeshare.file_name(doc)}"', "Cache-Control": "no-store"})
+        if path == "themes/import" and method == "POST":
+            from . import themeshare
+            try:
+                if len(self.body()) > 24 * 1024 * 1024:
+                    raise themeshare.ShareError("That isn't a Bumperline theme file.")
+                spec = themeshare.import_theme(store, self.body())
+            except themeshare.ShareError as e:
+                return self.error(400, str(e))
+            log.info("imported the theme %s from a file", spec["name"])
+            return self.json(spec)
+        m = re.fullmatch(r"themes/([a-z0-9_-]+)/(hide|show|reset)", path)
+        if m and method == "POST":      # built-in themes: out of the lists / back in / back to how they came
+            if m.group(1) not in themes.THEMES:
+                return self.error(404, "not a built-in theme")
+            if m.group(2) == "reset":
+                store.reset_theme(m.group(1))
+            else:
+                store.hide_theme(m.group(1), m.group(2) == "hide")
+            return self.json({"ok": True})
         m = re.fullmatch(r"themes/preview/(guide|slate)\.jpg", path)
         if m and method == "POST":      # live preview of an unsaved theme from the builder
             return self.theme_preview(None, m.group(1), qs, themes.normalize(self.body_json()))

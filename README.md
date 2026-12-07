@@ -72,7 +72,7 @@ ffmpeg that already comes with Jellyfin.
 - A channel lock with kids channels that stay watchable.
 
 **🎨 Make it yours**
-- 19 station themes, from Retro Cable to Synthwave to Newsroom and Saturday Morning, plus a theme builder.
+- 28 station themes, from Retro Cable to Synthwave to Street Mural and Vapor Plaza, plus a theme builder (your own header picture, import and export).
 - 29 bundled fonts, or bring your own.
 - Rebrand the whole station with your own name and logos, all the way into the TV app.
 - Share channels as a file: export one, and anyone can import it (YouTube channels work on any server).
@@ -108,7 +108,7 @@ ffmpeg that already comes with Jellyfin.
 <img src="docs/screenshots/themes-desktop.jpg" alt="Desktop '01 and Desktop '09" width="860"><br>
 <img src="docs/screenshots/theme-horizon2040.jpg" alt="Horizon 2040" width="860"><br>
 <img src="docs/screenshots/theme-expedition94.jpg" alt="Planet Expedition '94" width="860"><br>
-<sub><b>Themes</b>: the same guide in 18 of the 23 built-in looks. Or build your own.</sub></p>
+<sub><b>Themes</b>: the same guide in 18 of the 28 built-in looks. Or build your own.</sub></p>
 
 **Admin page**
 

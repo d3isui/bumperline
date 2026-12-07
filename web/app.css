@@ -513,3 +513,14 @@ body.adv-on #view .advmore, body.adv-on #view .advfoot { display: none; }
 .pointat { animation: pointat 2.4s var(--ease); border-radius: 10px; }
 @keyframes pointat { 0%, 60% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .advtoggle, .advtoggle .sw, .advtoggle .sw::after, .advmore { transition: none; } .pointat { animation: none; outline: 3px solid var(--accent); } }
+/* theme gallery: actions, hidden themes, the builder's header picture */
+.themeacts { flex-wrap: wrap; }
+.themeacts .btn.small { padding: 4px 9px; min-width: 32px; justify-content: center; }
+.themeacts .btn.small .ic { width: 15px; height: 15px; }
+.hiddenthemes { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.hiddenthemes summary { cursor: pointer; color: var(--muted); font-weight: 600; font-size: 14px; min-height: 32px; display: flex; align-items: center; gap: 6px; }
+.hiddenthemes summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.hiddentheme { display: inline-flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+.hiddentheme .sw { display: flex; width: 64px; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid #0003; }
+.hiddentheme .sw i { flex: 1; }
+.bannerthumb { width: 240px; max-width: 100%; aspect-ratio: 1280 / 300; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--input); }

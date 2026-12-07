@@ -330,7 +330,11 @@ class Store:
         self._channels = []
         self._bumpers = []
         self._themes = []
+        self._theme_overrides = {}       # built-in themes as edited here
+        self._themes_hidden = []         # built-in themes taken out of the lists
+        themes.BANNER_DIR = self.data_dir / "themes"
         self.load()
+        themes.prune_banners()
 
     # ---------- persistence ----------
     def load(self):
@@ -365,8 +369,13 @@ class Store:
                 for t in raw.get("themes", []):
                     if t.get("base") == "barnes":
                         t["base"] = "classic"
-                self._themes = [themes.normalize(t, t.get("id")) for t in raw.get("themes", []) if t.get("id")]
+                self._themes = [themes.normalize(t, t.get("id")) for t in raw.get("themes", [])
+                                if t.get("id") and t.get("id") not in themes.THEMES]
                 themes.set_custom(self._themes)
+                self._theme_overrides = {k: themes.normalize(v, k) for k, v in (raw.get("theme_overrides") or {}).items()
+                                         if k in themes.THEMES and isinstance(v, dict)}
+                self._themes_hidden = [k for k in raw.get("themes_hidden") or [] if k in themes.THEMES]
+                themes.set_builtin(self._theme_overrides, self._themes_hidden)
                 if "bumpers" in raw:
                     self._bumpers = [self._norm_bumper(b) for b in raw["bumpers"]]
                 else:
@@ -416,7 +425,9 @@ class Store:
     def save(self):
         with self.lock:
             _atomic_write(self.path, json.dumps({"settings": self._settings, "channels": self._channels,
-                                                 "bumpers": self._bumpers, "themes": self._themes}, indent=2))
+                                                 "bumpers": self._bumpers, "themes": self._themes,
+                                                 "theme_overrides": self._theme_overrides,
+                                                 "themes_hidden": self._themes_hidden}, indent=2))
 
     # ---------- custom themes (theme builder) ----------
     def custom_themes(self):
@@ -424,16 +435,43 @@ class Store:
             return copy.deepcopy(self._themes)
 
     def save_theme(self, data):
+        """Save a theme from the builder: one of yours (new or changed), or a built-in one as edited here."""
         with self.lock:
-            tid = data.get("id") if any(t["id"] == data.get("id") for t in self._themes) else "my-" + uuid.uuid4().hex[:8]
-            spec = themes.normalize(data, tid)
-            self._themes = [t for t in self._themes if t["id"] != tid] + [spec]
-            themes.set_custom(self._themes)
+            if data.get("id") in themes.THEMES:
+                tid = data["id"]
+                spec = themes.normalize(dict(data, base=tid), tid)
+                self._theme_overrides[tid] = spec
+                themes.set_builtin(self._theme_overrides, self._themes_hidden)
+            else:
+                tid = data.get("id") if any(t["id"] == data.get("id") for t in self._themes) else "my-" + uuid.uuid4().hex[:8]
+                spec = themes.normalize(data, tid)
+                self._themes = [t for t in self._themes if t["id"] != tid] + [spec]
+                themes.set_custom(self._themes)
             self.save()
+            themes.prune_banners()
             return copy.deepcopy(spec)
+
+    def reset_theme(self, tid):
+        """A built-in theme back to how it came."""
+        with self.lock:
+            if self._theme_overrides.pop(tid, None) is not None:
+                themes.set_builtin(self._theme_overrides, self._themes_hidden)
+                self.save()
+                themes.prune_banners()
+
+    def hide_theme(self, tid, hidden=True):
+        """Take a built-in theme out of the lists (or put it back). One that's in use keeps working."""
+        with self.lock:
+            if tid not in themes.THEMES:
+                return
+            self._themes_hidden = [k for k in self._themes_hidden if k != tid] + ([tid] if hidden else [])
+            themes.set_builtin(self._theme_overrides, self._themes_hidden)
+            self.save()
 
     def delete_theme(self, tid):
         with self.lock:
+            if tid in themes.THEMES:
+                return self.reset_theme(tid)
             self._themes = [t for t in self._themes if t["id"] != tid]
             themes.set_custom(self._themes)
             # anything that used it falls back to the station theme / default
@@ -443,6 +481,7 @@ class Store:
                 if c.get("theme") == tid:
                     c["theme"] = ""
             self.save()
+            themes.prune_banners()
 
     # ---------- settings ----------
     @property

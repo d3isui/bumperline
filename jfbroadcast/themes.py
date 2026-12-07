@@ -1,10 +1,13 @@
 """Station themes: one palette + font set + decoration style applied to the guide channel, the on-air slates
 (Up Next / Programming will resume), the admin page, the TV page and the phone remote."""
 import hashlib
+import io
 import json
 import math
+import os
 import random
 import re
+import time
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -285,6 +288,63 @@ THEMES = {
               "timebar": "#0d2442", "timebar_text": "#e6f3ff", "spot_bg": "#0f3461", "spot_border": "#a5d8ff", "track": "#174172"},
         "cell": "gloss", "radius": 6, "gap": 4, "deco": "glassdesk",
     },
+    "mural": {
+        "name": "Street Mural", "desc": "Spray-paint psychedelia: a midnight wall wrapped in rainbow echo lines, with teal, "
+                                        "violet and hot-pink boxes outlined in ink.",
+        "fonts": {"ui": "fredoka", "display": "luckiest", "guide": "fredoka", "guide_display": "luckiest", "clock": "luckiest"},
+        "c": {"bg": "#120f2b", "head1": "#2a2168", "head2": "#141033", "panel": "#1a1640", "panel2": "#262060", "line": "#41388c",
+              "input": "#0d0b22", "page": "#0f0c26", "text": "#ffffff", "muted": "#b8f1ee", "accent": "#ffe14d", "accent2": "#ff4fa3",
+              "on_accent": "#1a1033", "now": "#ffe14d", "chan": "#0d7f88", "chan_text": "#ffffff", "num": "#ffe14d",
+              "cells": ["#12a3a8", "#7a3fd1", "#e8457e", "#f08a24"], "filler": "#2b2470", "cell_border": "#0b0920",
+              "cell_text": "#ffffff", "timebar": "#ff4fa3", "timebar_text": "#ffffff", "spot_bg": "#17123a",
+              "spot_border": "#41e0d0", "track": "#2c2566"},
+        "cell": "chunky", "radius": 12, "gap": 5, "deco": "mural",
+    },
+    "street": {
+        "name": "Rooftop Radio", "desc": "Cel-shaded street style: a hot orange wall of stripes, heavy black blocks with "
+                                         "jagged white outlines, and lime and yellow hits.",
+        "fonts": {"ui": "rubik", "display": "bungee", "guide": "rubik", "guide_display": "bungee", "clock": "bungee"},
+        "c": {"bg": "#c9341b", "head1": "#ee4d22", "head2": "#c9341b", "panel": "#1a1614", "panel2": "#2b2420", "line": "#4d423a",
+              "input": "#0f0d0c", "page": "#b92e16", "text": "#ffffff", "muted": "#ffd9c8", "accent": "#b6f03a", "accent2": "#f7d51d",
+              "on_accent": "#141210", "now": "#ffffff", "chan": "#141210", "chan_text": "#f7d51d", "num": "#b6f03a",
+              "cells": ["#1b1816", "#2a2420"], "filler": "#8f2412", "cell_border": "#ffffff", "cell_text": "#ffffff",
+              "timebar": "#141210", "timebar_text": "#b6f03a", "spot_bg": "#141210", "spot_border": "#ffffff", "track": "#3d3631"},
+        "cell": "chunky", "radius": 3, "gap": 6, "deco": "street", "upper": True,
+    },
+    "cyberdeck": {
+        "name": "Cyberdeck", "desc": "Inked cyberpunk: a hot magenta sky, violet hardware with cables hanging in, and "
+                                     "acid-yellow readouts.",
+        "fonts": {"ui": "rajdhani", "display": "orbitron", "guide": "rajdhani", "guide_display": "orbitron", "clock": "sharetech"},
+        "c": {"bg": "#1d1552", "head1": "#ff3aa0", "head2": "#e01f84", "panel": "#2b2180", "panel2": "#3a2ea6", "line": "#5a4fd6",
+              "input": "#1a1250", "page": "#1c1450", "text": "#ffffff", "muted": "#d5ceff", "accent": "#fff35c", "accent2": "#ff3aa0",
+              "on_accent": "#17103c", "now": "#fff35c", "chan": "#17103c", "chan_text": "#fff35c", "num": "#fff35c",
+              "cells": ["#4a3fc0", "#3b2f9e"], "filler": "#6a2a96", "cell_border": "#17103c", "cell_text": "#ffffff",
+              "timebar": "#fff35c", "timebar_text": "#17103c", "spot_bg": "#2b2180", "spot_border": "#17103c", "track": "#17103c"},
+        "cell": "cut", "radius": 8, "gap": 4, "deco": "cyberdeck", "upper": True,
+    },
+    "vapor": {
+        "name": "Vapor Plaza", "desc": "Vaporwave: a pastel sky, a slatted sun behind the clock, palm trees and a teal grid "
+                                       "floor, with soft pink and aqua boxes.",
+        "fonts": {"ui": "outfit", "display": "playfair", "guide": "outfit", "guide_display": "playfair", "clock": "playfair"},
+        "c": {"bg": "#f3c4e4", "head1": "#a98bea", "head2": "#ffa9d6", "panel": "#ffffff", "panel2": "#f7e6ff", "line": "#d9b8f0",
+              "input": "#ffffff", "page": "#fbe9f7", "text": "#3a1d6e", "muted": "#6f4fa8", "accent": "#ff5fb2", "accent2": "#19b8c2",
+              "on_accent": "#ffffff", "now": "#ff3d9a", "chan": "#ff8fc7", "chan_text": "#ffffff", "num": "#ffffff",
+              "cells": ["#9be7e4", "#cdbcf8", "#ffd3ea"], "filler": "#f0d9ff", "cell_border": "#ffffff", "cell_text": "#3a1d6e",
+              "timebar": "#2fbfc7", "timebar_text": "#ffffff", "spot_bg": "#fff5fb", "spot_border": "#ff8fc7", "track": "#ead4f5",
+              "brand": "#4b2a8f"},
+        "cell": "bevel", "radius": 0, "gap": 4, "deco": "vapor", "light": True,
+    },
+    "dither": {
+        "name": "Tracker", "desc": "A terminal after midnight: near-black, steel-blue gradients made of dots, a drift of "
+                                   "dim characters and monospace everything.",
+        "fonts": {"ui": "sharetech", "display": "sharetech", "guide": "sharetech", "guide_display": "vt323", "clock": "vt323"},
+        "c": {"bg": "#16181b", "head1": "#1d2024", "head2": "#16181b", "panel": "#1c1f23", "panel2": "#262a30", "line": "#3a4049",
+              "input": "#121416", "page": "#17191c", "text": "#d8dee6", "muted": "#8a94a1", "accent": "#8fbdea", "accent2": "#e2c58f",
+              "on_accent": "#101214", "now": "#e2c58f", "chan": "#1c1f23", "chan_text": "#d8dee6", "num": "#8fbdea",
+              "cells": ["#22262b", "#1d2125"], "filler": "#191c1f", "cell_border": "#4a515b", "cell_text": "#d8dee6",
+              "timebar": "#262a30", "timebar_text": "#8fbdea", "spot_bg": "#1a1d20", "spot_border": "#5a626d", "track": "#2c3138"},
+        "cell": "outline", "radius": 0, "gap": 3, "deco": "dither",
+    },
 }
 
 # How each built-in theme is finished: "sheen" (modern: lit from above, glossy time bar, lit edges), "foil" (a metallic
@@ -295,7 +355,9 @@ FINISH = {"classic": ("sheen", True), "retro_cable": ("flat", False), "groovy70s
           "tokyo": ("matte", True), "aero": ("sheen", True), "phosphor": ("flat", False), "atomic": ("matte", True),
           "arcade": ("flat", False), "streamline": ("sheen", True), "newsroom": ("sheen", True), "saturday": ("matte", False),
           "newsprint": ("flat", False), "diner": ("sheen", True), "desktop95": ("flat", False), "desktop01": ("sheen", True),
-          "desktop09": ("sheen", True), "horizon2040": ("glass", True), "expedition94": ("matte", False)}
+          "desktop09": ("sheen", True), "horizon2040": ("glass", True), "expedition94": ("matte", False),
+          "mural": ("matte", False), "street": ("flat", False), "cyberdeck": ("matte", False), "vapor": ("sheen", True),
+          "dither": ("flat", False)}
 FINISHES = ["sheen", "foil", "matte", "flat"]
 
 GENRE_COLORS = [  # Japanese-EPG style genre tints (tokyo theme)
@@ -324,6 +386,12 @@ def mix(a, b, t):
 # ------------------------------------------------------------------ custom themes (theme builder)
 
 CUSTOM = {}          # id -> normalized spec, loaded from config.json by the Store
+OVERRIDES = {}       # a built-in theme's id -> its edited version (same format; "Back to the original" removes it)
+HIDDEN = set()       # built-in themes taken out of the lists (one that's in use keeps working)
+BANNER_DIR = None    # data/themes: pictures uploaded for the guide's header (set by the Store)
+BANNER_FITS = ("cover", "stretch", "tile")
+BANNER_NAME = re.compile(r"[a-f0-9]{16}\.(?:jpg|png)")
+BANNER_MAX = (2560, 1440)
 COLOR_KEYS = ["bg", "head1", "head2", "page", "panel", "panel2", "line", "input", "text", "muted", "accent", "accent2",
               "on_accent", "now", "chan", "chan_text", "num", "filler", "cell_border", "cell_text", "timebar",
               "timebar_text", "spot_bg", "spot_border", "track"]
@@ -360,13 +428,21 @@ def normalize(data, tid=None):
     f_in = data.get("fonts") or {}
     fonts = {r: (f_in.get(r) if fontlib.get(f_in.get(r) or "") else base["fonts"].get(r, "system")) for r in FONT_ROLES}
 
-    def num(k, lo, hi, d):
+    def num(k, lo, hi, d, src=None):
         try:
-            return int(max(lo, min(hi, float(data.get(k, d)))))
+            return int(max(lo, min(hi, float((data if src is None else src).get(k, d)))))
         except (TypeError, ValueError):
             return d
+    b_in = data.get("banner") if isinstance(data.get("banner"), dict) else {}
+    banner = {"file": b_in.get("file") if BANNER_NAME.fullmatch(str(b_in.get("file") or "")) else "",
+              "fit": b_in.get("fit") if b_in.get("fit") in BANNER_FITS else "cover",
+              "x": num("x", 0, 100, 50, b_in), "y": num("y", 0, 100, 50, b_in),
+              "dim": num("dim", 0, 90, 30, b_in), "blur": num("blur", 0, 30, 0, b_in),
+              "through": num("through", 0, 85, 0, b_in)}
+    builtin = bool(tid) and tid in THEMES            # an edited built-in theme keeps its id, name badge and page look
     return {
-        "id": tid or data.get("id") or "", "base": base_id, "custom": True,
+        "id": tid or data.get("id") or "", "base": tid if builtin else base_id, "custom": True, "builtin": builtin,
+        "banner": banner, "timebar_gloss": bool(data.get("timebar_gloss")),
         "name": (str(data.get("name") or "My theme").strip()[:40]) or "My theme",
         "desc": str(data.get("desc") or "").strip()[:160],
         "fonts": fonts, "c": c,
@@ -376,23 +452,26 @@ def normalize(data, tid=None):
         "body": "scanlines" if data.get("body") == "scanlines" else "",
         "glow": bool(data.get("glow")), "upper": bool(data.get("upper")), "light": bool(data.get("light")),
         "genre_colors": bool(data.get("genre_colors")),
-        "finish": data.get("finish") if data.get("finish") in FINISHES else FINISH.get(base_id, ("sheen", True))[0],
+        "finish": data.get("finish") if data.get("finish") in FINISHES + ["glass"] else FINISH.get(base_id, ("sheen", True))[0],
         "shadow": bool(data.get("shadow", FINISH.get(base_id, ("sheen", True))[1])),
         "page_style": data.get("page_style") if data.get("page_style") in PAGE_STYLES else "soft",
         "page_pattern": data.get("page_pattern") if data.get("page_pattern") in PAGE_PATTERNS else "none",
     }
 
 
-def builtin_spec(tid):
-    """A built-in theme in the builder's format (to start a new theme from)."""
-    b = THEMES.get(tid) or THEMES[DEFAULT_THEME]
-    d = {k: b.get(k) for k in ("cell", "radius", "gap", "deco", "body", "glow", "upper", "light", "genre_colors")}
+def builtin_spec(tid, original=False, edit=False):
+    """A built-in theme in the builder's format: to start a new theme from (named "... (copy)"), or, with edit, to
+    change the built-in one itself (its edited version if it has one, unless original)."""
+    tid = tid if tid in THEMES else DEFAULT_THEME
+    if edit and not original and tid in OVERRIDES:
+        return dict(OVERRIDES[tid])
+    b = THEMES[tid]
+    d = {k: b.get(k) for k in ("cell", "radius", "gap", "deco", "body", "glow", "upper", "light", "genre_colors",
+                               "timebar_gloss")}
     d["finish"], d["shadow"] = FINISH.get(tid, ("sheen", True))
-    if d["finish"] == "glass":
-        d["finish"] = "sheen"
-    d.update(base=tid if tid in THEMES else DEFAULT_THEME, name=b["name"] + " (copy)", desc=b["desc"],
+    d.update(base=tid, name=b["name"] + ("" if edit else " (copy)"), desc=b["desc"],
              fonts=dict(b["fonts"]), c=dict(b["c"], page=b["c"].get("page", b["c"]["bg"])))
-    return normalize(d)
+    return normalize(d, tid if edit else None)
 
 
 def set_custom(specs):
@@ -400,6 +479,112 @@ def set_custom(specs):
     for sp in specs or []:
         if sp.get("id"):
             CUSTOM[sp["id"]] = sp
+
+
+def set_builtin(overrides, hidden):
+    OVERRIDES.clear()
+    OVERRIDES.update({k: v for k, v in (overrides or {}).items() if k in THEMES})
+    HIDDEN.clear()
+    HIDDEN.update(k for k in hidden or [] if k in THEMES)
+
+
+def banner_files():
+    """The header pictures any theme uses."""
+    return {(sp.get("banner") or {}).get("file") for sp in list(CUSTOM.values()) + list(OVERRIDES.values())} - {"", None}
+
+
+def save_banner(data):
+    """Store an uploaded header picture (any common format; one with see-through parts stays a PNG and is laid over
+    the header's colours). Returns {"file", "width", "height"}."""
+    from PIL import ImageOps
+    im = Image.open(io.BytesIO(data))
+    im.seek(0)
+    im = ImageOps.exif_transpose(im)
+    alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+    im = im.convert("RGBA" if alpha else "RGB")
+    if alpha and im.getchannel("A").getextrema()[0] >= 250:
+        alpha, im = False, im.convert("RGB")
+    im.thumbnail(BANNER_MAX, Image.LANCZOS)
+    out = io.BytesIO()
+    if alpha:
+        im.save(out, "PNG", optimize=True)
+    else:
+        im.save(out, "JPEG", quality=90, optimize=True)
+    raw = out.getvalue()
+    name = hashlib.sha1(raw).hexdigest()[:16] + (".png" if alpha else ".jpg")
+    BANNER_DIR.mkdir(parents=True, exist_ok=True)
+    f = BANNER_DIR / name
+    if not f.exists():
+        f.write_bytes(raw)
+    else:
+        os.utime(f)              # (picked again: it's fresh, so tidying up leaves it alone)
+    return {"file": name, "width": im.size[0], "height": im.size[1]}
+
+
+def banner_path(name):
+    if not BANNER_DIR or not BANNER_NAME.fullmatch(str(name or "")):
+        return None
+    f = BANNER_DIR / name
+    return f if f.is_file() else None
+
+
+def prune_banners(max_age=86400):
+    """Delete header pictures no theme uses (ones uploaded in the last day may still be in an unsaved theme)."""
+    if not BANNER_DIR or not BANNER_DIR.is_dir():
+        return
+    used = banner_files()
+    for f in BANNER_DIR.iterdir():
+        try:
+            if f.is_file() and f.name not in used and time.time() - f.stat().st_mtime > max_age:
+                f.unlink()
+        except OSError:
+            pass
+
+
+_BANNER_CACHE = {}
+
+
+def banner_layer(T, W, H):
+    """The theme's own header picture, sized for a W x H header (RGBA), or None."""
+    b = T.spec.get("banner") or {}
+    f = banner_path(b.get("file"))
+    if not f:
+        return None
+    key = (str(f), f.stat().st_mtime_ns, W, H, b.get("fit"), b.get("x"), b.get("y"), b.get("dim"), b.get("blur"), T.c["head2"])
+    hit = _BANNER_CACHE.get(key)
+    if hit is not None:
+        return hit
+    try:
+        with Image.open(f) as im:
+            im = im.convert("RGBA")
+    except Exception:
+        return None
+    fit, fx, fy = b.get("fit") or "cover", (b.get("x", 50)) / 100, (b.get("y", 50)) / 100
+    if fit == "stretch":
+        pic = im.resize((W, H), Image.LANCZOS)
+    elif fit == "tile":
+        th = H if im.size[1] > H else im.size[1]
+        tile = im.resize((max(1, round(im.size[0] * th / im.size[1])), th), Image.LANCZOS) if th != im.size[1] else im
+        pic = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        for y in range(0, H, tile.size[1]):
+            for x in range(0, W, tile.size[0]):
+                pic.paste(tile, (x, y))
+    else:                                           # cover: fill the header, cropping what doesn't fit
+        k = max(W / im.size[0], H / im.size[1])
+        big = im.resize((max(W, round(im.size[0] * k)), max(H, round(im.size[1] * k))), Image.LANCZOS)
+        x0, y0 = round((big.size[0] - W) * fx), round((big.size[1] - H) * fy)
+        pic = big.crop((x0, y0, x0 + W, y0 + H))
+    if b.get("blur"):
+        pic = pic.filter(ImageFilter.GaussianBlur(b["blur"] * H / 300))
+    dim = int(b.get("dim") or 0)
+    if dim:                                         # toward the header's own colour, so the clock stays readable
+        veil = Image.new("RGBA", (W, H), T.c["head2"] + (round(255 * dim / 100),))
+        veil.putalpha(Image.eval(pic.getchannel("A"), lambda a: a * dim // 100))
+        pic = Image.alpha_composite(pic, veil)
+    if len(_BANNER_CACHE) >= 6:
+        _BANNER_CACHE.pop(next(iter(_BANNER_CACHE)))
+    _BANNER_CACHE[key] = pic
+    return pic
 
 
 class Theme:
@@ -410,7 +595,7 @@ class Theme:
             self.id = spec.get("id") or "preview"
             self.spec = spec
         elif tid in THEMES:
-            self.id, self.spec = tid, THEMES[tid]
+            self.id, self.spec = tid, OVERRIDES.get(tid) or THEMES[tid]
         elif tid in CUSTOM:
             self.id, self.spec = tid, CUSTOM[tid]
         else:
@@ -453,9 +638,16 @@ def get(tid):
 
 
 def public_list():
-    return [{"id": k, "name": v["name"], "desc": v["desc"], "light": v.get("light", False), "custom": bool(v.get("custom")),
-             "swatch": [v["c"]["bg"], v["c"]["head1"], v["c"]["cells"][0], v["c"]["accent"], v["c"]["accent2"]],
-             "fonts": v["fonts"]} for k, v in list(THEMES.items()) + list(CUSTOM.items())]
+    """Every theme: the built-in ones (as edited, if they have been; "hidden" ones are still listed, and say so) and
+    your own."""
+    out = []
+    for k, v in [(k, OVERRIDES.get(k) or v) for k, v in THEMES.items()] + list(CUSTOM.items()):
+        out.append({"id": k, "name": v["name"], "desc": v["desc"], "light": v.get("light", False),
+                    "custom": k not in THEMES, "builtin": k in THEMES, "modified": k in OVERRIDES, "hidden": k in HIDDEN,
+                    "banner": bool((v.get("banner") or {}).get("file")),
+                    "swatch": [v["c"]["bg"], v["c"]["head1"], v["c"]["cells"][0], v["c"]["accent"], v["c"]["accent2"]],
+                    "fonts": v["fonts"]})
+    return out
 
 
 # ------------------------------------------------------------------ drawing helpers
@@ -481,10 +673,23 @@ def background(T, W, H, s, kind="header", gutter=None):
     guide header's gap between the logo + clock and the Now On box is, for decorations that peek out of it."""
     img = gradient(W, H, T.c["head1"], T.c["head2"]).convert("RGBA")
     img.info["gutter"] = gutter if gutter is not None else 0.34 + 13 * s / max(1, W)
+    if kind == "header":                 # the theme's own picture across the guide's header
+        pic = banner_layer(T, W, H)
+        if pic is not None:
+            img.alpha_composite(pic)
     fn = DECOS.get(T.deco)
     if fn:
         fn(img, T, s, kind)
     return img
+
+
+def _column(img, s):
+    """A guide header's logo + clock column: (x0, x1, on the left?). The rest of the header is behind the Now On box,
+    so a decoration that should be seen is drawn here (or along the header's very top and bottom edges), not
+    half-way under the box."""
+    W = img.size[0]
+    gx = img.info.get("gutter", 0.35) * W
+    return (0, gx - 13 * s, True) if gx <= W / 2 else (gx + 13 * s, W, False)
 
 
 def scanlines(img, s, alpha=40, step=3):
@@ -524,19 +729,22 @@ def _rainbow70s(img, T, s, kind):
     d = ImageDraw.Draw(L)
     cols = [(242, 177, 52), (224, 98, 42), (176, 64, 30), (110, 52, 24)]
     band = 26 * s
-    if kind == "header":        # a small rainbow rising from behind the Now On box, clear of the clock and date
-        band = 14 * s
-        cx, cy = W * img.info.get("gutter", 0.35), H * 1.05
-        r0 = H * 0.16
+    if kind == "header":        # a rainbow tucked into two opposite corners of the clock's column, clear of the clock
+        x0, x1, left = _column(img, s)
+        band = 11 * s
+        arcs = [((x0 if left else x1), H, 34 * s), ((x1 if left else x0), 0, 22 * s)]
     else:
-        cx, cy = W * 0.98, H * 1.02
-        r0 = H * 0.45
-    for i, c in enumerate(cols):
-        r = r0 + (len(cols) - i) * band
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c + (235,))
-    r = r0
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=T.c["head2"] + (255,))
+        arcs = [(W * 0.98, H * 1.02, H * 0.45)]
+    for cx, cy, r0 in arcs:
+        for i, c in enumerate(cols):
+            r = r0 + (len(cols) - i) * band
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c + (235,))
     _comp(img, L)
+    hole = _layer(img)          # the middle of each rainbow shows the header again
+    hd = ImageDraw.Draw(hole)
+    for cx, cy, r0 in arcs:
+        hd.ellipse((cx - r0, cy - r0, cx + r0, cy + r0), fill=mix(T.c["head1"], T.c["head2"], max(0.0, min(1.0, cy / H))) + (255,))
+    _comp(img, hole)
 
 
 def _circuit(img, T, s, kind):
@@ -612,19 +820,21 @@ def _memphis(img, T, s, kind):
     L = _layer(img)
     d = ImageDraw.Draw(L)
     lw = max(2, int(3 * s))
-    # big blob
-    gx = img.info.get("gutter", 0.35)
-    # header: the blob and the shapes peek out from behind the Now On box, in the gap next to the clock
-    bx, by = (W * gx - 40 * s, H * 0.5) if kind == "header" else (W * 0.78, H * 0.2)
-    d.ellipse((bx, by, bx + 170 * s, by + 170 * s), fill=pal[0] + (255,))
-    zones = [(gx - 8 * s / W, gx + 30 * s / W)] if kind == "header" else [(0.0, 1.0)]
-    for _ in range(9 if kind == "header" else 26):
-        z = zones[0]
-        x = rnd.uniform(z[0], z[1]) * W
-        y = rnd.uniform(0.05, 0.95) * H
-        c = rnd.choice(pal) + (255,)
-        kind_ = rnd.choice(("circle", "tri", "squiggle", "dots", "ring", "half"))
-        r = rnd.uniform(10, 26) * s
+    if kind == "header":        # a set of shapes around the edges of the clock's column, clear of the logo and clock
+        x0, x1, left = _column(img, s)
+        cw = x1 - x0
+        placed = [("blob", 0.02, 1.0, 62), ("tri", 0.11, 0.2, 19), ("dots", 0.07, 0.5, 0), ("ring", 0.9, 0.17, 17),
+                  ("circle", 0.93, 0.52, 10), ("half", 0.9, 1.0, 30), ("squiggle", 0.36, 0.94, 0), ("circle", 0.24, 0.07, 7)]
+        shapes = [(k, x0 + (u if left else 1 - u) * cw, v * H, r * s, pal[i % len(pal)] + (255,))
+                  for i, (k, u, v, r) in enumerate(placed)]
+    else:
+        d.ellipse((W * 0.78, H * 0.2, W * 0.78 + 170 * s, H * 0.2 + 170 * s), fill=pal[0] + (255,))
+        shapes = [(rnd.choice(("circle", "tri", "squiggle", "dots", "ring", "half")), rnd.uniform(0, 1) * W,
+                   rnd.uniform(0.05, 0.95) * H, rnd.uniform(10, 26) * s, rnd.choice(pal) + (255,)) for _ in range(26)]
+    for kind_, x, y, r, c in shapes:
+        if kind_ == "blob":
+            d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+            continue
         if kind_ == "circle":
             d.ellipse((x - r, y - r, x + r, y + r), fill=c, outline=ink, width=lw)
         elif kind_ == "ring":
@@ -632,7 +842,7 @@ def _memphis(img, T, s, kind):
         elif kind_ == "tri":
             d.polygon([(x, y - r), (x + r, y + r), (x - r, y + r)], fill=c, outline=ink, width=lw)
         elif kind_ == "squiggle":
-            _squiggle(d, x, y, 70 * s, 8 * s, ink, lw)
+            _squiggle(d, x, y, 90 * s if kind == "header" else 70 * s, 6 * s if kind == "header" else 8 * s, ink, lw)
         elif kind_ == "half":
             d.pieslice((x - r, y - r, x + r, y + r), 180, 360, fill=c, outline=ink, width=lw)
         else:
@@ -648,8 +858,11 @@ def _outrun(img, T, s, kind):
     L = _layer(img)
     d = ImageDraw.Draw(L)
     horizon = H * (0.84 if kind == "header" else 0.62)
-    cx = W * (0.4 if kind == "header" else 0.82)
-    r = (H * 0.42) if kind == "header" else H * 0.3
+    if kind == "header":        # the sun sets behind the clock, in the middle of its column (dimmed, so the clock reads)
+        x0, x1, _ = _column(img, s)
+        cx, r = (x0 + x1) / 2, min(H * 0.5, (x1 - x0) * 0.4)
+    else:
+        cx, r = W * 0.82, H * 0.3
     # sun: vertical gradient yellow -> pink, cut by horizontal gaps
     sun = gradient(int(2 * r), int(2 * r), (255, 211, 25), (255, 42, 109)).convert("RGBA")
     mask = Image.new("L", sun.size, 0)
@@ -658,6 +871,8 @@ def _outrun(img, T, s, kind):
     for i in range(7):
         y = sun.size[1] * (0.52 + i * 0.07)
         md.rectangle((0, y, sun.size[0], y + (2 + i * 1.6) * s), fill=0)
+    if kind == "header":
+        mask = mask.point(lambda a: a * 150 // 255)
     sun.putalpha(mask)
     glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
@@ -684,7 +899,7 @@ def _teletext(img, T, s, kind):
     rnd = random.Random(100)
     cw, chh = 12 * s, 9 * s
     y0 = H - 4 * chh - 10 * s
-    width = W * (0.42 if kind == "header" else 1)
+    width = 492 * s if kind == "header" else W          # (the header's Now On box starts at 520)
     x = 0
     while x < width:          # mosaic "sixel" band
         c = rnd.choice(cols)
@@ -702,8 +917,12 @@ def _tokyo(img, T, s, kind):
     d = ImageDraw.Draw(L)
     for x in range(0, W, max(4, int(8 * s))):      # fine pinstripes
         d.line((x, 0, x, H), fill=(0, 0, 0, 7))
-    cx, cy, r = (W * 0.37, H * 0.45, 70 * s) if kind == "header" else (W * 0.82, H * 0.3, 150 * s)
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=red + (40,))
+    if kind == "header":        # the red sun, whole, behind the logo and clock
+        x0, x1, _ = _column(img, s)
+        cx, cy, r = (x0 + x1) / 2, H * 0.47, H * 0.4
+    else:
+        cx, cy, r = W * 0.82, H * 0.3, 150 * s
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=red + (34 if kind == "header" else 40,))
     d.rectangle((0, H - 8 * s, W, H), fill=red + (255,))
     d.rectangle((0, H - 12 * s, W, H - 10 * s), fill=T.c["accent2"] + (255,))
     _comp(img, L)
@@ -760,21 +979,22 @@ def _starburst(img, T, s, kind):
     d = ImageDraw.Draw(L)
     mus, cor, cream = T.c["accent"], T.c["accent2"], T.c["text"]
     zone = 0.5 if kind == "header" else 1.0
-    gx = img.info.get("gutter", 0.35)
-    # orbit ellipses (header: half behind the Now On box, beside the clock)
-    cx, cy = (W * gx + 30 * s, H * 0.5) if kind == "header" else (W * 0.82, H * 0.5)
+    # orbit ellipses (header: a small atom in the top corner of the clock's column, next to the logo)
+    col0, col1, left = _column(img, s) if kind == "header" else (0, W, True)
+    cx, cy = ((col1 - 48 * s if left else col0 + 48 * s), 46 * s) if kind == "header" else (W * 0.82, H * 0.5)
+    k_ = 0.34 if kind == "header" else 1.0
     for k in range(3):
-        box = (cx - 120 * s, cy - 36 * s, cx + 120 * s, cy + 36 * s)
+        box = (cx - 120 * s * k_, cy - 36 * s * k_, cx + 120 * s * k_, cy + 36 * s * k_)
         el = Image.new("RGBA", img.size, (0, 0, 0, 0))
         ImageDraw.Draw(el).ellipse(box, outline=cream + (60,), width=max(1, int(2 * s)))
         L.alpha_composite(el.rotate(k * 60, center=(cx, cy)))
-    d.ellipse((cx - 10 * s, cy - 10 * s, cx + 10 * s, cy + 10 * s), fill=cor + (220,))
+    d.ellipse((cx - 10 * s * k_, cy - 10 * s * k_, cx + 10 * s * k_, cy + 10 * s * k_), fill=cor + (220,))
     for _ in range(12 if kind == "header" else 22):
-        if kind == "header":       # along the top and bottom edges and in the gap, clear of the logo and clock
-            x = rnd.uniform(0, W * gx)
-            y = rnd.choice((rnd.uniform(0, H * 0.09), rnd.uniform(H * 0.92, H)))
-            if rnd.random() < 0.35:
-                x, y = W * gx + rnd.uniform(-6, 6) * s, rnd.uniform(0.1, 0.9) * H
+        if kind == "header":       # along the top and bottom edges and down the outer side, clear of the logo and clock
+            x = rnd.uniform(col0 + 8 * s, col1 - 8 * s)
+            y = rnd.choice((rnd.uniform(H * 0.03, H * 0.09), rnd.uniform(H * 0.92, H * 0.98)))
+            if rnd.random() < 0.3:
+                x, y = (col0 + rnd.uniform(10, 26) * s if left else col1 - rnd.uniform(10, 26) * s), rnd.uniform(0.2, 0.85) * H
         else:
             x, y = rnd.uniform(0, W * zone), rnd.uniform(0, H)
         r = rnd.uniform(6, 20) * s
@@ -867,6 +1087,8 @@ def _halftone(img, T, s, kind):
     d = ImageDraw.Draw(L)
     step = max(8, int(16 * s))
     x0 = W * (0.36 if kind == "header" else 0.45)
+    if kind == "header" and not _column(img, s)[2]:      # (clock on the right: the dots start from the left edge)
+        x0 = 0
     for y in range(0, H + step, step):
         for x in range(int(x0), W + step, step):
             t = (x - x0) / max(1, W - x0)        # dots grow to the right
@@ -883,9 +1105,10 @@ def _halftone(img, T, s, kind):
         _star(d, cx + 3 * s, cy + 3 * s, r, ink, points=5, inner=0.45, rot=rot)
         _star(d, cx, cy, r, col + (255,), points=5, inner=0.45, rot=rot)
     # zig-zag zap
-    if kind == "header":        # down the gap between the clock and the Now On box
-        zx, zy = W * img.info.get("gutter", 0.35), H * 0.12
-        pts = [(zx + (7 * s if i % 2 else -7 * s), zy + i * H * 0.095) for i in range(9)]
+    if kind == "header":        # a zap under the clock and date
+        c0, c1, _ = _column(img, s)
+        zx, zy, n = c0 + (c1 - c0) * 0.3, H * 0.93, 11
+        pts = [(zx + i * (c1 - c0) * 0.4 / (n - 1), zy + (5 * s if i % 2 else -5 * s)) for i in range(n)]
     else:
         zx, zy = W * 0.08, H * 0.2
         pts = [(zx + i * 14 * s, zy + (10 * s if i % 2 else 0) + i * 6 * s) for i in range(9)]
@@ -941,9 +1164,12 @@ def _checker(img, T, s, kind):
     glow = _layer(img)
     g = ImageDraw.Draw(glow)
     w = max(2, int(3 * s))
-    if kind == "header":
-        _star(g, W * 0.345, H * 0.36, 26 * s, mint + (255,), points=4, inner=0.3)
-        g.ellipse((W * 0.345 - 44 * s, H * 0.36 - 44 * s, W * 0.345 + 44 * s, H * 0.36 + 44 * s), outline=pink + (255,), width=w)
+    if kind == "header":        # a neon sign in each top corner of the clock's column
+        c0, c1, _ = _column(img, s)
+        for sx, big in ((c0 + 46 * s, True), (c1 - 46 * s, False)):
+            r = (20 if big else 13) * s
+            _star(g, sx, 48 * s, r, mint + (255,), points=4, inner=0.3)
+            g.ellipse((sx - r * 1.65, 48 * s - r * 1.65, sx + r * 1.65, 48 * s + r * 1.65), outline=pink + (255,), width=w)
     else:
         g.rounded_rectangle((W * 0.80, H * 0.07, W * 0.95, H * 0.27), radius=int(20 * s), outline=pink + (255,), width=w)
         _star(g, W * 0.875, H * 0.17, 22 * s, mint + (255,), points=4, inner=0.3)
@@ -1206,7 +1432,9 @@ def _cavern(img, T, s, kind):
     for _ in range(7 if kind == "header" else 14):
         cx, cy = rnd.randrange(0, max(1, W // cell)) * cell, rnd.randrange(0, max(1, H // cell)) * cell
         w, h = cell * rnd.choice((1, 2, 3)), cell * rnd.choice((1, 1, 2))
-        d.rectangle((cx, cy, cx + w, cy + h), fill=pink + (58,), outline=pink + (150,))
+        if kind == "header":
+            w, h = min(w, cell * 2), cell
+        d.rectangle((cx, cy, cx + w, cy + h), fill=pink + (40 if kind == "header" else 58,), outline=pink + (110 if kind == "header" else 150,))
         d.rectangle((cx + w // 2 - px, cy - 1, cx + w // 2 + px, cy + 1), fill=teal + (170,))      # a door marker
     # stars
     for _ in range(int(W * H / (900 * s * s))):
@@ -1273,11 +1501,317 @@ def _cavern(img, T, s, kind):
     _comp(img, C)
 
 
+# ------------------------------------------------------------------ the 1.60 themes' decorations
+
+RAINBOW = [(255, 64, 86), (255, 138, 36), (255, 222, 60), (96, 214, 86), (40, 200, 214), (58, 110, 240), (150, 80, 220),
+           (240, 84, 170)]
+
+
+def _wobble_blob(cx, cy, rx, ry, k, seed=0, zig=0.0, n=220):
+    """A blob's outline: an ellipse scaled by k, its edge waving (and, with zig, jagged like a spray-can zigzag)."""
+    pts = []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        w = 1 + 0.07 * math.sin(3 * a + seed) + 0.045 * math.sin(5 * a + seed * 2.3)
+        if zig:
+            w += zig * (abs(((a * 9 / math.pi + seed) % 2) - 1) - 0.5)
+        pts.append((cx + math.cos(a) * rx * k * w, cy + math.sin(a) * ry * k * w))
+    return pts
+
+
+def _mural(img, T, s, kind):
+    """A spray-painted wall: a dark shape wrapped in rainbow echo lines that ripple out across the whole wall, the way
+    a mural's outline is repeated in every colour of the can. On the guide the shape holds the logo and clock."""
+    W, H = img.size
+    ink = (14, 10, 34)
+    if kind == "header":
+        x0, x1, _ = _column(img, s)
+        cx, cy, rx, ry = (x0 + x1) / 2, H * 0.5, (x1 - x0) * 0.415, H * 0.44
+    else:
+        cx, cy, rx, ry = W * 0.8, H * 0.42, H * 0.2, H * 0.2
+    band = (9 if kind == "header" else 15) * s
+    far = max(cx, W - cx) + max(cy, H - cy)
+    n = int(far / band) + 2
+    L = Image.new("RGBA", img.size, ink + (255,))
+    d = ImageDraw.Draw(L)
+    for i in range(n, 0, -1):            # from the outside in: each colour's shape covers the middle of the last one
+        k = 1 + i * band / min(rx, ry)
+        col = RAINBOW[i % len(RAINBOW)]
+        if kind != "header":
+            col = mix(col, T.c["head2"], min(0.8, max(0.0, (i - 4) / 9)))
+        d.polygon(_wobble_blob(cx, cy, rx, ry, k, 1.7, zig=0.05 / k), fill=ink + (255,))
+        d.polygon(_wobble_blob(cx, cy, rx, ry, k - 2.2 * s / min(rx, ry), 1.7, zig=0.05 / k), fill=col + (255,))
+    d.polygon(_wobble_blob(cx, cy, rx, ry, 1.0, 1.7), fill=ink + (255,))
+    inner = _wobble_blob(cx, cy, rx, ry, 1 - 4 * s / min(rx, ry), 1.7)
+    d.polygon(inner, fill=T.c["head2"] + (255,))
+    img.alpha_composite(L)
+    # the middle: a glow in the header's colours and a few spray-can stars
+    m = Image.new("L", img.size, 0)
+    ImageDraw.Draw(m).polygon(inner, fill=255)
+    core = gradient(W, H, T.c["head1"], T.c["head2"]).convert("RGBA")
+    core.putalpha(m)
+    img.alpha_composite(core)
+    rnd = random.Random(77)
+    S = _layer(img)
+    sd = ImageDraw.Draw(S)
+    for _ in range(14 if kind == "header" else 26):
+        a, q = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.55, 0.9) if kind == "header" else rnd.uniform(0.1, 0.85)
+        x, y = cx + math.cos(a) * rx * q, cy + math.sin(a) * ry * q
+        _star(sd, x, y, rnd.uniform(3, 7) * s, (255, 255, 255, rnd.randint(110, 220)), points=4, inner=0.28)
+    _comp(img, S)
+
+
+def _spike_burst(cx, cy, rx, ry, seed, spikes=22, depth=0.2):
+    """A jagged cel-shaded outline: a rounded box whose edge is a run of uneven spikes."""
+    rnd = random.Random(seed)
+    pts = []
+    for i in range(spikes * 2):
+        a = 2 * math.pi * i / (spikes * 2)
+        # a "squircle": between an ellipse and a box, so it frames a block of text
+        ca, sa = math.cos(a), math.sin(a)
+        r = 1 / (abs(ca) ** 4 + abs(sa) ** 4) ** 0.25
+        r *= 1 + (rnd.uniform(depth * 0.4, depth) if i % 2 == 0 else -rnd.uniform(0, depth * 0.25))
+        pts.append((cx + ca * rx * r, cy + sa * ry * r))
+    return pts
+
+
+def _street(img, T, s, kind):
+    """Cel-shaded street style: tonal stripes down a hot wall, a broken black bar along the top, and a black shape with
+    a jagged white outline (the kind drawn round a figure in motion) that the logo and clock sit on."""
+    W, H = img.size
+    rnd = random.Random(2002)
+    L = _layer(img)
+    d = ImageDraw.Draw(L)
+    x = 0
+    while x < W:                         # tonal stripes of uneven widths
+        w = rnd.choice((10, 16, 22, 30)) * s
+        if rnd.random() < 0.55:
+            d.rectangle((x, 0, x + w * 0.5, H), fill=(0, 0, 0, rnd.choice((18, 26, 34))))
+        x += w
+    bar = max(3, int((9 if kind == "header" else 16) * s))        # the broken bar along the top
+    x = 0
+    while x < W:
+        w = rnd.choice((180, 60, 24, 24, 110)) * s * (1 if kind == "header" else 1.6)
+        d.rectangle((x, 0, x + w - 6 * s, bar), fill=(16, 14, 14, 255))
+        x += w
+    _comp(img, L)
+    black, white, lime = (16, 14, 14), (255, 255, 255), T.c["accent"]
+    if kind == "header":
+        x0, x1, left = _column(img, s)
+        cx, cy, rx, ry = (x0 + x1) / 2, H * 0.52, (x1 - x0) * 0.365, H * 0.385
+    else:
+        left = True
+        cx, cy, rx, ry = W * 0.855, H * 0.2, H * 0.13, H * 0.13
+    B = _layer(img)
+    bd = ImageDraw.Draw(B)
+    k = 9 * s / min(rx, ry)
+    bd.polygon(_spike_burst(cx, cy, rx * (1 + k * 1.5), ry * (1 + k * 1.5), 5), fill=black + (255,))
+    bd.polygon(_spike_burst(cx, cy, rx * (1 + k), ry * (1 + k), 5), fill=white + (255,))
+    bd.polygon(_spike_burst(cx, cy, rx, ry, 5), fill=black + (255,))
+    # chevrons in the highlight colour, marching off one corner
+    ax, ay, step = (cx - rx * 1.02 if left else cx + rx * 1.02), cy + ry * 1.02, 13 * s
+    for i in range(3):
+        px, q = ax + (i * step if left else -i * step), 9 * s
+        sgn = 1 if left else -1
+        pts = [(px, ay - q), (px + sgn * q, ay), (px, ay + q), (px + sgn * q * 0.45, ay + q), (px + sgn * q * 1.45, ay),
+               (px + sgn * q * 0.45, ay - q)]
+        bd.polygon([(u + 2 * s, v + 2 * s) for u, v in pts], fill=black + (255,))
+        bd.polygon(pts, fill=lime + (255,))
+    _comp(img, B)
+
+
+def _cable(d, x0, y0, x1, y1, sag, color, width):
+    pts = []
+    for i in range(25):
+        t = i / 24
+        pts.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag * 4 * t * (1 - t)))
+    d.line(pts, fill=color, width=width, joint="curve")
+
+
+def _cyberdeck(img, T, s, kind):
+    """Inked cyberpunk hardware: cables hanging in from the top, drawn in ink over the header's colour, and a console
+    strip along the bottom with vents, ports and readout marks in the highlight colour."""
+    W, H = img.size
+    rnd = random.Random(1984)
+    ink, steel, lit = T.c["cell_border"], T.cells[0], T.c["accent"]
+    steel2 = mix(steel, (255, 255, 255), 0.22)
+    L = _layer(img)
+    d = ImageDraw.Draw(L)
+    lw = max(1, int(2 * s))
+    if kind == "header":
+        x0, x1, left = _column(img, s)
+        cw = x1 - x0
+        # cables droop into the two top corners of the clock's column, leaving the middle to the logo
+        for side in (0, 1):
+            edge = x0 if side == 0 else x1
+            for i in range(7):
+                a = edge + (rnd.uniform(-10, 60) * s if side == 0 else -rnd.uniform(-10, 60) * s)
+                b = edge + ((cw * rnd.uniform(0.16, 0.3)) if side == 0 else -(cw * rnd.uniform(0.16, 0.3)))
+                sag = rnd.uniform(0.12, 0.34) * H
+                thick = rnd.choice((3, 4, 6)) * s
+                _cable(d, a, -4 * s, b, -4 * s, sag, ink + (255,), int(thick + 2 * lw))
+                _cable(d, a, -4 * s, b, -4 * s, sag, (steel2 if i % 3 == 0 else steel) + (255,), max(1, int(thick)))
+        strip_h = 15 * s
+    else:
+        for i in range(22):
+            a = rnd.uniform(0.4, 1.0) * W
+            b = a + rnd.uniform(0.08, 0.3) * W
+            sag = rnd.uniform(0.06, 0.26) * H
+            thick = rnd.choice((4, 6, 9)) * s
+            _cable(d, a, -4 * s, b, -4 * s, sag, ink + (255,), int(thick + 2 * lw))
+            _cable(d, a, -4 * s, b, -4 * s, sag, (steel2 if i % 3 == 0 else steel) + (255,), max(1, int(thick)))
+        strip_h = 46 * s
+    # the console strip: plates, vents, ports and readout marks
+    y0 = H - strip_h
+    d.rectangle((0, y0, W, H), fill=steel + (255,))
+    d.line((0, y0, W, y0), fill=ink + (255,), width=lw + 1)
+    d.line((0, y0 + lw + 1, W, y0 + lw + 1), fill=steel2 + (255,), width=lw)
+    x = 8 * s
+    pad = strip_h * 0.24
+    while x < W:
+        kind_ = rnd.choice(("vent", "marks", "port", "plate", "marks", "cross"))
+        w = rnd.uniform(34, 90) * s * (1 if kind == "header" else 1.8)
+        if kind_ == "vent":
+            for vx in range(int(x), int(x + w), max(3, int(5 * s))):
+                d.line((vx, y0 + pad + lw, vx, H - pad), fill=ink + (255,), width=lw)
+        elif kind_ == "marks":            # a row of readout ticks, some of them lit
+            for j, vx in enumerate(range(int(x), int(x + w), max(4, int(7 * s)))):
+                d.rectangle((vx, y0 + pad + lw, vx + max(2, int(3 * s)), H - pad),
+                            fill=(lit if rnd.random() < 0.7 else ink) + (255,))
+        elif kind_ == "port":
+            r = (strip_h - 2 * pad) / 2
+            for j in range(3):
+                px = x + r + j * (2 * r + 5 * s)
+                d.ellipse((px - r, y0 + pad + lw, px + r, y0 + pad + lw + 2 * r - lw), fill=steel2 + (255,), outline=ink + (255,), width=lw)
+                d.ellipse((px - r * 0.35, y0 + pad + lw + r * 0.6, px + r * 0.35, y0 + pad + lw + r * 1.3), fill=ink + (255,))
+        elif kind_ == "cross":            # an X readout
+            q = strip_h - 2 * pad - lw
+            d.line((x, y0 + pad + lw, x + q, y0 + pad + lw + q), fill=lit + (255,), width=lw + 1)
+            d.line((x + q, y0 + pad + lw, x, y0 + pad + lw + q), fill=lit + (255,), width=lw + 1)
+            w = q + 12 * s
+        else:
+            d.rectangle((x, y0 + pad, x + w, H - pad * 0.6), fill=steel2 + (255,), outline=ink + (255,), width=lw)
+            for rx_ in (x + 4 * s, x + w - 4 * s):
+                d.ellipse((rx_ - 1.5 * s, y0 + pad + 3 * s, rx_ + 1.5 * s, y0 + pad + 6 * s), fill=ink + (255,))
+        d.line((x + w + 5 * s, y0 + lw, x + w + 5 * s, H), fill=ink + (255,), width=lw)
+        x += w + 10 * s
+    _comp(img, L)
+
+
+def _palm(d, x, y, h, color, s, flip=False):
+    """A palm tree's silhouette: a leaning trunk and a crown of drooping fronds."""
+    sgn = -1 if flip else 1
+    tw = max(2, int(h * 0.035))
+    top = (x + sgn * h * 0.18, y - h)
+    pts = [(x + sgn * h * 0.18 * (t / 12) ** 1.6, y - h * t / 12) for t in range(13)]
+    d.line(pts, fill=color, width=tw, joint="curve")
+    for a in (-170, -140, -105, -70, -35, -5, 30):
+        ang = math.radians(a if not flip else 180 - a)
+        ln = h * (0.42 if a in (-105, -70) else 0.5)
+        frond = []
+        for t in range(9):
+            q = t / 8
+            frond.append((top[0] + math.cos(ang) * ln * q, top[1] + math.sin(ang) * ln * q + ln * 0.55 * q * q))
+        d.line(frond, fill=color, width=max(1, int(tw * 0.8)), joint="curve")
+        for (fx, fy) in frond[2::2]:        # leaflets hanging from the frond
+            d.line((fx, fy, fx + math.cos(ang) * ln * 0.05, fy + ln * 0.2), fill=color, width=max(1, int(tw * 0.5)))
+
+
+def _vapor(img, T, s, kind):
+    """Vaporwave: a pastel sky, a slatted sun going down behind the clock, palm trees and a grid floor running to the
+    horizon in the two highlight colours."""
+    W, H = img.size
+    pink, teal = T.c["accent"], T.c["accent2"]
+    horizon = H * (0.84 if kind == "header" else 0.66)
+    if kind == "header":
+        x0, x1, _ = _column(img, s)
+        cx, r = (x0 + x1) / 2, min(H * 0.46, (x1 - x0) * 0.36)
+        cy = horizon - r * 0.55
+    else:
+        x0, x1 = 0, W
+        cx, r = W * 0.78, H * 0.24
+        cy = horizon - r * 0.5
+    sun = gradient(int(2 * r), int(2 * r), (255, 240, 150), (255, 130, 190)).convert("RGBA")
+    mask = Image.new("L", sun.size, 0)
+    md = ImageDraw.Draw(mask)
+    md.ellipse((0, 0, sun.size[0] - 1, sun.size[1] - 1), fill=235)
+    for i in range(6):
+        y = sun.size[1] * (0.56 + i * 0.075)
+        md.rectangle((0, y, sun.size[0], y + (2 + i * 1.5) * s * (1 if kind == "header" else 2)), fill=0)
+    md.rectangle((0, int(horizon - (cy - r)), sun.size[0], sun.size[1]), fill=0)
+    sun.putalpha(mask)
+    glow = _layer(img)
+    ImageDraw.Draw(glow).ellipse((cx - r * 1.3, cy - r * 1.3, cx + r * 1.3, cy + r * 1.3), fill=(255, 255, 255, 80))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(26 * s)))
+    img.alpha_composite(sun, (int(cx - r), int(cy - r)))
+    L = _layer(img)
+    d = ImageDraw.Draw(L)
+    # the floor: the second highlight colour, with lines in the first
+    d.rectangle((0, horizon, W, H), fill=mix(teal, (255, 255, 255), 0.25) + (255,))
+    for i in range(1, 8):
+        y = horizon + (H - horizon) * (i / 7) ** 1.8
+        d.line((0, y, W, y), fill=pink + (210,), width=max(1, int(2 * s)))
+    for i in range(-30, 31):
+        d.line((W / 2 + i * 26 * s, horizon, W / 2 + i * 170 * s, H), fill=pink + (190,), width=max(1, int(2 * s)))
+    d.line((0, horizon, W, horizon), fill=(255, 255, 255, 255), width=max(2, int(3 * s)))
+    # palms either side of the clock (or of the card)
+    leaf = mix(T.c["head1"], (255, 255, 255), 0.55) + (235,)
+    ph = H * (0.62 if kind == "header" else 0.5)
+    if kind == "header":
+        _palm(d, x0 + 30 * s, horizon + 2 * s, ph, leaf, s)
+        _palm(d, x1 - 30 * s, horizon + 2 * s, ph * 0.82, leaf, s, flip=True)
+    else:
+        _palm(d, W * 0.985, horizon + 2 * s, ph, leaf, s, flip=True)
+        _palm(d, W * 0.9, horizon + 2 * s, ph * 0.6, leaf, s, flip=True)
+    _comp(img, L)
+
+
+_BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+_GLYPHS = {"+": ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2)), ":": ((0, 0), (0, 2)), "=": ((0, 0), (1, 0), (2, 0), (0, 2), (1, 2), (2, 2)),
+           "*": ((0, 0), (2, 0), (1, 1), (0, 2), (2, 2)), "#": ((0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)),
+           ".": ((0, 0),), "-": ((0, 1), (1, 1), (2, 1)), "%": ((0, 0), (2, 0), (1, 1), (0, 2), (2, 2), (2, 1))}
+
+
+def _dither(img, T, s, kind):
+    """A terminal late at night: a drift of dim characters like snow, a rule under the top line, and along the bottom
+    a gradient made the old way, out of an ordered pattern of dots."""
+    W, H = img.size
+    rnd = random.Random(1989)
+    blue = T.c["accent"]
+    L = _layer(img)
+    d = ImageDraw.Draw(L)
+    px = max(1, int(round(2 * s)))
+    # the drift of characters
+    for _ in range(int(W * H / (3400 * s * s))):
+        x, y = rnd.randrange(0, W) // px * px, rnd.randrange(0, H) // px * px
+        g = _GLYPHS[rnd.choice("::..--==++**#%")]
+        a = rnd.choice((46, 60, 80, 130, 190)) if rnd.random() < 0.2 else rnd.choice((34, 46, 60))
+        for gx, gy in g:
+            d.rectangle((x + gx * px, y + gy * px, x + gx * px + px - 1, y + gy * px + px - 1), fill=blue + (a,))
+    # the dithered gradient: more dots the lower it goes, in a rolling outline like distant hills
+    bh = int(H * (0.36 if kind == "header" else 0.34))
+    cell = px * 2 if kind != "header" else px
+    cols = W // cell + 1
+    for cxi in range(cols):
+        ridge = 0.55 + 0.25 * math.sin(cxi * cell / (190 * s)) + 0.2 * math.sin(cxi * cell / (67 * s) + 1.3)
+        top = H - bh * ridge
+        for cyi in range(int(top) // cell, H // cell + 1):
+            t = (cyi * cell - top) / max(1, H - top)             # 0 at the ridge, 1 at the bottom
+            if t * 15.5 > _BAYER[cyi % 4][cxi % 4]:
+                x, y = cxi * cell, cyi * cell
+                d.rectangle((x, y, x + cell - 1, y + cell - 1), fill=blue + (int(90 + 150 * t),))
+    # a status line's rule
+    yl = int((9 if kind == "header" else 22) * s)
+    d.line((0, yl, W, yl), fill=T.c["accent2"] + (120,), width=max(1, int(s)))
+    _comp(img, L)
+
+
 DECOS = {"stripes": _stripes, "vhs": _vhs, "rainbow70s": _rainbow70s, "circuit": _circuit, "sunburst": _sunburst,
          "memphis": _memphis, "outrun": _outrun, "teletext": _teletext, "tokyo": _tokyo, "bubbles": _bubbles,
          "crt": _crt, "starburst": _starburst, "pixel": _pixel, "aurora": _aurora, "newsdesk": _newsdesk,
          "halftone": _halftone, "newsprint": _newsprint, "checker": _checker, "titlebar": _titlebar,
-         "hillside": _hillside, "glassdesk": _glassdesk, "lightstream": _lightstream, "cavern": _cavern}
+         "hillside": _hillside, "glassdesk": _glassdesk, "lightstream": _lightstream, "cavern": _cavern,
+         "mural": _mural, "street": _street, "cyberdeck": _cyberdeck, "vapor": _vapor, "dither": _dither}
 
 
 # ------------------------------------------------------------------ programme cells
@@ -1920,7 +2454,8 @@ def css(T, ui_font=None):
 body { font-family: var(--font) !important; }
 h1, h2, .brand #station, #banner .num, .gi .n, #guide header > b, .np .ch, #power h1 { font-family: var(--font-display); }
 """
-    extra = EXTRA_CSS.get(T.id, "") if not T.spec.get("custom") else (
+    # a built-in theme (edited or not) keeps its own page look; your own themes pick a page style and pattern
+    extra = EXTRA_CSS.get(T.id, "") if not T.spec.get("custom") or T.spec.get("builtin") else (
         PAGE_STYLE_CSS.get(T.spec.get("page_style"), "") + PAGE_PATTERN_CSS.get(T.spec.get("page_pattern"), ""))
     return "\n".join([fontlib.font_face_css(), root, base, polish_css(T), extra])
 
