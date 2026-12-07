@@ -120,9 +120,10 @@ Bumperline runs in two parts: a small **launcher** that keeps the server running
 has a control panel at **http://127.0.0.1:8421/**, which opens in its own window from the **Bumperline** shortcut. It
 only opens on the computer Bumperline runs on.
 
-<p align="center"><img src="docs/screenshots/control-panel.png" alt="The control panel: Bumperline is running, a setup check, Need help? and the live log" width="760"></p>
+<p align="center"><img src="docs/screenshots/control-panel.png" alt="The control panel: Bumperline on the air with its addresses, the setup check, Updates and Need help?" width="760"></p>
 
-- **Open Bumperline**, **Watch TV**, **Restart**, **Stop** / **Start**.
+- **Open Bumperline**, **Watch TV**, **Restart**, **Stop** / **Start**, and the addresses to open it at, on this computer
+  and from other devices (click one to copy it).
 - **The setup check**: Python and its packages, ffmpeg, the data folder and free space, the internet and the clock,
   Windows Firewall, starting with Windows, recent crashes and errors, and (while the server runs) everything on the
   [Help](#getting-help) page too. Anything it can fix has a button: **Install ffmpeg**, **Install them** (missing
@@ -134,6 +135,7 @@ only opens on the computer Bumperline runs on.
   [Updates](#updates) settings. It works when the server is stopped or can't start too, so an update that fixes a
   start-up problem can still be installed. In Docker, update by pulling the new image instead.
 - **What Bumperline is doing**: what the server prints, live. **Only problems** shows just warnings and errors.
+- The setup check folds what's working away under **Working**, so problems come first.
 - **Quit Bumperline** stops everything. Closing the window doesn't: Bumperline keeps running in the background.
 
 Because the launcher is separate, the control panel works even when the server can't start, and says why:

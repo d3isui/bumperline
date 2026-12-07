@@ -733,6 +733,11 @@ class Supervisor:
                                      "text/html; charset=utf-8")
                 if url.path == "/i18n.js":
                     return self.send(200, (WEB / "i18n.js").read_bytes(), "text/javascript; charset=utf-8")
+                m = re.fullmatch(r"/fonts/(Inter-(?:Regular|Bold)\.ttf)", url.path)
+                if m:                                   # the panel's font (bundled, so it works offline)
+                    f = WEB / "fonts" / m.group(1)
+                    return self.send(200, f.read_bytes() if f.is_file() else b"", "font/ttf",
+                                     {"Cache-Control": "max-age=86400"})
                 if url.path in ("/icon.png", "/mark.png", "/name.png"):
                     p = WEB / {"/icon.png": "icon-192.png", "/mark.png": "brand/mark.png", "/name.png": "brand/name.png"}[url.path]
                     return self.send(200, p.read_bytes() if p.is_file() else b"", "image/png")
