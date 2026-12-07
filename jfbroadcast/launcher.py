@@ -153,11 +153,12 @@ def open_app_window(url):
         return False
 
 
-def make_shortcuts(data_dir):
+def make_shortcuts(data_dir, local_only=False):
     """Windows: a "Bumperline" shortcut on the desktop and in the Start menu that opens the control panel (once;
-    if they're deleted they stay deleted)."""
-    if os.name != "nt" or load_prefs(data_dir).get("shortcuts"):
-        return
+    if they're deleted they stay deleted), and one in the data folder, which start.bat opens through Explorer."""
+    if os.name != "nt":
+        return False
+    first = not load_prefs(data_dir).get("shortcuts") and not local_only
     pyw = sys.executable if sys.executable.lower().endswith("pythonw.exe") else \
         str(Path(sys.executable).with_name("pythonw.exe"))
     icon = Path(data_dir) / "bumperline.ico"
@@ -167,20 +168,45 @@ def make_shortcuts(data_dir):
     except Exception:
         icon = Path(pyw)
     q = lambda v: str(v).replace("'", "''")          # noqa: E731  (a quote inside a PowerShell '...' string)
+    extra = "" if Path(data_dir).resolve() == (ROOT / "data").resolve() else f' --data "{Path(data_dir).resolve()}"'
     ps = (
         "$w = New-Object -ComObject WScript.Shell;"
-        "foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {"
+        f"$dirs = @('{q(Path(data_dir).resolve())}');"
+        + ("$dirs += @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'));" if first else "") +
+        "foreach ($dir in $dirs) {"
         "  if (-not $dir) { continue };"
         "  $s = $w.CreateShortcut((Join-Path $dir 'Bumperline.lnk'));"
-        f"  $s.TargetPath = '{q(pyw)}'; $s.Arguments = '\"{q(ROOT / 'broadcast.py')}\" --open';"
+        f"  $s.TargetPath = '{q(pyw)}'; $s.Arguments = '\"{q(ROOT / 'broadcast.py')}\" --open{q(extra)}';"
         f"  $s.WorkingDirectory = '{q(ROOT)}'; $s.IconLocation = '{q(icon)}';"
         "  $s.Description = 'Bumperline control panel'; $s.Save() }")
     try:
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], capture_output=True,
                        timeout=60, creationflags=NO_WINDOW)
-        save_prefs(data_dir, shortcuts=True)
+        if first:
+            save_prefs(data_dir, shortcuts=True)
+        return (Path(data_dir) / "Bumperline.lnk").is_file()
     except Exception as e:
         log.warning("couldn't make the desktop shortcut: %s", e)
+        return False
+
+
+def detach(argv):
+    """Windows: start this launcher again on its own, away from the console window (and any job) it was started
+    from, so closing that window, or the terminal tidying up after it, doesn't take Bumperline with it."""
+    pyw = sys.executable if sys.executable.lower().endswith("pythonw.exe") else str(Path(sys.executable).with_name("pythonw.exe"))
+    if not os.path.isfile(pyw):
+        pyw = sys.executable
+    cmd = [pyw, str(ROOT / "broadcast.py")] + argv
+    env = dict(os.environ, BTV_DETACHED="1")
+    base = 0x00000008 | 0x00000200            # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    for flags in (base | 0x01000000, base):   # ... | CREATE_BREAKAWAY_FROM_JOB (refused if the job doesn't allow it)
+        try:
+            subprocess.Popen(cmd, env=env, cwd=str(ROOT), creationflags=flags, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except OSError:
+            continue
+    return False
 
 
 # ------------------------------------------------------------------------------------------------ the supervisor
@@ -198,6 +224,7 @@ class Supervisor:
         self.lock = threading.RLock()
         self.wanted = True                      # whether the server should be running
         self.quit_evt = threading.Event()
+        self.quit_reason = ""
         self.wake = threading.Event()
         self.status, self.message = "starting", "Starting…"
         self.started = 0
@@ -257,7 +284,7 @@ class Supervisor:
             cmd = [child_python(), str(ROOT / "broadcast.py")] + self.child_args + ["--port", str(self.port)]
             kw = {}
             if os.name == "nt":
-                kw["creationflags"] = NO_WINDOW
+                kw["creationflags"] = NO_WINDOW | 0x00000200       # + CREATE_NEW_PROCESS_GROUP: no console Ctrl events
             elif sys.platform.startswith("linux"):
                 kw["preexec_fn"] = _die_with_parent
             self.note(f"starting the server on port {self.port}")
@@ -364,9 +391,11 @@ class Supervisor:
                 self.note(self.message)
                 self.retry_at = time.time() + wait
         except KeyboardInterrupt:
+            self.quit_reason = self.quit_reason or "Ctrl+C"
             self.quit_evt.set()
         finally:
             self.wanted = False
+            self.note(f"launcher stopping ({self.quit_reason or 'the server shut down'})")
             self.stop_child("shutting down")
             if self.httpd:
                 threading.Thread(target=self.httpd.shutdown, daemon=True).start()
@@ -393,10 +422,12 @@ class Supervisor:
             self.start_child()
         elif act == "quit":
             self.wanted = False
+            self.quit_reason = "Quit in the control panel"
             self.quit_evt.set()
         elif act == "handover":                      # the startup task has its own launcher now
             self.note("handing over to the copy that starts with Windows")
             self.wanted = False
+            self.quit_reason = "handed over to the startup task"
             self.quit_evt.set()
         elif act == "port":
             try:
@@ -686,7 +717,14 @@ def main(args, child_args):
     prefs = load_prefs(data_dir)
     port = args.port or int(prefs.get("port") or 8420)
     panel_port = args.panel_port or int(os.environ.get("BUMPERLINE_PANEL_PORT") or 0) or port + 1
-    interactive = bool(sys.stdout) and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    if getattr(args, "make_shortcuts", False):        # start.bat: make the shortcut it then opens through Explorer
+        return 0 if make_shortcuts(data_dir, local_only=False) else 1
+    # the control-panel window (shortcut, start.bat) is the GUI: never tied to a console, even if one is around
+    interactive = not args.open and bool(sys.stdout) and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    if args.open and os.name == "nt" and not os.environ.get("BTV_DETACHED") and not other_panel(panel_port):
+        argv = [a for a in sys.argv[1:]]
+        if detach(argv):
+            return 0
     if args.open or interactive:
         other = other_panel(panel_port)
         if other:                                   # already running: show that one instead of starting another
@@ -697,7 +735,18 @@ def main(args, child_args):
                 print(f"Bumperline is already running (control panel: {url}, admin page: http://localhost:{other.get('port')}/).")
             return 0
     sup = Supervisor(child_args, data_dir, port, panel_port, interactive, args.open)
-    for sig in ("SIGTERM", "SIGBREAK"):
-        if hasattr(__import__("signal"), sig):
-            __import__("signal").signal(getattr(__import__("signal"), sig), lambda *_: sup.quit_evt.set())
+    sup.note(f"launcher {__version__} started ({'control panel window' if args.open else 'console' if interactive else 'in the background'}"
+             f"{', detached' if os.environ.get('BTV_DETACHED') else ''}; pid {os.getpid()})")
+    import signal
+
+    def stop(signum, _frame):
+        sup.quit_reason = f"signal {signal.Signals(signum).name}"
+        sup.quit_evt.set()
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, stop)
+    if os.name == "nt":
+        # a console closing (CTRL_CLOSE / Ctrl+Break) only stops a launcher someone runs in that console
+        for name in ("SIGBREAK", "SIGINT"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), stop if interactive else signal.SIG_IGN)
     return sup.run()

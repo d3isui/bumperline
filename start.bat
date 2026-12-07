@@ -74,12 +74,23 @@ if not exist ".venv\Scripts\pythonw.exe" (
   ".venv\Scripts\python.exe" broadcast.py --open !ARGS!
   goto :eof
 )
-start "" ".venv\Scripts\pythonw.exe" broadcast.py --open !ARGS!
+rem Start it the way the desktop shortcut does - through Explorer - so it doesn't belong to this window:
+rem closing this window (or the terminal cleaning up after it) must not stop Bumperline.
+set "VIASHORTCUT="
+if not defined ARGS (
+  ".venv\Scripts\python.exe" broadcast.py --make-shortcuts >nul 2>nul
+  if exist "%~dp0data\Bumperline.lnk" set "VIASHORTCUT=1"
+)
+if defined VIASHORTCUT (
+  explorer.exe "%~dp0data\Bumperline.lnk"
+) else (
+  start "" ".venv\Scripts\pythonw.exe" broadcast.py --open !ARGS!
+)
 echo.
 echo Bumperline is starting. Its control panel opens in a moment.
 echo From now on, open it with the Bumperline shortcut on your desktop or in the Start menu.
 echo This window closes by itself.
-timeout /t 8 >nul
+timeout /t 6 >nul
 goto :eof
 
 rem ===================================================================================== helpers

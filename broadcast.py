@@ -35,6 +35,7 @@ def parse_args():
     ap.add_argument("--open", action="store_true", help="open the control panel in its own window")
     ap.add_argument("--panel-port", type=int, default=None, help="the control panel's port (the server's + 1)")
     ap.add_argument("--no-supervise", action="store_true", help="run the server directly, without the launcher")
+    ap.add_argument("--make-shortcuts", action="store_true", help=argparse.SUPPRESS)      # (start.bat)
     return ap.parse_args()
 
 
