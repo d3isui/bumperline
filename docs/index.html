@@ -45,6 +45,7 @@ p{margin:0}
 .top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:18px;padding:12px max(5vw,16px);background:#0b1020e6;backdrop-filter:blur(10px);border-bottom:1px solid #ffffff12}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:400 20px/1 var(--disp)}
 .brand img{width:44px;height:auto}
+.brand img.name{width:auto;height:21px}
 .top nav{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
 .top nav a{text-decoration:none;color:var(--mute);font-weight:600}
 .top nav a:hover{color:#fff}
@@ -53,7 +54,7 @@ p{margin:0}
 @media(max-width:600px){.panel .tip{display:none}}
 </style>
 <header class="top">
-  <a class="brand" href="#ch2"><img src="img/mark.png" alt="">Bumperline</a>
+  <a class="brand" href="#ch2"><img src="img/mark.png" alt=""><img class="name" src="img/name.png" alt="Bumperline" width="119" height="21"></a>
   <nav aria-label="Sections"><a href="#ch3">Lineup</a><a href="#ch4">Guide</a><a href="#ch5">Screens</a><a href="#ch6">Install</a><a href="https://discord.gg/2j7YNsF9xh">Discord</a></nav>
   <a class="btn main" href="https://github.com/d3isui/bumperline">GitHub</a>
 </header>

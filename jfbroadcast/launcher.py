@@ -587,8 +587,8 @@ class Supervisor:
                                      "text/html; charset=utf-8")
                 if url.path == "/i18n.js":
                     return self.send(200, (WEB / "i18n.js").read_bytes(), "text/javascript; charset=utf-8")
-                if url.path in ("/icon.png", "/mark.png"):
-                    p = WEB / ("icon-192.png" if url.path == "/icon.png" else "brand/mark.png")
+                if url.path in ("/icon.png", "/mark.png", "/name.png"):
+                    p = WEB / {"/icon.png": "icon-192.png", "/mark.png": "brand/mark.png", "/name.png": "brand/name.png"}[url.path]
                     return self.send(200, p.read_bytes() if p.is_file() else b"", "image/png")
                 if url.path == "/panel-api/ping":
                     return self.json({"app": "bumperline-panel", "version": __version__, "instance": sup.instance,
