@@ -1530,8 +1530,10 @@ Bumperline adds the rest for each bumper, so editing the prompt can't break anyt
   have a [weather channel](#the-weather-channel).
 - **The bumper's own instructions** ("What should it say?").
 - **The format**: how many lines and how long each may be, taken from the bumper's cards, and the station's language.
-- A note for **kids' channels** to keep it gentle, and the last few things it wrote for that bumper so it doesn't
-  repeat itself.
+- A note for **kids' channels** to keep it gentle.
+- **A nudge**, different each time ("Lean on the time of day.", "Speak straight to the one person watching.",
+  "Save the name of the show for the very end."): a different way in does more for variety than the temperature
+  does. Open **What the model was told** under Try it to see the one it got.
 
 **Temperature** is how adventurous the writing is. Lower (0.3 to 0.6) is careful and more alike from one time to the
 next; higher (1.2 and up) is funnier and stranger and goes wrong more often, which means more bumpers fall back to
@@ -1550,8 +1552,9 @@ Open any text bumper (or make a new one) and tick **Let the AI writer rewrite th
 - **Temperature**: the station's setting, or its own (Advanced options).
 - **Try it** writes one now.
 - **The cards are the bumper's own text.** They set how many lines the AI writes (one per card, up to four) and how
-  long each stays on screen, and they're what airs when the AI's words aren't ready. Write them as a plain version
-  of what you want; the model sees them as an example of length and feel.
+  long each stays on screen, and they're what airs when the AI's words aren't ready. The model isn't shown them
+  (a small model copies what it's shown) unless you leave "What should it say?" empty, and what it writes may not
+  repeat them.
 - Where it plays, when it plays, the look, the font and the music work as for any bumper.
 
 <p align="center"><img src="docs/screenshots/ai-bumper-editor.jpg" alt="The AI writer section of the bumper editor, with a test run" width="560"></p>
@@ -1561,8 +1564,13 @@ Open any text bumper (or make a new one) and tick **Let the AI writer rewrite th
 - **Written ahead.** A background task looks about five minutes down the schedule of the channels that are being
   watched and writes the AI bumpers coming up, one at a time. Channels nobody is watching aren't written for.
 - **Checked.** The answer has to be the right number of short lines, made of words, with no links, brackets, blocked
-  words or refusals. Numbering, quotation marks, emoji and markup are cleaned off. If it fails, the model gets one
-  more, calmer try.
+  words or refusals. Numbering, quotation marks, emoji and markup are cleaned off. If it fails, the model gets
+  another, calmer try.
+- **Never the same thing twice.** Each new one is compared with the last eight written for that bumper and with the
+  bumper's own text, leaving the show, channel and station names aside (those are meant to be there every time). If
+  it shares most of its wording with one of them, or reuses a whole line from the last three, it isn't used: the
+  model is told what it repeated and asked again with a different nudge and a little more temperature, up to three
+  tries in all.
 - **Or the plain version.** If nothing usable is ready when the bumper airs, its own text airs. The channel's log
   says which happened.
 - **The model comes and goes.** It's loaded when there's writing to do and leaves memory ten minutes after its last

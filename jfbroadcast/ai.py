@@ -20,11 +20,13 @@ watched), one request at a time, with the built-in runner at low priority so it 
 
 Only the standard library is used.
 """
+import difflib
 import hashlib
 import json
 import logging
 import os
 import platform
+import random
 import re
 import shutil
 import socket
@@ -259,31 +261,140 @@ def part_of_day(dt):
 LANG_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese", "ja": "Japanese"}
 
 
-def build_messages(base_prompt, bumper, facts, n_lines, max_chars, lang="en", recent=(), kids=False, plain=None):
-    """The conversation sent to the model: what its job is, the facts for this moment, and what to hand back."""
+def build_messages(base_prompt, bumper, facts, n_lines, max_chars, lang="en", kids=False, plain=None, nudge=""):
+    """The conversation sent to the model: what its job is, the facts for this moment, and what to hand back.
+    Earlier bumpers are deliberately not shown: a small model copies whatever it's shown. They're compared afterwards."""
     system = (base_prompt or "").strip() or DEFAULT_PROMPT
     ai = bumper.get("ai") or {}
-    if plain is None:
-        plain = [c.get("text", "") for c in bumper.get("cards") or []]
-    plain = [p for p in plain if p.strip() and "{" not in p]
+    ask = (ai.get("ask") or "").strip()
     lines = ["FACTS"] + [f"- {k}: {v}" for k, v in facts if v]
-    lines += ["", "TASK", (ai.get("ask") or "").strip() or DEFAULT_ASK]
+    lines += ["", "TASK", ask or DEFAULT_ASK]
+    plain = [p for p in (plain or []) if p.strip() and "{" not in p]
+    if plain and not ask:                                  # (no instructions of its own: the cards say what it's for)
+        lines.append(f"It takes the place of a plain card that reads “{' / '.join(plain[:4])}”. Say that in a fresh way, "
+                     f"with words of your own.")
     if kids:
         lines.append("This is a children's channel: keep it gentle, simple and suitable for young children.")
-    if plain:
-        lines += ["", "The plain version of this bumper, for its length and feel only (say something new, don't copy it):"]
-        lines += [f"  {p}" for p in plain[:4]]
-    if recent:
-        lines += ["", "Already used lately (write something different):"] + [f"  {r}" for r in recent[:4]]
+    if nudge:
+        lines.append(f"To keep this one different from the last: {nudge}")
     lang_name = LANG_NAMES.get(lang, "")
-    lines += ["", "FORMAT",
-              (f"Write exactly {n_lines} short lines, one per line. They appear on screen one after another."
-               if n_lines > 1 else "Write exactly one short line."),
-              f"Each line: at most {max_chars} characters (about {max(4, max_chars // 6)} words).",
-              "Reply with the lines only: no numbering, no labels, no explanation."]
+    lines += ["", "FORMAT", format_note(n_lines, max_chars)]
     if lang_name and lang != "en":
         lines.append(f"Write in {lang_name}.")
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n".join(lines)}]
+
+
+def format_note(n_lines, max_chars):
+    return "\n".join([
+        (f"Write exactly {n_lines} short lines, one per line. They appear on screen one after another."
+         if n_lines > 1 else "Write exactly one short line."),
+        f"Each line: at most {max_chars} characters (about {max(4, max_chars // 6)} words).",
+        "Reply with the lines only: no numbering, no labels, no explanation."])
+
+
+# ------------------------------------------------------------------ never the same thing twice
+# What the model is told about each show is labelled plainly, and not the way a bumper would say it ("Up next: ..."),
+# so the label isn't the first thing it writes.
+L_ENDED, L_NEXT, L_AFTER = "The show that just ended", "The show that starts next", "The show after that one"
+L_NOW, L_BREAK, L_BACK = "The show on now", "The show on now (it continues after this break)", "The show coming back now"
+L_LATER, L_EPISODE = "A later show", "Its episode"
+TITLE_LABELS = {L_ENDED, L_NEXT, L_AFTER, L_NOW, L_BREAK, L_BACK, L_LATER, L_EPISODE}
+
+# One of these goes into each request (never one of the last few used for that bumper): a different way in each time
+# does more for variety than the temperature does. (what has to be known for it to make sense, the nudge)
+NUDGES = [
+    ("", "Speak straight to the one person watching."),
+    ("", "Lean on the time of day."),
+    ("", "Lean on what day of the week it is."),
+    ("", "Be as brief and deadpan as you can."),
+    ("", "Sound quietly pleased with the channel."),
+    ("", "Make staying on the sofa sound like the sensible choice."),
+    ("", "Ask the viewer a small question, then answer it yourself."),
+    ("", "Pretend, dryly, that the channel planned all of this just for them."),
+    ("", "Start with a small remark about this hour, then get to the point."),
+    ("title", "Start the first line with the name of the show."),
+    ("title", "Save the name of the show for the very end."),
+    ("Weather outside", "Work in the weather outside."),
+    ("It starts at", "Work in the time it starts."),
+    ("What it's about", "Hint at what it's about, without giving anything away."),
+    ("Kind of show", "Mention what kind of show it is."),
+    (L_AFTER, "Mention what follows it, too."),
+]
+CLOSE = 0.7                 # two bumpers that share this much of their wording (show names aside) count as the same
+LOOK_BACK = 8               # how many earlier ones a new one is compared with
+SAME_LINE_BACK = 3          # ...and no whole line may be one of the lines of the last few
+TRIES = 3
+
+
+def pick_nudge(facts, avoid=()):
+    known = {k for k, v in facts if v}
+    if known & TITLE_LABELS:
+        known.add("title")
+    fit = [t for need, t in NUDGES if not need or need in known]
+    fresh = [t for t in fit if t not in set(avoid)]
+    return random.choice(fresh or fit)
+
+
+def _plain_words(text):
+    text = unicodedata.normalize("NFKC", text or "").casefold().replace("'", "").replace("’", "")
+    return " ".join(re.sub(r"[^\w\s]", " ", text).replace("_", " ").split())
+
+
+def norm_lines(lines, names=()):
+    """The lines boiled down for comparing: lower case, no punctuation, and without the show, channel and station
+    names (those are meant to be there every time; it's the words around them that mustn't repeat)."""
+    names = sorted({_plain_words(n) for n in names if n and len(n.strip()) >= 2}, key=len, reverse=True)
+    out = []
+    for ln in lines or []:
+        ln = _plain_words(ln)
+        for nm in names:
+            if nm:
+                ln = re.sub(rf"(?<!\w){re.escape(nm)}(?!\w)", " ", ln)
+        ln = " ".join(ln.split())
+        if ln:
+            out.append(ln)
+    return out
+
+
+def _tokens(text):
+    words = text.split()
+    letters = text.replace(" ", "")
+    if len(words) < 3 and len(letters) > 8:               # written without spaces (Japanese, Chinese): letter by letter
+        return list(letters)
+    return words
+
+
+def closeness(a, b):
+    """0 to 1: how much of their wording two bumpers share (each a list of norm_lines)."""
+    ta, tb = _tokens(" ".join(a)), _tokens(" ".join(b))
+    if not ta or not tb:
+        return 0.0
+    if ta == tb:
+        return 1.0
+    if min(len(ta), len(tb)) < 3:                         # ("that was" and "this was": too little to judge by share)
+        return 0.0
+    return difflib.SequenceMatcher(None, ta, tb, autojunk=False).ratio()
+
+
+def _shared_line(a, b):
+    """A whole line of a (two words or more) that's also a line of b."""
+    theirs = set(b)
+    return next((ln for ln in a if ln in theirs and len(_tokens(ln)) >= 2), "")
+
+
+def too_close(norm, plain_norm, earlier):
+    """(why, the text it repeats) when a new bumper says what was said before; ("", "") when it's fresh.
+    earlier: [(norm lines, the text as it was shown)], newest first."""
+    if plain_norm and (closeness(norm, plain_norm) >= CLOSE or _shared_line(norm, plain_norm)):
+        return WHY_PLAIN, ""
+    for i, e in enumerate(earlier[:LOOK_BACK]):
+        if closeness(norm, e[0]) >= CLOSE or (i < SAME_LINE_BACK and _shared_line(norm, e[0])):
+            return WHY_REPEAT, e[1]
+    return "", ""
+
+
+WHY_PLAIN = "it only repeated the bumper's own text"
+WHY_REPEAT = "too close to one it wrote lately"
 
 
 def card_plan(bumper):
@@ -333,7 +444,6 @@ class AiWriter:
         self.last_ok = 0.0
         self.ready_text = {}                     # (channel id, air time, bumper id) -> {"lines", "at", "log"}
         self.failed = {}                         # same key -> when it failed (not retried for that airing)
-        self.recent = {}                         # bumper id -> the last few things written for it
         self.install_state = {"running": False, "phase": "", "done": 0, "total": 0, "error": "", "finished": 0}
         self.download_state = {"running": False, "name": "", "done": 0, "total": 0, "error": "", "finished": 0}
         self._log = None
@@ -862,22 +972,22 @@ class AiWriter:
         except Exception:
             pass
         if place == "into_break":
-            out.append(("On now (it continues after this break)", show))
+            out.append((L_BREAK, show))
         elif place == "out_of_break":
-            out.append(("Coming back now to", show))
+            out.append((L_BACK, show))
         elif place == "next":
-            out.append(("Just ended", prev or show))
-            out.append(("Up next", nxt))
+            out.append((L_ENDED, prev or show))
+            out.append((L_NEXT, nxt))
         else:
-            out.append(("On this channel now", show))
+            out.append((L_NOW, show))
         if place != "next" and nxt and nxt != show:
-            out.append(("Later", nxt))
+            out.append((L_LATER, nxt))
         if nxt_entry and place in ("next", "out_of_break", "any"):
             it = nxt_entry.get("i") or {}
             if place == "next":
                 out.append(("It starts at", fmt_time(nxt_entry["s"], fmt)))
                 if it.get("episode_title") and it.get("episode_title") != nxt:
-                    out.append(("Episode", it["episode_title"]))
+                    out.append((L_EPISODE, it["episode_title"]))
             about = " ".join(str(it.get("overview") or "").split())[:260]
             if place == "next" and about:
                 out.append(("What it's about", about))
@@ -886,7 +996,7 @@ class AiWriter:
             if place == "next" and it.get("year"):
                 out.append(("Year", str(it["year"])))
         if place == "next" and after and after != nxt:
-            out.append(("After that", after))
+            out.append((L_AFTER, after))
         try:
             wx = self.app.weather.bumper_info(fmt)[0]
         except Exception:
@@ -918,36 +1028,69 @@ class AiWriter:
             plain = [fill_vars(c.get("text", ""), values) for c in bumper.get("cards") or []]
         except Exception:
             pass
+        names = [v for k, v in facts if k in TITLE_LABELS] + [st.get("station_name") or "", ch.get("name") or ""]
+        plain_norm = norm_lines(plain or [c.get("text", "") for c in bumper.get("cards") or []], names)
+        earlier = self.earlier(bumper.get("id"), names)
+        nudge = pick_nudge(facts, [e[2] for e in earlier[:4]])
         msgs = build_messages(base_prompt if base_prompt is not None else st.get("ai_prompt"), bumper, facts, n, max_chars,
-                              st.get("language") or "en", self.recent.get(bumper.get("id"), ()), bool(ch.get("kids")), plain)
+                              st.get("language") or "en", bool(ch.get("kids")), plain, nudge)
         blocked = blocked_words(st.get("ai_block"))
         rec = {"t": time.time(), "for": air_time, "channel": ch.get("name", ""), "number": ch.get("number"),
                "bumper": bumper.get("name", ""), "bumper_id": bumper.get("id"), "purpose": purpose, "ok": False, "lines": [],
-               "why": "", "raw": "", "ms": 0, "model": "", "temp": round(temp, 2), "asked": msgs[1]["content"]}
+               "why": "", "near": "", "raw": "", "ms": 0, "model": "", "temp": round(temp, 2), "nudge": nudge, "tries": 0,
+               "asked": msgs[1]["content"]}
         with self.gen_lock:
             try:
-                for attempt in (0, 1):                            # one more go, a little calmer, if the first isn't usable
-                    text, model, ms = self.chat(msgs, temp if attempt == 0 else min(temp, 0.7), max_tokens=60 + 40 * n)
-                    rec.update(raw=text.strip()[:600], model=model, ms=rec["ms"] + ms)
+                talk, heat, used = msgs, temp, [nudge] + [e[2] for e in earlier[:4]]
+                for attempt in range(TRIES):
+                    text, model, ms = self.chat(talk, heat, max_tokens=60 + 40 * n)
+                    rec.update(raw=text.strip()[:600], model=model, ms=rec["ms"] + ms, tries=attempt + 1)
                     lines, why = clean_lines(text, n, max_chars, blocked)
+                    near = ""
                     if lines:
-                        rec.update(ok=True, lines=lines, why="")
+                        norm = norm_lines(lines, names)
+                        why, near = too_close(norm, plain_norm, earlier)
+                        if not why:
+                            rec.update(ok=True, lines=lines, norm=norm, why="", near="")
+                            break
+                    rec.update(why=why, near=near)
+                    if attempt == TRIES - 1:
                         break
-                    rec["why"] = why
+                    if lines:                                     # said before: tell it so, and push it somewhere else
+                        other = pick_nudge(facts, used)
+                        used.append(other)
+                        again = ("That is too close to " +
+                                 (f"one used a moment ago (“{near}”)" if near else "the plain card it takes the place of") +
+                                 f". Write it again and make it clearly different: other words, and a different way in. "
+                                 f"{other}\n{format_note(n, max_chars)}")
+                        talk = msgs + [{"role": "assistant", "content": "\n".join(lines)}, {"role": "user", "content": again}]
+                        heat = min(1.5, heat + 0.25)
+                        rec["asked"] += f"\n\n(try {attempt + 2}, after it wrote “{' / '.join(lines)}”)\n{again}"
+                    else:                                         # not usable at all: once more from the top, calmer
+                        talk, heat = msgs, min(temp, 0.7)
                 self.last_error, self.last_ok = "", time.time() if rec["ok"] else self.last_ok
             except AiError as e:
                 self.last_error = str(e)
                 rec["why"] = str(e)
                 self.add_log(rec)
                 raise
-        if rec["ok"]:
-            self.recent[bumper.get("id")] = ([" / ".join(rec["lines"])] + list(self.recent.get(bumper.get("id"), ())))[:4]
         self.add_log(rec)
         return rec
 
     # ---------------------------------------------------------------- the log of what it wrote
     def _log_file(self):
         return self.app.store.data_dir / "ai" / "log.json"
+
+    def earlier(self, bumper_id, names=(), n=LOOK_BACK):
+        """What was written for this bumper lately, newest first: [(its lines boiled down, as shown, its nudge)].
+        Tests count too, and it's read from the log, so it survives a restart."""
+        out = []
+        for e in reversed(self.log_entries()):
+            if e.get("ok") and e.get("lines") and e.get("bumper_id") == bumper_id:
+                out.append((e.get("norm") or norm_lines(e["lines"], names), " / ".join(e["lines"]), e.get("nudge") or ""))
+                if len(out) >= n:
+                    break
+        return out
 
     def log_entries(self):
         with self.lock:

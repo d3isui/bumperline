@@ -2446,7 +2446,7 @@ async function showAi() {
     $("#ai_log").innerHTML = L.length ? `<div class="ailog">${L.slice(0, 60).map((e) => {
       const st = e.purpose === "test" ? ["Test", ""] : e.aired ? ["Aired", "ok"] : !e.ok ? ["Not used", "off"] : e.for * 1000 > Date.now() ? ["Waiting to air", ""] : ["Not aired", "off"];
       return `<div class="airow"><span class="sub" data-noi18n>${aiWhen(e.t)}</span><span class="badge ${st[1]}">${st[0]}</span>
-        <span data-noi18n><b>${esc(e.bumper)}</b> <span class="sub">${esc(e.channel || "")}</span><br>${e.ok ? esc(e.lines.join(" / ")) : `<span class="sub">${esc(T_(e.why))}${e.raw ? " — “" + esc(e.raw.slice(0, 160)) + "”" : ""}</span>`}</span></div>`;
+        <span data-noi18n><b>${esc(e.bumper)}</b> <span class="sub">${esc(e.channel || "")}</span><br>${e.ok ? esc(e.lines.join(" / ")) : `<span class="sub">${esc(T_(e.why))}${e.raw ? " — “" + esc(e.raw.replace(/\s*\n\s*/g, " / ").slice(0, 160)) + "”" : ""}${e.near ? " ≈ “" + esc(e.near.slice(0, 160)) + "”" : ""}</span>`}</span></div>`;
     }).join("")}</div>` : `<p class="sub" style="margin:0">${T_("Nothing yet. What the model writes for the air, and each test, is listed here.")}</p>`;
   };
   $("#ai_logre").onclick = drawLog;

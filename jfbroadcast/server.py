@@ -1543,7 +1543,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"ok": True})
             if rest == "write" and method == "POST":             # a test run: this bumper, now, on this channel
                 q = self.body_json() or {}
-                b = store._norm_bumper(q.get("bumper") or {"name": "Test", "kind": "any", "ai": {"on": True},
+                given = q.get("bumper")
+                if isinstance(given, str):                        # (by id: one from the library)
+                    given = next((x for x in store.bumpers() if x.get("id") == given), None)
+                if isinstance(given, dict) and not given.get("id"):   # (not saved yet: still compared with its last tries)
+                    given = dict(given, id="unsaved")
+                b = store._norm_bumper(given if isinstance(given, dict) else {"id": "test", "name": "Test", "kind": "any", "ai": {"on": True},
                                                          "cards": [{"text": "you're watching television.", "seconds": 3},
                                                                    {"text": "good choice.", "seconds": 3}]})
                 ch = store.channel(q.get("channel") or "") or next(
