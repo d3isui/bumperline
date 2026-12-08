@@ -164,4 +164,32 @@ SNARK = [
         ("right now, actually.", 2.2)]),
 ]
 
-PACKS = {PACK_ID: SNARK}
+# ---- bumpers the AI writer rewrites each time they air (Settings → AI writer). Until it's turned on, and whenever
+#      its words aren't ready, they air as written here.
+AI_PACK_ID = "ai-1"
+
+
+def _ai(bid, name, kind, ask, cards):
+    return {"id": f"ai1-{bid}", "name": name, "kind": kind, "when": "", "pack": AI_PACK_ID,
+            "ai": {"on": True, "ask": ask, "temp": None}, "cards": [{"text": t, "seconds": s} for t, s in cards]}
+
+
+AI_BUMPERS = [
+    _ai("next", "Up next (AI)", "next",
+        "Tease the show that's coming up next, by name. If you were told what it's about, hint at it without giving anything away.",
+        [("up next: {next}.", 2.8), ("stay right there.", 2.6)]),
+    _ai("back", "Back to the show (AI)", "out_of_break",
+        "Welcome people back to the show after the break, by name.",
+        [("and we're back.", 2.4), ("{show} continues.", 2.8)]),
+    _ai("into", "Into the break (AI)", "into_break",
+        "Say the show will be right back, with a wry aside about commercials or about the hour.",
+        [("{show} will be right back.", 2.8), ("don't go far.", 2.6)]),
+    _ai("ident", "Station ident (AI)", "any",
+        "A station ident: say which channel this is, then a small aside about the day, the hour, or the weather if you were told it.",
+        [("you're watching {channel}.", 2.8), ("it's {time} on a {day}.", 2.8), ("good choice.", 2.4)]),
+    _ai("weather", "Weather aside (AI)", "any",
+        "Mention the weather outside in passing, then give a reason to stay in and keep watching.",
+        [("it's {weather} out there.", 2.8), ("in here, there's television.", 2.8)]),
+]
+
+PACKS = {PACK_ID: SNARK, AI_PACK_ID: AI_BUMPERS}

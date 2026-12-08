@@ -33,7 +33,7 @@ RUN set -eux; \
       sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources; \
     fi; \
     apt-get update; \
-    pkgs="ffmpeg tini tzdata ca-certificates vainfo"; \
+    pkgs="ffmpeg tini tzdata ca-certificates vainfo libgomp1"; \
     if [ "$WITH_JDK" = "1" ]; then mkdir -p /usr/share/man/man1; pkgs="$pkgs openjdk-17-jdk-headless"; fi; \
     case "$arch" in \
       amd64) if apt-cache show intel-media-va-driver-non-free >/dev/null 2>&1; then intel=intel-media-va-driver-non-free; \

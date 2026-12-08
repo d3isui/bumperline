@@ -13,6 +13,8 @@ from .musicinfo import MUSIC_DEFAULT
 
 IS_WINDOWS = os.name == "nt"
 
+from .ai import SETTINGS as _AI_SETTINGS  # noqa: E402
+
 DEFAULT_SETTINGS = {
     "bumper_packs": [],              # built-in bumper packs already added to this install
     "station_short": "",             # short station name ("Bumperline"); empty = made from the full name
@@ -99,6 +101,8 @@ DEFAULT_SETTINGS = {
     "update_branch": "main",
     "tvapp_rebuild": True,           # rebuild web/app/Bumperline.apk after an update brings a newer TV app (if possible)
     "tvapp_prompt": True,            # the TV app offers to install a newer APK from this server
+    # the AI writer (ai.py): a small language model that writes bumpers
+    **_AI_SETTINGS,
 }
 
 LOGO_DEFAULT = {"file": "", "position": "top-right", "size_percent": 12, "opacity": 0.85}
@@ -580,6 +584,13 @@ class Store:
                "style": deep_merge(BUMPER_STYLE_DEFAULT, b.get("style") or {}),
                "music_path": b.get("music_path") or "",
                "when": b.get("when") if b.get("when") in BUMPER_TIME_WHEN + BUMPER_WEATHER_WHEN else ""}
+        ai = b.get("ai") if isinstance(b.get("ai"), dict) else {}
+        if ai.get("on") or ai.get("ask"):          # written by the AI writer each time it airs (ai.py); the cards are
+            try:                                   # the plain version, shown when the model's words aren't ready
+                temp = max(0.0, min(2.0, float(ai["temp"]))) if ai.get("temp") not in (None, "") else None
+            except (TypeError, ValueError):
+                temp = None
+            out["ai"] = {"on": bool(ai.get("on")), "ask": str(ai.get("ask") or "")[:800], "temp": temp}
         if b.get("pack"):
             out["pack"] = str(b["pack"])[:40]
         for c in b.get("cards") or []:

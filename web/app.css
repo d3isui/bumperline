@@ -546,3 +546,16 @@ body.adv-on #view .advmore, body.adv-on #view .advfoot { display: none; }
 .tbhint { min-height: 2.9em; margin: 10px 0 6px; font-size: 13.5px; line-height: 1.45; }
 .tbhint.idle { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { #tb_hl, .pal { transition: none; } }
+
+/* ---- the AI writer */
+.aicard { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.aimodel { padding: 6px 0; gap: 8px; }
+.aicat { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin-top: 6px; border: 1px dashed var(--line); border-radius: 12px; }
+.aiout { padding: 14px 16px; border-radius: 12px; background: #000; color: #fff; font-size: 16px; line-height: 1.7; text-align: center; }
+.aiout .sub { color: #ccc; }
+.aipre { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.5; max-height: 340px; overflow: auto; padding: 10px 12px; border-radius: 10px; background: var(--input); border: 1px solid var(--line); }
+.ailog { display: flex; flex-direction: column; }
+.airow { display: grid; grid-template-columns: 68px 112px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.airow:first-child { border-top: 0; }
+.airow .badge { justify-self: start; }
+@media (max-width: 640px) { .airow { grid-template-columns: 56px 1fr; } .airow > :last-child { grid-column: 1 / -1; } .aicat { flex-direction: column; align-items: stretch; } }

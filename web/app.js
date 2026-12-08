@@ -236,7 +236,7 @@ async function loadStatus() {
 
 // --------------------------------------------------------------------------- router
 const routes = { channels: showChannels, channel: showChannel, guide: showGuide, settings: showSettings, connect: showConnect, appearance: showAppearance, theme: showThemeBuilder,
-  bumpers: showBumpers, bumper: showBumper, profiles: showProfiles, help: showHelp };
+  bumpers: showBumpers, bumper: showBumper, ai: showAi, profiles: showProfiles, help: showHelp };
 let timer = null, leaveGuard = null, prevHash = location.hash, skipRoute = false;
 async function route() {
   if (skipRoute) { skipRoute = false; return; }
@@ -245,7 +245,7 @@ async function route() {
   clearInterval(timer);
   const [name, arg] = location.hash.replace(/^#\//, "").split("/");
   const fn = routes[name] || showChannels;
-  const navName = name === "channel" ? "channels" : name === "bumper" ? "bumpers" : name === "theme" ? "appearance" : name || "channels";
+  const navName = name === "channel" ? "channels" : name === "bumper" || name === "ai" ? "bumpers" : name === "theme" ? "appearance" : name || "channels";
   $$("nav a").forEach((a) => { a.classList.toggle("active", a.dataset.nav === navName); a.toggleAttribute("aria-current", a.dataset.nav === navName); });
   view.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
   view.style.animation = "none"; void view.offsetWidth; view.style.animation = "";
@@ -2168,12 +2168,13 @@ async function renderCardImg(bumper, card) {
 }
 let bumperFilter = "all";
 async function showBumpers() {
-  const [list, packs, settings] = await Promise.all([api("GET", "bumpers"), api("GET", "bumpers/packs").catch(() => ({})),
-    api("GET", "settings").catch(() => ({}))]);
+  const [list, packs, settings, aiS] = await Promise.all([api("GET", "bumpers"), api("GET", "bumpers/packs").catch(() => ({})),
+    api("GET", "settings").catch(() => ({})), api("GET", "ai").catch(() => ({}))]);
+
   const FILTERS = [["all", "All"], ["into_break", "Into break"], ["out_of_break", "Back from break"], ["next", "Before next show"], ["any", "Anywhere"],
-    ["weather", "Weather"], ["time", "Time of day"]];
+    ["weather", "Weather"], ["time", "Time of day"], ["ai", "AI"]];
   bumperFilter = sessionStorage.getItem("jfb-bf") || "all";
-  const matchF = (f, b) => f === "all" || b.kind === f || (f === "weather" && b.weather) || (f === "time" && TIME_WHEN.includes(b.when));
+  const matchF = (f, b) => f === "all" || b.kind === f || (f === "weather" && b.weather) || (f === "time" && TIME_WHEN.includes(b.when)) || (f === "ai" && (b.ai || {}).on);
   const match = (b) => matchF(bumperFilter, b);
   const wxNote = packs.weather_bumpers ? (packs.weather_channel
     ? `<p class="sub">🌤 <span>${packs.weather_values && packs.weather_values.weather ? (packs.weather_values.city ? `Right now: ${esc(packs.weather_values.weather)} in ${esc(packs.weather_values.city)}.` : `Right now: ${esc(packs.weather_values.weather)}.`) : "Waiting for the forecast."}</span>
@@ -2185,6 +2186,11 @@ async function showBumpers() {
     <p class="sub" style="margin-bottom:8px">Short text cards between shows and around commercial breaks: simple words on a plain background, a beat of black between cards.
       Turn them on per channel under <b>Edit channel → Bumpers</b>. Text can include live details like <code>{show}</code>, <code>{next}</code>, <code>{time}</code> or <code>{weather}</code>.</p>
     ${wxNote}
+    <div class="card aicard" style="margin:12px 0"><div class="row" style="gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px"><b>✨ AI writer</b> <span class="badge ${aiS.enabled && aiS.ready ? "ok" : "off"}">${!aiS.enabled ? "Off" : aiS.ready ? "Ready" : "Needs setting up"}</span>
+        <div class="sub" style="margin-top:4px">${aiS.enabled && aiS.ready ? "A small language model on this computer writes fresh words for the AI bumpers each time they air."
+          : "A small language model on this computer can write fresh words for the AI bumpers each time they air: what just aired, what's next, the hour, the weather. Until it's set up, they air with their own text."}</div></div>
+      <a class="btn${aiS.enabled ? "" : " primary"}" href="#/ai">${aiS.enabled ? "AI writer settings" : "Set it up"}</a></div></div>
     <div class="card" style="margin:12px 0"><div class="row" style="align-items:flex-end;gap:12px">
       <label class="f" style="flex:1">🎵 Default music for bumpers (a file or a folder on the Broadcast server; a folder plays a random track each time)
         <input type="text" id="bmusic" value="${esc(settings.bumper_music_path || "")}" placeholder="e.g. D:\\Music\\Bumper Beds"></label>
@@ -2238,7 +2244,7 @@ async function showBumpers() {
   const shown = list.filter(match);
   $(".bgrid").innerHTML = `${shown.map((b) => `<div class="card stack" style="gap:10px">
       <img class="bthumb" data-thumb="${b.id}" alt="">
-      <b>${nm(b.name)}</b><div class="row" style="gap:6px">${b.when ? `<span class="badge" title="${esc(WHEN_LABEL[b.when] || "")}">${TIME_WHEN.includes(b.when) ? "🕒" : "🌤"} ${esc(WHEN_SHORT[b.when] || b.when)}</span>` : b.weather ? '<span class="badge">🌤 weather</span>' : ""}<span class="badge">${esc(KIND_LABEL[b.kind])}</span><span class="spacer"></span><span class="sub">${b.duration.toFixed(1)}s</span></div>
+      <b>${nm(b.name)}</b><div class="row" style="gap:6px">${(b.ai || {}).on ? '<span class="badge" data-noi18n title="AI">✨ AI</span>' : ""}${b.when ? `<span class="badge" title="${esc(WHEN_LABEL[b.when] || "")}">${TIME_WHEN.includes(b.when) ? "🕒" : "🌤"} ${esc(WHEN_SHORT[b.when] || b.when)}</span>` : b.weather ? '<span class="badge">🌤 weather</span>' : ""}<span class="badge">${esc(KIND_LABEL[b.kind])}</span><span class="spacer"></span><span class="sub">${b.duration.toFixed(1)}s</span></div>
       <div class="sub">${b.cards.map((c) => esc(c.text)).join(" / ")}</div>
       <div class="row"><a class="btn small" href="#/bumper/${b.id}">Edit</a><button class="btn small danger" data-del="${b.id}">Delete</button></div>
     </div>`).join("") || '<div class="empty">No bumpers here.</div>'}`;
@@ -2254,6 +2260,202 @@ loadStatus();
   }));
 }
 
+// --------------------------------------------------------------------------- the AI writer
+// A small language model that writes the bumpers marked "written by AI" (jfbroadcast/ai.py). This page sets it up:
+// how the model runs, which model, what it's told, how adventurous it is, a test run, and the log of what it wrote.
+const AI_TEMPS = [[0.3, "Careful"], [0.6, "Steady"], [0.9, "Lively"], [1.2, "Loose"], [1.5, "Wild"]];
+const aiTempName = (v) => AI_TEMPS.reduce((best, x) => (Math.abs(x[0] - v) < Math.abs(best[0] - v) ? x : best))[1];
+const aiSize = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB");
+const aiWhen = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+async function showAi() {
+  const T_ = (x, ...v) => (window.t ? window.t(x, ...v) : x.replace(/\{(\d)\}/g, (m, i) => v[+i]));
+  let [S, s, chans, bumpers] = await Promise.all([api("GET", "ai"), api("GET", "settings"), api("GET", "channels"), api("GET", "bumpers")]);
+  chans = (Array.isArray(chans) ? chans : chans.channels || []).filter((c) => !["guide", "weather", "pictures"].includes(c.type));
+  const aiB = bumpers.filter((b) => (b.ai || {}).on);
+  let mode = s.ai_mode === "server" ? "server" : "builtin", dirty = false;
+  const defs = { ai_gpu: false, ai_threads: 0, ai_keep_minutes: 10, ai_block: "", ai_server_key: "" };
+  const AV = (...k) => (k.every((x) => (s[x] ?? defs[x]) === defs[x]) ? " adv" : "");
+  view.innerHTML = `<div class="row" style="margin-bottom:12px"><a href="#/bumpers" class="btn small">← Bumpers</a>
+      <h1 style="margin:0">✨ AI writer</h1><span class="badge" id="ai_pill" data-noi18n></span><span class="spacer"></span>
+      <button class="btn primary" id="ai_save">Save</button></div>
+    <p class="sub" style="margin:0 0 12px">A small language model that runs on this computer and writes fresh words for the AI bumpers, using what the channel knows: what just aired, what's next, the day, the hour, the weather. Each one is written a few minutes before it airs and checked; if it isn't ready or doesn't pass, the bumper's own text airs instead.</p>
+    <div class="stack">
+      <div class="card"><label class="check"><input type="checkbox" id="ai_on" ${s.ai_enabled ? "checked" : ""}> <b>Let the AI writer write the AI bumpers</b></label>
+        <p class="sub" id="ai_state" style="margin:8px 0 0"></p></div>
+      <div class="card"><h2>How the model runs</h2>
+        <div class="seg" id="ai_mode"><button type="button" data-v="builtin">Built in (Bumperline runs it)</button><button type="button" data-v="server">Another program (Ollama, LM Studio…)</button></div>
+        <div id="ai_builtin" style="margin-top:14px">
+          <h3>The runner</h3>
+          <p class="sub" style="margin-top:0">A small open-source program called llama.cpp, downloaded from its makers on GitHub and checked before it's used. It only listens on this computer, and only runs while there's writing to do.</p>
+          <div class="row" style="gap:10px;flex-wrap:wrap"><span id="ai_runner"></span><button class="btn small" type="button" id="ai_install"></button></div>
+          <div class="progress" id="ai_iprog" style="display:none;margin-top:8px"><div></div></div>
+          <label class="check${AV("ai_gpu")}" style="margin-top:10px"><input type="checkbox" id="ai_gpu" ${s.ai_gpu ? "checked" : ""}> <span>Use the graphics card</span> <span class="sub">The Vulkan build: faster, but it shares the card with the video encoder. Install the runner again after changing this.</span></label>
+          <h3 style="margin-top:16px">The model</h3>
+          <div id="ai_models"></div>
+          <div id="ai_catalog" style="margin-top:10px"></div>
+          <div class="progress" id="ai_dprog" style="display:none;margin-top:8px"><div></div></div>
+          <p class="sub" id="ai_dnote"></p>
+          <div class="adv" data-advn="1"><h3>Your own model</h3>
+            <p class="sub" style="margin-top:0">Any model in GGUF form works. Small ones (around two billion parameters or fewer) suit this job and most computers; bigger ones write better and need more memory. Paste a link to a .gguf file (on Hugging Face, the file's own link), or copy the file into the models folder and reload this page.</p>
+            <p class="sub" data-noi18n><code id="ai_folder"></code></p>
+            <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" id="ai_url" style="flex:1" spellcheck="false" placeholder="https://huggingface.co/…/resolve/main/model-Q4_K_M.gguf"><button class="btn small" type="button" id="ai_addurl">Download</button></div></div>
+          <div class="form adv" data-advn="2" style="margin-top:12px">
+            <label class="f${AV("ai_threads")}">Processor threads (0 = chosen for you)<input type="number" id="ai_threads" min="0" max="64" value="${+s.ai_threads || 0}"></label>
+            <label class="f${AV("ai_keep_minutes")}">Minutes the model stays in memory after its last use<input type="number" id="ai_keep" min="1" max="720" value="${+s.ai_keep_minutes || 10}"></label></div>
+        </div>
+        <div id="ai_server" style="margin-top:14px">
+          <p class="sub" style="margin-top:0">For a model you already run yourself. Anything that speaks the OpenAI chat API works: Ollama, LM Studio, or a llama.cpp server. Give the address as this Bumperline computer sees it.</p>
+          <p class="sub" data-noi18n>Ollama: <code>http://localhost:11434</code> · LM Studio: <code>http://localhost:1234</code></p>
+          <div class="form">
+            <label class="f">Address<input type="text" id="ai_surl" spellcheck="false" value="${esc(s.ai_server_url || "")}" placeholder="http://localhost:11434"></label>
+            <label class="f">Model<span class="row" style="gap:6px;flex-wrap:nowrap"><input type="text" id="ai_smodel" list="ai_smodels" spellcheck="false" value="${esc(s.ai_server_model || "")}" placeholder="the first one it offers" style="flex:1"><button class="btn small" type="button" id="ai_find">Find models</button></span><datalist id="ai_smodels"></datalist></label>
+            <label class="f${AV("ai_server_key")}">Key (only if the server asks for one)<input type="password" id="ai_skey" autocomplete="off" value="${esc(s.ai_server_key || "")}"></label></div>
+          <p class="sub" id="ai_snote"></p></div>
+      </div>
+      <div class="card"><h2>What it's told</h2>
+        <label class="f"><span>Its job and its voice</span> <span class="sub">This is the base prompt: every AI bumper starts from it. The facts for the moment and the format of the answer are added for you.</span>
+          <textarea id="ai_prompt" rows="7" spellcheck="true" data-noi18n>${esc(s.ai_prompt || S.default_prompt)}</textarea></label>
+        <div class="row" style="margin-top:6px"><button class="btn small" type="button" id="ai_preset">Back to the built-in prompt</button><span class="sub" id="ai_pnote"></span></div>
+        <label class="f" style="margin-top:14px"><span><span>Temperature</span>: <b id="ai_temp_v" data-noi18n></b></span>
+          <input type="range" id="ai_temp" min="0.1" max="1.6" step="0.05" value="${+s.ai_temperature || 0.9}">
+          <span class="row sub" style="justify-content:space-between"><span>careful, more alike</span><span>adventurous, more surprises</span></span></label>
+        <p class="sub">Higher is funnier and stranger, and goes wrong more often (more bumpers fall back to their own text). A bumper can have its own temperature.</p>
+        <label class="f${AV("ai_block")}" style="margin-top:10px"><span>Words and phrases that must never appear</span> <span class="sub">One per line. A bumper that uses one isn't shown.</span>
+          <textarea id="ai_block" rows="3" spellcheck="false">${esc(s.ai_block || "")}</textarea></label></div>
+      <div class="card"><h2>Try it</h2>
+        <p class="sub" style="margin-top:0">Writes one bumper now, with the prompt and temperature on this page (saved or not), as if it were airing on the channel you pick. How the model runs has to be saved first.</p>
+        <div class="form">
+          <label class="f">Channel<select id="ai_tch">${chans.map((c) => `<option value="${c.id}" data-noi18n>${esc(c.number + "  " + c.name)}</option>`).join("") || '<option value="">(a sample channel)</option>'}</select></label>
+          <label class="f">Bumper<select id="ai_tb">${aiB.map((b) => `<option value="${b.id}" data-noi18n>${esc(b.name)}</option>`).join("")}<option value="">A simple station ident</option></select></label></div>
+        <div class="row" style="margin-top:10px"><button class="btn" type="button" id="ai_try">✨ Write one</button><span class="sub" id="ai_tnote"></span></div>
+        <div id="ai_tout" style="display:none;margin-top:12px"><div class="aiout" id="ai_tlines" data-noi18n></div>
+          <details style="margin-top:8px"><summary class="sub">What the model was told, and what it answered</summary><pre class="aipre" id="ai_tasked" data-noi18n></pre></details></div></div>
+      <div class="card"><div class="row"><h2 style="margin:0">What it has written</h2><span class="spacer"></span><button class="btn small" type="button" id="ai_logre">Refresh</button><button class="btn small danger" type="button" id="ai_logclr">Clear</button></div>
+        <div id="ai_log" style="margin-top:10px"></div></div>
+    </div>`;
+  $("#ai_folder").textContent = S.models_folder;
+  const mark = () => { dirty = true; $("#ai_save").classList.add("dirty"); };
+  const modeDraw = () => {
+    $("#ai_mode").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === mode); b.setAttribute("aria-pressed", String(b.dataset.v === mode)); });
+    $("#ai_builtin").style.display = mode === "builtin" ? "" : "none";
+    $("#ai_server").style.display = mode === "server" ? "" : "none";
+  };
+  const tempDraw = () => { const v = +$("#ai_temp").value; $("#ai_temp_v").textContent = `${v.toFixed(2)} · ${T_(aiTempName(v))}`; };
+  const draw = () => {
+    const on = $("#ai_on").checked, run = S.install || {}, dl = S.download || {};
+    const pill = $("#ai_pill");
+    pill.textContent = !S.enabled ? T_("Off") : S.ready ? T_("Ready") : T_("Needs setting up");
+    pill.className = "badge" + (S.enabled && S.ready ? " ok" : " off");
+    $("#ai_state").textContent = S.problem && S.mode === mode ? T_(S.problem) + " " + T_("Until then, AI bumpers air with their own text.")
+      : !on ? T_("Off: AI bumpers air with their own text, like any other bumper.")
+      : S.last_error ? T_("Last problem: {0}", S.last_error)
+      : S.running ? T_("The model is loaded ({0}).", S.loaded_model) : T_("Ready. The model loads when a channel with AI bumpers is being watched.");
+    // the runner
+    $("#ai_runner").textContent = S.runner ? T_("Installed: llama.cpp {0}", S.runner.tag || S.runner.version) + (S.runner.gpu ? " · Vulkan" : "") : S.can_install ? T_("Not installed yet.") : T_("There's no ready-made runner for this kind of computer: use “Another program” instead.");
+    $("#ai_install").textContent = T_(run.running ? "Installing…" : S.runner ? "Get the newest" : "Install the runner");
+    $("#ai_install").disabled = !!run.running || !S.can_install;
+    $("#ai_install").classList.toggle("primary", !S.runner && !run.running);
+    $("#ai_iprog").style.display = run.running ? "" : "none";
+    if (run.running) $("#ai_iprog").firstElementChild.style.width = (run.total ? Math.round(100 * run.done / run.total) : 5) + "%";
+    if (run.error) $("#ai_runner").textContent = "⚠ " + T_(run.error);
+    else if (run.running) $("#ai_runner").textContent = T_(run.phase || "Installing…");
+    // the models here, and the ones on offer
+    const cur = (S.models.find((m) => m.current) || {}).file;
+    $("#ai_models").innerHTML = S.models.length ? S.models.map((m) => `<label class="check aimodel"><input type="radio" name="ai_model" value="${esc(m.file)}" ${m.file === cur ? "checked" : ""}>
+        <span data-noi18n><b>${esc(m.file)}</b> <span class="sub">${aiSize(m.size)}</span></span><span class="spacer"></span>
+        <button class="btn small danger" type="button" data-aidel="${esc(m.file)}">Delete</button></label>`).join("")
+      : `<p class="sub" style="margin:0">${T_("No model yet. Download one of these to start:")}</p>`;
+    $("#ai_catalog").innerHTML = S.catalog.filter((c) => !c.installed).map((c) => `<div class="aicat"><div><b data-noi18n>${esc(c.name)}</b> <span class="sub" data-noi18n>${aiSize(c.size)} · ${esc(c.license)}</span>
+        <div class="sub" data-noi18n>${esc(T_(c.note))} ${esc(T_("Needs about {0} GB of free memory.", c.ram_gb))}</div></div>
+        <button class="btn small${S.models.length ? "" : " primary"}" type="button" data-aiget="${c.id}" ${dl.running ? "disabled" : ""}>Download</button></div>`).join("");
+    $("#ai_dprog").style.display = dl.running ? "" : "none";
+    if (dl.running) $("#ai_dprog").firstElementChild.style.width = (dl.total ? Math.round(100 * dl.done / dl.total) : 3) + "%";
+    $("#ai_dnote").innerHTML = dl.running ? `${T_("Downloading {0}: {1} of {2}", esc(dl.name), aiSize(dl.done), dl.total ? aiSize(dl.total) : "?")} <button class="btn small" type="button" id="ai_dcancel">Cancel</button>`
+      : dl.error ? "⚠ " + esc(T_(dl.error)) : "";
+    if ($("#ai_dcancel")) $("#ai_dcancel").onclick = async () => { await api("POST", "ai/models/cancel"); };
+    $$("[name=ai_model]").forEach((x) => (x.onchange = mark));
+    $$("[data-aidel]").forEach((x) => (x.onclick = async () => {
+      if (!confirm(T_("Delete this model file from the server?"))) return;
+      try { await api("DELETE", "ai/models/" + encodeURIComponent(x.dataset.aidel)); await reload(); } catch (e) { toast(e.message, true); }
+    }));
+    $$("[data-aiget]").forEach((x) => (x.onclick = async () => {
+      try { await api("POST", "ai/models/download", { id: x.dataset.aiget }); await reload(); poll(); } catch (e) { toast(e.message, true); }
+    }));
+    advCards();
+  };
+  const reload = async () => { S = await api("GET", "ai"); if ($("#ai_pill")) draw(); };
+  const poll = () => {
+    clearInterval(timer);
+    timer = setInterval(async () => {
+      if (!$("#ai_pill")) return clearInterval(timer);
+      const was = (S.install || {}).running || (S.download || {}).running;
+      await reload();
+      if (!((S.install || {}).running || (S.download || {}).running)) { clearInterval(timer); if (was) toast(T_((S.install || {}).error || (S.download || {}).error ? "That didn't work: see the note on the page" : "Done"), !!((S.install || {}).error || (S.download || {}).error)); }
+    }, 1500);
+  };
+  const collect = () => ({ ai_enabled: $("#ai_on").checked, ai_mode: mode, ai_gpu: $("#ai_gpu").checked,
+    ai_model: ($("[name=ai_model]:checked") || {}).value || s.ai_model || "", ai_threads: Math.max(0, +$("#ai_threads").value || 0),
+    ai_keep_minutes: Math.max(1, +$("#ai_keep").value || 10), ai_server_url: $("#ai_surl").value.trim(), ai_server_model: $("#ai_smodel").value.trim(),
+    ai_server_key: $("#ai_skey").value, ai_temperature: +$("#ai_temp").value,
+    ai_prompt: $("#ai_prompt").value.trim() === S.default_prompt.trim() ? "" : $("#ai_prompt").value.trim(), ai_block: $("#ai_block").value.trim() });
+  const save = async (quiet) => {
+    try {
+      s = await api("POST", "settings", collect()); dirty = false; $("#ai_save").classList.remove("dirty");
+      await reload(); if (!quiet) toast("Saved"); loadStatus();
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
+  };
+  $("#ai_save").onclick = () => save();
+  $("#ai_mode").querySelectorAll("button").forEach((b) => (b.onclick = () => { mode = b.dataset.v; modeDraw(); mark(); draw(); }));
+  ["ai_on", "ai_gpu", "ai_threads", "ai_keep", "ai_surl", "ai_smodel", "ai_skey", "ai_prompt", "ai_block"].forEach((k) => $("#" + k).addEventListener("input", mark));
+  $("#ai_on").addEventListener("change", draw);
+  $("#ai_temp").oninput = () => { tempDraw(); mark(); };
+  $("#ai_preset").onclick = () => { $("#ai_prompt").value = S.default_prompt; mark(); $("#ai_pnote").textContent = T_("The built-in prompt is back. Save to keep it."); };
+  $("#ai_install").onclick = async () => {
+    try { await api("POST", "ai/install", { gpu: $("#ai_gpu").checked }); await reload(); poll(); } catch (e) { toast(e.message, true); }
+  };
+  $("#ai_addurl").onclick = async () => {
+    try { await api("POST", "ai/models/download", { url: $("#ai_url").value.trim() }); $("#ai_url").value = ""; await reload(); poll(); } catch (e) { toast(e.message, true); }
+  };
+  $("#ai_find").onclick = async () => {
+    $("#ai_snote").textContent = T_("Asking the server…");
+    try {
+      const r = await api("POST", "ai/server_models", { url: $("#ai_surl").value.trim(), key: $("#ai_skey").value });
+      $("#ai_smodels").innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join("");
+      $("#ai_snote").textContent = r.models.length ? T_("It answered. Models there: {0}", r.models.slice(0, 12).join(", ")) : T_("It answered, but it has no models yet. Add one there first.");
+      if (r.models.length && !$("#ai_smodel").value) { $("#ai_smodel").value = r.models[0]; mark(); }
+    } catch (e) { $("#ai_snote").textContent = "⚠ " + e.message; }
+  };
+  $("#ai_try").onclick = async () => {
+    const b = bumpers.find((x) => x.id === $("#ai_tb").value);
+    $("#ai_try").disabled = true; $("#ai_tnote").textContent = T_("Writing… (the first one takes longer while the model loads)");
+    try {
+      const r = await api("POST", "ai/write", { channel: $("#ai_tch").value, bumper: b || undefined, temperature: +$("#ai_temp").value, prompt: collect().ai_prompt });
+      $("#ai_tout").style.display = "";
+      $("#ai_tlines").innerHTML = r.ok ? r.lines.map((l) => `<div>${esc(l)}</div>`).join("") : `<div class="sub">⚠ ${esc(T_("Not usable: {0}. On air, the bumper's own text would have aired instead.", T_(r.why)))}</div>`;
+      $("#ai_tasked").textContent = r.asked + "\n\n──────── " + r.model + " · " + (r.ms / 1000).toFixed(1) + " s\n" + (r.raw || "(nothing)");
+      $("#ai_tnote").textContent = T_("{0} seconds", (r.ms / 1000).toFixed(1));
+    } catch (e) { $("#ai_tnote").textContent = "⚠ " + e.message; }
+    $("#ai_try").disabled = false; reload(); drawLog();
+  };
+  const drawLog = async () => {
+    let L = [];
+    try { L = await api("GET", "ai/log"); } catch (e) { /* shown empty */ }
+    if (!$("#ai_log")) return;
+    $("#ai_log").innerHTML = L.length ? `<div class="ailog">${L.slice(0, 60).map((e) => {
+      const st = e.purpose === "test" ? ["Test", ""] : e.aired ? ["Aired", "ok"] : !e.ok ? ["Not used", "off"] : e.for * 1000 > Date.now() ? ["Waiting to air", ""] : ["Not aired", "off"];
+      return `<div class="airow"><span class="sub" data-noi18n>${aiWhen(e.t)}</span><span class="badge ${st[1]}">${st[0]}</span>
+        <span data-noi18n><b>${esc(e.bumper)}</b> <span class="sub">${esc(e.channel || "")}</span><br>${e.ok ? esc(e.lines.join(" / ")) : `<span class="sub">${esc(T_(e.why))}${e.raw ? " — “" + esc(e.raw.slice(0, 160)) + "”" : ""}</span>`}</span></div>`;
+    }).join("")}</div>` : `<p class="sub" style="margin:0">${T_("Nothing yet. What the model writes for the air, and each test, is listed here.")}</p>`;
+  };
+  $("#ai_logre").onclick = drawLog;
+  $("#ai_logclr").onclick = async () => { if (!confirm(T_("Clear the list?"))) return; await api("DELETE", "ai/log"); drawLog(); };
+  leaveGuard = (silent) => !(dirty && (silent || !confirm("Leave without saving?")));
+  modeDraw(); tempDraw(); draw(); drawLog();
+  if ((S.install || {}).running || (S.download || {}).running) poll();
+}
+
 async function showBumper(id) {
   let b;
   await Promise.all([loadThemes(), loadDefs()]);
@@ -2264,6 +2466,7 @@ async function showBumper(id) {
   let sel = 0, playing = null;
   const st = b.style;
   const BS = (...keys) => advAt(st, DEFS.bumper_style, keys);
+  const ai = b.ai || {}, aiS = await api("GET", "ai").catch(() => ({}));
   const defMusic = ((await api("GET", "settings").catch(() => ({}))).bumper_music_path || "");
   view.innerHTML = `<div class="row" style="margin-bottom:16px"><a href="#/bumpers" class="btn small">← Bumpers</a>
       <h1 style="margin:0">${id === "new" ? "New bumper" : nm(b.name)}</h1><span class="spacer"></span><button class="btn primary" id="save">Save</button></div>
@@ -2276,6 +2479,18 @@ async function showBumper(id) {
           <optgroup label="Time of day">${TIME_WHEN.map((k) => `<option value="${k}" ${b.when === k ? "selected" : ""}>${WHEN_LABEL[k]}</option>`).join("")}</optgroup>
           <optgroup label="Weather (from your weather channel)">${Object.keys(WHEN_SHORT).filter((k) => !TIME_WHEN.includes(k)).map((k) => `<option value="${k}" ${b.when === k ? "selected" : ""}>${WHEN_LABEL[k]}</option>`).join("")}</optgroup></select></label>
       </div></div>
+      <div class="card aicard"><h2>✨ AI writer</h2>
+        <label class="check"><input type="checkbox" id="b_ai" ${ai.on ? "checked" : ""}> Let the AI writer rewrite this bumper each time it airs</label>
+        <div id="b_aibox" style="margin-top:10px">
+          <label class="f"><span>What should it say?</span> <span class="sub">In your own words: what the bumper is for, and any tone you want.</span>
+            <textarea id="b_ask" rows="3" maxlength="800" placeholder="${esc(aiS.default_ask || "")}">${esc(ai.ask || "")}</textarea></label>
+          <div class="form${ai.temp == null ? " adv" : ""}" style="margin-top:10px">
+            <label class="f">Temperature<select id="b_aitm"><option value="">The station's setting</option><option value="own" ${ai.temp != null ? "selected" : ""}>Its own…</option></select></label>
+            <label class="f" id="b_aitl"><span><b id="b_aitv" data-noi18n></b></span><input type="range" id="b_ait" min="0.1" max="1.6" step="0.05" value="${ai.temp != null ? ai.temp : 0.9}"></label></div>
+          <p class="sub" id="b_ainote" style="margin-bottom:6px"></p>
+          <div class="row"><button class="btn small" type="button" id="b_aitry">✨ Try it</button><span class="sub" id="b_aitnote"></span></div>
+          <div class="aiout" id="b_aiout" style="display:none;margin-top:10px" data-noi18n></div>
+          <p class="sub" style="margin-bottom:0">The cards below are this bumper's own text. They set how many lines the AI writes and how long each stays up, and they air whenever the AI's words aren't ready or don't pass the checks.</p></div></div>
       <div class="card"><h2>Cards</h2><div id="cards"></div>
         <div class="row" style="margin-top:8px"><button class="btn small" id="addcard">+ Add card</button><span class="spacer"></span>
           <label class="f${+b.gap === 0.35 ? " adv" : ""}" style="flex-direction:row;align-items:center;gap:8px">Black between cards (s)<input type="number" id="b_gap" min="0" max="3" step="0.05" value="${b.gap}" style="width:80px"></label></div>
@@ -2306,9 +2521,29 @@ async function showBumper(id) {
 
   const collect = () => ({ id: id === "new" ? undefined : b.id, name: $("#b_name").value.trim() || "Bumper", kind: $("#b_kind").value,
     when: $("#b_when").value, pack: b.pack,
+    ai: { on: $("#b_ai").checked, ask: $("#b_ask").value.trim(), temp: $("#b_aitm").value === "own" ? +$("#b_ait").value : null },
     gap: +$("#b_gap").value || 0, music_path: $("#b_music").value.trim(), cards: b.cards,
     style: { bg: $("#s_bg").value, fg: $("#s_fg").value, font: $("#s_font").value, size: $("#s_size").value, align: $("#s_align").value,
       case: $("#s_case").value, tag: $("#s_tag").value, tag_pos: $("#s_tagpos").value, font_path: $("#s_fontpath").value.trim(), font_id: $("#s_fontid").value } });
+  const aiSync = () => {
+    $("#b_aibox").style.display = $("#b_ai").checked ? "" : "none";
+    $("#b_aitl").style.display = $("#b_aitm").value === "own" ? "" : "none";
+    const v = +$("#b_ait").value; $("#b_aitv").textContent = `${v.toFixed(2)} · ${window.t ? window.t(aiTempName(v)) : aiTempName(v)}`;
+    $("#b_ainote").innerHTML = aiS.enabled && aiS.ready ? "" : (window.t ? window.t('The AI writer isn\'t set up yet, so this bumper airs with its own text for now. <a href="#/ai">Set it up</a>') : 'The AI writer isn\'t set up yet, so this bumper airs with its own text for now. <a href="#/ai">Set it up</a>');
+  };
+  ["b_ai", "b_aitm", "b_ait"].forEach((k) => $("#" + k).addEventListener("input", aiSync));
+  aiSync();
+  $("#b_aitry").onclick = async () => {
+    const T_ = (x, ...v) => (window.t ? window.t(x, ...v) : x.replace(/\{(\d)\}/g, (m, i) => v[+i]));
+    $("#b_aitry").disabled = true; $("#b_aitnote").textContent = T_("Writing… (the first one takes longer while the model loads)");
+    try {
+      const r = await api("POST", "ai/write", { bumper: collect() });
+      $("#b_aiout").style.display = "";
+      $("#b_aiout").innerHTML = r.ok ? r.lines.map((l) => `<div>${esc(l)}</div>`).join("") : `<div class="sub">⚠ ${esc(T_("Not usable: {0}. On air, the bumper's own text would have aired instead.", T_(r.why)))}</div>`;
+      $("#b_aitnote").textContent = T_("{0} seconds", (r.ms / 1000).toFixed(1));
+    } catch (e) { $("#b_aitnote").textContent = "⚠ " + e.message; }
+    $("#b_aitry").disabled = false;
+  };
   let deb;
   const preview = () => { clearTimeout(deb); deb = setTimeout(async () => {
     try { $("#pimg").src = await renderCardImg(collect(), sel); } catch (e) { toast(e.message, true); }

@@ -1303,6 +1303,16 @@ class ChannelSession(BaseSession):
                 bumper = random.choice(pool) if pool else None
             if bumper:
                 bumper = self._weather_swap(bumper, entry, now)
+            written = None
+            if bumper and (bumper.get("ai") or {}).get("on"):      # fresh words from the AI writer, if they're ready
+                try:
+                    written = self.app.ai.take(self._channel(), entry, bumper)
+                except Exception as e:
+                    self.logf(f"AI bumper text unavailable ({e})")
+                if written:
+                    bumper = written
+                elif self.app.store.settings.get("ai_enabled"):
+                    self.logf(f"AI bumper “{bumper['name']}”: no fresh text ready, airing the plain version")
             if bumper:
                 st = self.app.store.settings
                 wx = self.app.weather.bumper_info((ch.get("clock") or {}).get("format", "12h"))[0] \
@@ -1314,7 +1324,8 @@ class ChannelSession(BaseSession):
                 cmd = b.segment(ch, concat=str(pl), music=pick_music(bumper.get("music_path") or st.get("bumper_music_path")
                                                                  or ch.get("music_path")),
                                 **common)
-                self.logf(f"start bumper: {bumper['name']} dur={duration:.1f}s ts={ts:.1f}")
+                self.logf(f"start bumper: {bumper['name']}{' (written by AI: ' + ' / '.join(c['text'] for c in bumper['cards']) + ')' if written else ''}"
+                          f" dur={duration:.1f}s ts={ts:.1f}")
                 play = Play(Proc(cmd, self.logf, f"bumper: {bumper['name']}"), entry, offset, duration, ts, kind)
                 play.detail, play.label = None, f"bumper: {bumper['name']}"
                 self.last_play, self.cur_proc = play, play.proc

@@ -1109,6 +1109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"start": t0, "end": t0 + hours * 3600, "now": now, "channels": out})
         if path == "bumpers" or path.startswith("bumpers/"):
             return self.bumper_api(method, path[len("bumpers"):].strip("/"), qs)
+        if path == "ai" or path.startswith("ai/"):
+            return self.ai_api(method, path[len("ai"):].strip("/"), qs)
         if path == "channels":
             if method == "GET":
                 prof = self.viewer_profile(qs)
@@ -1505,6 +1507,66 @@ class Handler(BaseHTTPRequestHandler):
             self._reschedule_bumper_channels()
             return self.json({"ok": True})
         self.error(404, "unknown bumper endpoint")
+
+    def ai_api(self, method, rest, qs=None):
+        """The AI writer's admin page: setup, models, a test run, and the log of what it wrote."""
+        from .ai import AiError
+        ai, store = self.app.ai, self.app.store
+        try:
+            if not rest and method == "GET":
+                return self.json(ai.status())
+            if rest == "log" and method == "GET":
+                return self.json(list(reversed(ai.log_entries()))[:120])
+            if rest == "log" and method == "DELETE":
+                ai.clear_log()
+                return self.json({"ok": True})
+            if rest == "install" and method == "POST":
+                gpu = (self.body_json() or {}).get("gpu")
+                if gpu is not None:
+                    store.update_settings({"ai_gpu": bool(gpu)})
+                return self.json({"started": ai.install_runner(gpu)})
+            if rest == "models/download" and method == "POST":
+                q = self.body_json() or {}
+                return self.json({"name": ai.download_model(q.get("id"), q.get("url"))})
+            if rest == "models/cancel" and method == "POST":
+                ai.cancel_download()
+                return self.json({"ok": True})
+            if rest.startswith("models/") and method == "DELETE":
+                ai.delete_model(urllib.parse.unquote(rest[len("models/"):]))
+                return self.json({"ok": True})
+            if rest == "server_models" and method == "POST":     # what another server offers (before it's saved)
+                q = self.body_json() or {}
+                key = q.get("key")
+                return self.json({"models": ai.server_models(q.get("url"), store.settings.get("ai_server_key") if key in (None, "") else key)})
+            if rest == "unload" and method == "POST":
+                ai.stop_runner()
+                return self.json({"ok": True})
+            if rest == "write" and method == "POST":             # a test run: this bumper, now, on this channel
+                q = self.body_json() or {}
+                b = store._norm_bumper(q.get("bumper") or {"name": "Test", "kind": "any", "ai": {"on": True},
+                                                         "cards": [{"text": "you're watching television.", "seconds": 3},
+                                                                   {"text": "good choice.", "seconds": 3}]})
+                ch = store.channel(q.get("channel") or "") or next(
+                    (c for c in store.channels() if c.get("type") not in ("guide", "weather", "pictures")), None)
+                now = time.time()
+                entry = {"s": now, "d": store.bumper_duration(b), "place": b["kind"], "ctx": dict(self.SAMPLE_CTX)}
+                if ch:
+                    try:
+                        cur = next((e for e in reversed(self.app.sched.ensure(ch)) if e["k"] == "program" and e["s"] <= now), None)
+                        nxt = self.app.sched.next_program(ch, now + 1)
+                        if cur and (cur.get("i") or {}).get("title"):
+                            entry["ctx"] = {"show": cur["i"]["title"], "episode": cur["i"].get("episode_title", ""),
+                                            "next": ((nxt or {}).get("i") or {}).get("title", "")}
+                    except Exception:
+                        pass
+                ch = ch or {"id": "", "name": "Toon TV", "number": 7}
+                temp = q.get("temperature")
+                rec = ai.write(b, ch, entry, now, temperature=float(temp) if temp not in (None, "") else None,
+                               base_prompt=q.get("prompt") if "prompt" in q else None, purpose="test")
+                return self.json(rec)
+        except AiError as e:
+            return self.error(400, str(e))
+        self.error(404, "unknown AI endpoint")
 
     def _reschedule_bumper_channels(self):
         """New or deleted bumpers: re-plan the future (after the current show) of channels that use bumpers."""

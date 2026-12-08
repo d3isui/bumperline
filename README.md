@@ -49,6 +49,8 @@ ffmpeg that already comes with Jellyfin.
 - Drop in hour-long commercial compilations as they are: the separate ads are found automatically.
 - 60+ built-in bumpers in a deadpan late-night style ("and now, back to {show}."), some that quote the local weather,
   plus your own text or video bumpers.
+- **AI bumpers**: a small language model on your own computer (built in, or Ollama / LM Studio) writes fresh bumpers from
+  what's on, what's next, the hour and the weather. Bring your own GGUF model, set the prompt and the temperature.
 - A CRT effect per channel: scanlines, 90s TV, arcade monitor, VHS tape or a black-and-white set, for that old-television look.
 - Per-channel picture quality: 720p to 4K, chosen by you or automatically from the channel's shows, in H.264 or HEVC.
 - A recap card between shows: "That was X. Up next, Y. After that, Z. Only on (your channel)."

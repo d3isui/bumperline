@@ -925,10 +925,17 @@ def build_report(data_dir, checks, app=None, extra_files=None):
         ld = data_dir / "logs"
         for p in sorted(ld.glob("channel-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:20] if ld.is_dir() else []:
             z.writestr(f"logs/{p.name}", red.text("\n".join(tail_lines(p, 3000))) + "\n")
-        for nm in ("launcher.log", "startup-error.log", "crashes.json"):
+        for nm in ("launcher.log", "startup-error.log", "crashes.json", "ai-runner.log"):
             p = ld / nm
             if p.is_file():
                 z.writestr(f"logs/{nm}", red.text("\n".join(tail_lines(p, 5000))) + "\n")
+        if app and getattr(app, "ai", None):                # the AI writer: how it's set up and what it wrote lately
+            try:
+                st = app.ai.status()
+                z.writestr("ai.json", red.text(json.dumps({"status": st, "log": app.ai.log_entries()[-150:]}, indent=1,
+                                                          default=str)))
+            except Exception:
+                pass
         for fn, data in (extra_files or {}).items():
             z.writestr(fn, red.text(data))
         if app:

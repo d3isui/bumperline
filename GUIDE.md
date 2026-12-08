@@ -1445,6 +1445,154 @@ same kind plays instead. With no weather channel set up, weather bumpers are lef
 
 ---
 
+
+## AI bumpers: the AI writer
+
+Bumperline can run a small language model on your own computer and have it write bumpers. A bumper marked **✨ AI**
+gets fresh words each time it airs, written from what the channel knows at that moment:
+
+> **that was space pups.** / **next: the long weekend.** / **it's 41° and raining out there. stay in.**
+
+It's off until you set it up, nothing leaves your computer (unless you point it at a model somewhere else yourself),
+and a channel never waits on it: every AI bumper has its own text, which airs whenever the model's words aren't ready
+or don't pass the checks.
+
+### Setting it up
+
+Open **Bumpers → ✨ AI writer → Set it up**.
+
+1. **How the model runs**: leave it on **Built in**.
+2. **The runner**: click **Install the runner**. This downloads llama.cpp (an open-source program of about 20 MB,
+   [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)) from its makers, checks it against the
+   checksum GitHub publishes, and keeps it in `data/tools/llama`. It listens only on this computer, runs at low
+   priority so the video encoder comes first, and only runs while there's writing to do.
+3. **The model**: download one of the two suggested models.
+
+   | Model | Download | Free memory | For |
+   |-------|----------|-------------|-----|
+   | **Qwen3.5 2B** | 1.3 GB | about 2.5 GB | The suggested one: the better writer of the two, in many languages. |
+   | **Qwen3.5 0.8B** | 0.5 GB | about 1.2 GB | Small computers: faster and lighter, plainer writing. |
+
+   Both are open models under the Apache 2.0 licence, in 4-bit GGUF form.
+4. Tick **Let the AI writer write the AI bumpers** and **Save**.
+5. Use **Try it** to see what it writes for one of your channels. The first one takes longer while the model loads.
+
+Five AI bumpers come built in (Up next, Back to the show, Into the break, Station ident, Weather aside). They're in
+the bumper library with an **✨ AI** badge, and they air on any channel that has bumpers turned on, like the others.
+
+### Your own models
+
+"Small" here means about two billion parameters or fewer: that's what this job needs and what most computers can run
+beside a video encoder. Anything in **GGUF** form works, though.
+
+- **From a link**: under Advanced options on the AI writer page, paste the link to a `.gguf` file and click
+  **Download**. On Hugging Face, use the file's own link (a page link ending in `/blob/main/…gguf` is converted for
+  you).
+- **By hand**: copy the `.gguf` file into the `models` folder inside Bumperline's data folder (the page shows the
+  full path) and reload the page.
+- Pick the model to use from the list and **Save**. Files named `mmproj-…` are the picture half of a vision model
+  and aren't listed.
+
+Models that "think" before answering work too: the thinking is switched off where the runner allows it and thrown
+away otherwise. They're slower, so prefer a plain instruct model.
+
+### Using Ollama, LM Studio or another program
+
+If you already run models with something else, choose **Another program** instead. Anything that speaks the OpenAI
+chat API works.
+
+1. **Address**: where that program listens, as the Bumperline computer sees it. Ollama is usually
+   `http://localhost:11434`, LM Studio `http://localhost:1234`.
+2. Click **Find models** and pick one (or leave the box empty to use the first it offers).
+3. **Key**: only if the server asks for one (under Advanced options).
+4. **Save**, then **Try it**.
+
+In Docker, `localhost` is the container: use the host's address (see [Run it in Docker](#run-it-in-docker)), or
+`http://host.docker.internal:11434` where that name exists.
+
+### What it's told, and the temperature
+
+**Its job and its voice** is the base prompt: the standing instructions every AI bumper starts from. It comes filled
+in, you can rewrite it, and **Back to the built-in prompt** restores it:
+
+```
+You write the short on-screen bumpers for a TV channel: the few words a station shows between programmes.
+Voice: dry, warm and a little playful, like a late-night cable channel talking to one person on the sofa. Plain, everyday words. Short sentences.
+Use only the facts you are given. Never invent anything about a show: no plot, no cast, no times. If a fact is missing, write around it.
+No hashtags, no emoji, no quotation marks, no exclamation marks. Never say that you are an AI or a model.
+```
+
+Bumperline adds the rest for each bumper, so editing the prompt can't break anything:
+
+- **The facts for that moment**: the station and channel, the day, date and time of day, what just aired or is on
+  now, what's next and when it starts (with its episode title, what it's about, its kind and year when your library
+  has them), what follows that, and the weather outside with today's high and low and tomorrow's outlook when you
+  have a [weather channel](#the-weather-channel).
+- **The bumper's own instructions** ("What should it say?").
+- **The format**: how many lines and how long each may be, taken from the bumper's cards, and the station's language.
+- A note for **kids' channels** to keep it gentle, and the last few things it wrote for that bumper so it doesn't
+  repeat itself.
+
+**Temperature** is how adventurous the writing is. Lower (0.3 to 0.6) is careful and more alike from one time to the
+next; higher (1.2 and up) is funnier and stranger and goes wrong more often, which means more bumpers fall back to
+their own text. It starts at 0.9. A bumper can have its own temperature.
+
+**Words and phrases that must never appear** (Advanced options): one per line. A bumper that uses one isn't shown.
+
+<p align="center"><img src="docs/screenshots/ai-writer.jpg" alt="The AI writer page: how the model runs, the runner and the model" width="820"></p>
+
+### Making a bumper an AI bumper
+
+Open any text bumper (or make a new one) and tick **Let the AI writer rewrite this bumper each time it airs**.
+
+- **What should it say?** In your own words: what the bumper is for and any tone you want. For example, "Tease the
+  next show, and be a little rude about the weather."
+- **Temperature**: the station's setting, or its own (Advanced options).
+- **Try it** writes one now.
+- **The cards are the bumper's own text.** They set how many lines the AI writes (one per card, up to four) and how
+  long each stays on screen, and they're what airs when the AI's words aren't ready. Write them as a plain version
+  of what you want; the model sees them as an example of length and feel.
+- Where it plays, when it plays, the look, the font and the music work as for any bumper.
+
+<p align="center"><img src="docs/screenshots/ai-bumper-editor.jpg" alt="The AI writer section of the bumper editor, with a test run" width="560"></p>
+
+### How it works on air
+
+- **Written ahead.** A background task looks about five minutes down the schedule of the channels that are being
+  watched and writes the AI bumpers coming up, one at a time. Channels nobody is watching aren't written for.
+- **Checked.** The answer has to be the right number of short lines, made of words, with no links, brackets, blocked
+  words or refusals. Numbering, quotation marks, emoji and markup are cleaned off. If it fails, the model gets one
+  more, calmer try.
+- **Or the plain version.** If nothing usable is ready when the bumper airs, its own text airs. The channel's log
+  says which happened.
+- **The model comes and goes.** It's loaded when there's writing to do and leaves memory ten minutes after its last
+  use (changeable under Advanced options).
+- **What it has written** on the AI writer page lists everything: aired, waiting to air, not used (with the reason),
+  and your tests.
+
+<p align="center"><img src="docs/screenshots/ai-writer-log.jpg" alt="Try it and the list of what the AI writer has written" width="820"></p>
+
+### Good to know
+
+- **It's a small model.** It will sometimes be flat, odd or wrong. The prompt tells it to use only the facts it's
+  given, and the checks catch the worst, but they can't tell whether a joke is funny or a claim is true. Read the log
+  now and then, and tune the prompt, the temperature and each bumper's instructions.
+- **Speed.** On a processor alone, a bumper takes a few seconds to write. That's why they're written ahead.
+- **Memory.** The model needs free memory about twice its file size. If the computer is short, use the smaller
+  model.
+- **Graphics card** (Advanced options): the runner's Vulkan build is faster but shares the card with the video
+  encoder. Install the runner again after changing this.
+- **Languages.** It writes in the station's language (Settings → Language). Small models are best in English.
+- **Docker.** The runner and the models are kept in the data volume, so they survive updates. If the runner won't
+  start in a container, the page says why; **Another program** pointed at Ollama on the host is the other way.
+- **Privacy.** With the built-in runner everything stays on your computer. With **Another program**, the facts above
+  are sent to the address you give.
+- **Asking for help?** The diagnostic report (**Help → Download a diagnostic report**) includes how the AI writer is
+  set up, what it wrote lately and the runner's log, with keys taken out.
+- **If the model won't start**, the page shows the last line of `data/logs/ai-runner.log`. The usual causes are too
+  little free memory, a model file that didn't finish downloading, or a model newer than the runner (click **Get the
+  newest**).
+
 ## The guide channel
 
 The guide channel is channel 1 when you first start the app: a live channel with a big clock, a "Now On" spotlight

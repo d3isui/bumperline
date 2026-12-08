@@ -208,6 +208,10 @@ def main(args):
             app.hls.stop_all()
         except Exception:
             pass
+        try:
+            app.ai.stop_runner()                # (the language model, if the AI writer had one loaded)
+        except Exception:
+            pass
         app.sessions.stop_all()
         app.cast.shutdown()
         threading.Thread(target=httpd.shutdown, daemon=True).start()

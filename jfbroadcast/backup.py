@@ -33,7 +33,7 @@ def _manifest_name(z):
 FILES = ["config.json", "profiles.json"]
 DIRS = ["avatars", "brand", "logos", "fonts", "themes", "youtube", "cache/adsplit", "state"]
 SKIP = {"state/restart.json", "state/ffmpeg-path.txt"}         # this machine only
-SECRET_SETTINGS = ("jellyfin_api_key", "emby_api_key", "plex_token", "admin_password", "map_api_key")
+SECRET_SETTINGS = ("jellyfin_api_key", "emby_api_key", "plex_token", "admin_password", "map_api_key", "ai_server_key")
 SECRET_FILES = ("youtube/cookies.txt",)
 PENDING = "restore-pending.json"
 NAME_RE = re.compile(r"[A-Za-z0-9._-]+\.zip")

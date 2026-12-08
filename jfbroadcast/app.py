@@ -77,6 +77,8 @@ class App:
         from .updater import Updater
         self.updater = Updater(self)
         self.weather = WeatherService(self)
+        from .ai import AiWriter
+        self.ai = AiWriter(self)
         from .ytlive import LiveWatch
         self.ytlive = LiveWatch(self)                      # YouTube live alerts
         from .pictures import Library
@@ -639,6 +641,7 @@ class App:
         threading.Thread(target=self.encoder_check, daemon=True, name="encoder-check").start()
         threading.Thread(target=self._setup_check, daemon=True, name="setup-check").start()
         self.ytlive.start()
+        self.ai.start()
         threading.Thread(target=self._maintain, daemon=True, name="maintenance").start()
         threading.Thread(target=self.cast.start, daemon=True, name="cast-discovery").start()
 
