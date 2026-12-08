@@ -502,6 +502,29 @@ class App:
         return {"resolution": res, "codec": codec, "kbps": kbps, "source": source, "encoder": enc, "problem": problem,
                 "device": device, "wanted_codec": "hevc" if ch.get("video_codec") == "hevc" else "h264"}
 
+    def crt_check(self):
+        """(can this ffmpeg do the CRT effect?, why not). Tried once per ffmpeg with the look that uses every filter;
+        if it can't (a cut-down ffmpeg without one of them), channels play without the effect instead of failing."""
+        from . import crt
+        from .ffmpeg import esc
+        key = self.ffmpeg_path()
+        c = self.__dict__.setdefault("_crt_checks", {})
+        if key not in c:
+            try:
+                g = "[0:v]format=yuv420p," + crt.graph({"style": "vhs"}, 320, 240, self.store.data_dir / "cache" / "crt", esc) + "[v]"
+                r = subprocess.run([key, "-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=320x240:r=5:d=1",
+                                    "-filter_complex", g, "-map", "[v]", "-frames:v", "3", "-f", "null", "-"],
+                                   capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                why = ([l.strip() for l in (r.stderr or "").splitlines() if l.strip()] or ["it didn't start"])[0][-200:]
+                c[key] = (r.returncode == 0, "" if r.returncode == 0 else why)
+            except subprocess.TimeoutExpired:
+                c[key] = (True, "")               # (a busy computer: assume it can, as before)
+            except Exception as e:
+                c[key] = (False, str(e)[:200])
+            if not c[key][0]:
+                log.warning("this ffmpeg can't do the CRT effect (%s): channels with it turned on play without it", c[key][1])
+        return c[key]
+
     def ffmpeg_has_encoder(self, name):
         """Does this ffmpeg have the encoder (asked once per ffmpeg)?"""
         key = self.ffmpeg_path()
@@ -547,6 +570,8 @@ class App:
             st = dict(st, hw_decode=False)
         b = Builder(st, self.ffmpeg_path(), self.fonts())
         b.clock_font = self.clock_font
+        if self.crt_check()[0]:
+            b.crt_dir = self.store.data_dir / "cache" / "crt"
         b.input_queue = self.ffmpeg_input_queue()
         b.reconnect_net = self.ffmpeg_http_option("reconnect_on_network_error")
         return b

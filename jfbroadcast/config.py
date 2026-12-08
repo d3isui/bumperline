@@ -206,6 +206,8 @@ CHANNEL_DEFAULT = {
     "resolution": "",
     "video_codec": "",
     "video_bitrate_kbps": 0,
+    # the CRT effect: the channel looks like it's on an old TV (crt.py). style "" = off
+    "crt": {"style": "", "strength": "normal", "shape": "rounded"},
     # the recap card between shows ("That was X. Up next, Y. After that, Z. Only on <channel>"): every = one in
     # how many show changes get it; its look and wording belong to the theme
     "recap": {"enabled": False, "every": 1, "seconds": 10},

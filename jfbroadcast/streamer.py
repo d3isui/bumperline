@@ -607,6 +607,7 @@ class BaseSession(threading.Thread):
         return {"channel": {"name": self.ch.get("name"), "number": self.ch.get("number"), "type": self.ch.get("type") or ""},
                 "output": {"encoder": st.get("video_encoder") or "libx264", "preset": preset,
                            "codec": (self.video or {}).get("codec") or "h264", "size_from": (self.video or {}).get("source"),
+                           "crt": ((self.app.store.channel(self.ch["id"]) or {}).get("crt") or {}).get("style") if b.crt_dir else "",
                            "width": b.W, "height": b.H, "fps": b.fps,
                            "video_kbps": int(st.get("video_bitrate_kbps") or 4000),
                            "audio_kbps": int(st.get("audio_bitrate_kbps") or 192),

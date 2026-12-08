@@ -465,7 +465,7 @@ function card(c) {
       <div class="tags">${c.type === "guide" ? '<span class="badge">Guide</span>' : c.type === "weather" ? '<span class="badge">Weather</span>' : c.type === "pictures" ? '<span class="badge">Pictures</span>' : ""}
       ${c.kids ? '<span class="badge" style="color:var(--green);border-color:color-mix(in srgb,var(--green) 60%,transparent)">🧸 Kids</span>' : c.locked ? '<span class="badge">🔒 Locked</span>' : ""}
       ${(c.music || {}).enabled ? '<span class="badge">🎵 Music</span>' : ""}
-      ${(c.video || {}).resolution && c.video.resolution !== c.video.station ? `<span class="badge" data-noi18n title="${esc(RES_NAMES[c.video.resolution] || c.video.resolution)}">${esc((RES_NAMES[c.video.resolution] || c.video.resolution).split(" (")[0])}</span>` : ""}${(c.video || {}).codec === "hevc" ? '<span class="badge" data-noi18n>HEVC</span>' : ""}
+      ${(c.video || {}).resolution && c.video.resolution !== c.video.station ? `<span class="badge" data-noi18n title="${esc(RES_NAMES[c.video.resolution] || c.video.resolution)}">${esc((RES_NAMES[c.video.resolution] || c.video.resolution).split(" (")[0])}</span>` : ""}${(c.video || {}).codec === "hevc" ? '<span class="badge" data-noi18n>HEVC</span>' : ""}${(c.crt || {}).style ? '<span class="badge" data-noi18n>CRT</span>' : ""}
       ${c.enabled ? "" : '<span class="badge off">Off the air</span>'}${live ? `<button class="badge live" data-viewers="${c.id}" data-name="${label}" title="Who's watching?"><span class="dot live" style="width:7px;height:7px;box-shadow:none"></span> ${c.session.viewers} watching</button>` : ""}${pool}</div></div></div>
     <div class="body">
     ${c.session && c.session.speed && c.session.speed < 0.95 ? `<div class="sub" style="color:var(--red)">⚠ Encoding at only ${c.session.speed}× real time, so viewers will buffer. Try a faster preset, 720p, or a GPU encoder in Settings.</div>` : ""}
@@ -716,6 +716,7 @@ async function showChannel(id) {
     ["name", "Station name as text"], ["none", "Nothing"]];
   const br = ch.breaks || {}, bu = ch.bumpers || {}, sub = ch.subtitles || {}, rc = ch.recap || {};
   const stationRes = (ch.video || {}).station || "1280x720";
+  const crt = ch.crt || {};
   const brSources = [...(br.sources || [])], buSources = [...(bu.sources || [])];
   view.innerHTML = `
   <div class="row" style="margin-bottom:16px"><a href="#/channels" class="btn small">← Channels</a>
@@ -767,6 +768,17 @@ async function showChannel(id) {
       <p class="sub" id="pic_auto" style="display:none">Auto looks at a sample of this channel's shows and picks the smallest standard size that holds most of them, up to the limit in <a href="#/settings/auto_resolution_max">Settings → Video</a>. It decides when the stream starts and keeps that size while it runs.</p>
       <div class="warnbox" id="pic_hevc" style="display:none;margin-top:10px">HEVC needs a player that can show it. The TV app and most browsers can when the device has an HEVC decoder (nearly every 4K TV and recent phone or computer does); Firefox and older Chromecasts often can't. A viewer whose device can't play it is told so instead of seeing a black screen. HDR is still converted to standard colours.</div>
       <div class="warnbox" id="pic_big" style="display:none;margin-top:10px">A 4K picture is about nine times the work of 720p. A graphics card encoder (Settings → Video) is strongly recommended; if the channel can't keep up, viewers will buffer and the channel's log will say so.</div>
+    </div>
+    <div class="card" data-tab="appearance" id="crtcard"><h2>📺 CRT effect</h2>
+      <p class="sub" style="margin-top:0">Make this channel look like it's on an old television: scanlines, soft edges, the glow of a tube. It covers everything on the channel (shows, cards, the logo and clock) and every player shows it.</p>
+      <div class="form">
+        <label class="f">Look<select id="crt_style">${CRT_STYLES.map(([v, l]) => `<option value="${v}" ${crt.style === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f crt_on">Strength<select id="crt_strength">${[["subtle", "Subtle"], ["normal", "Normal"], ["strong", "Strong"]].map(([v, l]) => `<option value="${v}" ${(crt.strength || "normal") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f crt_on">Screen shape<select id="crt_shape">${[["flat", "Square corners"], ["rounded", "Rounded corners"], ["curved", "Curved tube"]].map(([v, l]) => `<option value="${v}" ${(crt.shape || "rounded") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>
+      <p class="sub crt_on" id="crt_note"></p>
+      <div class="preview crt_on" id="crt_pv" style="margin-top:10px;max-width:720px"><img alt="" data-nodirty></div>
+      <p class="sub crt_on">The preview is a test picture, not what's on now. Saving restarts the channel's stream. The effect is extra work for the computer (see the note above), and fine lines need more data to stay crisp: if the picture turns blocky, raise this channel's bitrate under Picture quality.</p>
     </div>
     ${pictures ? `<div class="card" data-tab="content"><h2>🖼 Pictures</h2>
       <p class="sub" style="margin-top:0">A slideshow of photos from folders on the computer ${esc(BRAND.short || BRAND.name)} runs on, with music if you like.
@@ -1200,7 +1212,8 @@ async function showChannel(id) {
   const corner = (id) => ($(`[data-corner=${id}] button.on`) || {}).dataset?.pos;
 
   const collect = () => {
-    const d = { resolution: $("#ch_res").value, video_codec: $("#ch_codec").value, video_bitrate_kbps: Math.max(0, +$("#ch_kbps").value || 0),
+    const d = { crt: { style: $("#crt_style").value, strength: $("#crt_strength").value, shape: $("#crt_shape").value },
+      resolution: $("#ch_res").value, video_codec: $("#ch_codec").value, video_bitrate_kbps: Math.max(0, +$("#ch_kbps").value || 0),
       name: $("#name").value.trim() || "Channel", number: parseFloat($("#number").value) || ch.number,
       group: $("#group").value.trim(), type: $("#type").value, enabled: $("#enabled").checked, kids: $("#kids").checked,
       ...($("#guide_listing") ? { guide_listing: $("#guide_listing").value, guide_block_title: $("#guide_block_title").value.trim(),
@@ -1375,6 +1388,23 @@ async function showChannel(id) {
   };
   ["ch_res", "ch_codec", "ch_kbps"].forEach((k) => $("#" + k).addEventListener("input", picSync));
   picSync();
+  let crtSeq = 0, crtDeb;
+  const crtSync = () => {              // the CRT card: its options and a test picture, only while a look is chosen
+    const style = $("#crt_style").value, T_ = (x) => (window.t ? window.t(x) : x);
+    $$(".crt_on").forEach((el) => (el.style.display = style ? "" : "none"));
+    if (!style) return;
+    $("#crt_note").textContent = T_(CRT_NOTES[style]);
+    clearTimeout(crtDeb);
+    crtDeb = setTimeout(async () => {
+      const my = ++crtSeq;
+      try {
+        const url = await apiImage(`channels/${ch.id}/crt.jpg`, { crt: { style, strength: $("#crt_strength").value, shape: $("#crt_shape").value } });
+        if (my === crtSeq && $("#crt_pv")) $("#crt_pv img").src = url;
+      } catch (e) { if (my === crtSeq) $("#crt_note").textContent = e.message; }
+    }, 150);
+  };
+  ["crt_style", "crt_strength", "crt_shape"].forEach((k) => $("#" + k).addEventListener("input", crtSync));
+  crtSync();
   const guideLive = async () => {      // the guide channel: render the unsaved settings
     const body = { guide_header: ghRead(), header_logo: { ...hl, mode: $("#hl_mode").value, size: +$("#hl_size").value, recolor: $("#hl_recolor").checked },
       theme: $("#theme")?.value, guide_font: $("#guide_font")?.value, guide_display_font: $("#guide_display_font")?.value,
@@ -2654,6 +2684,14 @@ async function apiImage(path, body) {
   return URL.createObjectURL(await r.blob());
 }
 
+const CRT_STYLES = [["", "Off"], ["scanlines", "Scanlines"], ["tv90", "90s TV"], ["arcade", "Arcade monitor"], ["vhs", "VHS tape"], ["bw", "Black & white set"]];
+const CRT_NOTES = {
+  scanlines: "Just the dark lines between the rows of the picture, and slightly darker edges. Sharp, and almost no extra work.",
+  tv90: "The living-room set: scanlines, a softer picture, colours that bleed a little, darker edges. A little extra work.",
+  arcade: "A sharp picture with deep scanlines and vivid colours, like an arcade cabinet or a studio monitor. A little extra work.",
+  vhs: "A worn tape: soft, colours smeared off to one side, grain, and the torn line at the bottom of the picture. The grain makes this the heaviest look.",
+  bw: "A black-and-white set: no colour, grain, soft, with heavy dark edges. The grain makes this one of the heavier looks.",
+};
 const RES_NAMES = { "854x480": "480p (854 × 480)", "1280x720": "720p (1280 × 720)", "1920x1080": "1080p (1920 × 1080)", "2560x1440": "1440p (2560 × 1440)", "3840x2160": "4K (3840 × 2160)" };
 // A theme has parts with settings of their own (mirrors normalize() in themes.py)
 const PART_DEF = {

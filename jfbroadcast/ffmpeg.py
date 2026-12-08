@@ -1,5 +1,6 @@
 """Builds ffmpeg command lines. Every segment of a channel is encoded with identical parameters so the
 MPEG-TS pieces can be glued into one continuous broadcast."""
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,9 @@ import random
 from . import loudness
 from .config import IS_WINDOWS, NO_WINDOW
 from .graphics import image_size
-from . import branding
+from . import branding, crt
+
+log = logging.getLogger("ffmpeg")
 
 
 def esc(value):
@@ -273,6 +276,18 @@ class Builder:
         self.W, self.H = parse_res(settings.get("resolution"))
         self.fps = int(settings.get("framerate") or 30)
         self.clock_font = None        # callable(ch) -> (font file, size scale); set by App.builder()
+        self.crt_dir = None           # where the CRT effect keeps its overlays; set by App.builder() when ffmpeg can do it
+
+    def _finish(self, ch, vtail=""):
+        """How every channel's picture ends (it follows the last filter of the graph and names the output [v]):
+        yuv420p, the channel's CRT effect if it has one, the colour tags, then whatever the encoder wants."""
+        cfg = (ch or {}).get("crt")
+        if self.crt_dir and crt.enabled(cfg):
+            try:
+                return "format=yuv420p," + crt.graph(cfg, self.W, self.H, self.crt_dir, esc, out_tail=f",{TAGS}{vtail}") + "[v]"
+            except Exception as e:           # (the overlay couldn't be drawn or saved: the channel plays without it)
+                log.warning("CRT effect skipped: %s", e)
+        return f"format=yuv420p,{TAGS}{vtail}[v]"
 
     def music_start(self, path):
         """Start music somewhere random in the song (never in its last minute), so a bed doesn't always open the
@@ -650,7 +665,7 @@ class Builder:
         ov, cur, _ = self._overlay_graph(ch, "base", logo_path, up_next, credits)
         graph += ov
         # identical colour tags on every segment, so the H.264 headers never change mid-stream
-        graph.append(f"[{cur}]format=yuv420p,{TAGS}{'' if preview else vtail}[v]")
+        graph.append(f"[{cur}]" + self._finish(ch, "" if preview else vtail))
         a_in = f"{bed_idx}:a" if need_bed else (f"{aud_idx}:a:0" if aud_idx is not None else
                                                 (f"0:a:{audio_index}" if audio_index is not None else "0:a:0"))
         anorm = bed_af + (",loudnorm=I=-16:TP=-1.5:LRA=11" if ch.get("normalize_audio") and not still and not bed_music else "")
@@ -771,7 +786,7 @@ class Builder:
             cur = "cap"
         ov, cur, _ = self._overlay_graph(ch, cur, logo_path)
         graph += ov
-        graph.append(f"[{cur}]format=yuv420p,{TAGS}{'' if preview else vtail}[v]")
+        graph.append(f"[{cur}]" + self._finish(ch, "" if preview else vtail))
         if preview:
             cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg",
                     "-q:v", "3", "pipe:1"]
@@ -848,7 +863,7 @@ class Builder:
                 chain.append(
                     f"drawtext=fontfile={esc(crawl_font)}:text={esc(label)}:expansion=none:fontsize={crawl_size}"
                     f":fontcolor={label_color}:x={bx0 + pad}:y={(by0 + by1) // 2}-th/2")
-        v = "[0:v]" + ",".join(chain) + f",scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{TAGS}{vtail}[v]"
+        v = "[0:v]" + ",".join(chain) + ",scale=out_color_matrix=bt709:out_range=tv," + self._finish(ch, vtail)
         a = f"[1:a]aresample=48000:async=1{music_af},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
         cmd += ["-filter_complex", v + ";" + a, "-map", "[v]", "-map", "[a]"] + venc + [
             "-c:a", "aac", "-b:a", f"{int(st.get('audio_bitrate_kbps') or 192)}k",
@@ -873,9 +888,9 @@ class Builder:
         if scroll:
             v = (f"[0:v]fps={fps},split=2[h][b];[h]crop={W}:{head_h}:0:0[hh];"
                  f"[b]crop={W}:{body_h}:0:{head_h}+mod(t*{spd}\\,{rows_h})[bb];"
-                 f"[hh][bb]vstack=2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{TAGS}{vtail}[v]")
+                 "[hh][bb]vstack=2,scale=out_color_matrix=bt709:out_range=tv," + self._finish(ch, vtail))
         else:
-            v = f"[0:v]fps={fps},crop={W}:{H}:0:0,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{TAGS}{vtail}[v]"
+            v = f"[0:v]fps={fps},crop={W}:{H}:0:0,scale=out_color_matrix=bt709:out_range=tv," + self._finish(ch, vtail)
         a = f"[1:a]aresample=48000:async=1{music_af},aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]"
         cmd += ["-filter_complex", v + ";" + a, "-map", "[v]", "-map", "[a]"] + venc + [
             "-c:a", "aac", "-b:a", f"{int(st.get('audio_bitrate_kbps') or 192)}k",

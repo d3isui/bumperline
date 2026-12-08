@@ -771,6 +771,43 @@ Good to know:
   heavier to decode.
 - Changing a channel's size or format restarts its stream.
 
+#### CRT effect: the look of an old TV
+
+A channel of 90s cartoons looks more like itself on a tube. The **📺 CRT effect** card on the Appearance tab makes one
+channel look as if it's on an old television. It's off unless you choose a look, and each channel has its own.
+
+| Look | What it does |
+|------|--------------|
+| **Scanlines** | Just the dark lines between the rows of the picture, and slightly darker edges. The picture stays sharp. |
+| **90s TV** | The living-room set: scanlines, a softer picture, colours that bleed a little, darker edges. |
+| **Arcade monitor** | A sharp picture with deep scanlines and vivid colours, like an arcade cabinet or a studio monitor. |
+| **VHS tape** | A worn tape: soft, colours smeared off to one side, grain, and the torn line at the bottom of the picture. |
+| **Black & white set** | No colour, grain, a soft picture and heavy dark edges. |
+
+- **Strength**: Subtle, Normal or Strong.
+- **Screen shape**: **Square corners**, **Rounded corners**, or **Curved tube** (rounded corners and edges that bow
+  out in the middle, like the glass of a tube). Only the outline is shaped; the picture itself isn't bent.
+- The card shows a test picture in the look you've chosen, and it changes as you change the options.
+
+<p align="center"><img src="docs/screenshots/crt-looks.jpg" alt="The same test picture with the effect off and in each of the five looks" width="860"></p>
+
+Good to know:
+
+- **It covers the whole channel**: the shows, the Up Next and recap cards, bumpers, the logo and the clock all sit
+  behind the glass. It works on guide, weather and pictures channels too.
+- **It's part of the stream**, so the TV app, browsers, Jellyfin, Plex, Emby and Chromecasts all show it, and viewers
+  can't turn it off. Saving a change restarts the channel's stream.
+- **It's extra work for the computer.** Scanlines is nearly free. 90s TV and Arcade monitor add roughly a tenth to a
+  half, and VHS tape and Black & white set (the ones with grain) can double the work on simple pictures such as
+  cartoons. If a channel starts buffering, try Scanlines or a graphics card encoder.
+- **Fine lines and grain need more data.** If the picture turns blocky, raise the channel's bitrate under
+  [Picture quality](#picture-quality-1080p-4k-and-hevc-per-channel).
+- The lines are sized for the channel's picture (about 240 of them, as on an old set), so the look is the same at
+  720p, 1080p and 4K.
+- The screen is the full widescreen frame. An old 4:3 show keeps its black bars at the sides, with the scanlines and
+  softness on the picture.
+- If the ffmpeg in use lacks one of the filters the effect needs, channels play without it and the log says so.
+
 ### Scheduling tab
 
 **Programming**

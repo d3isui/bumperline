@@ -1109,7 +1109,7 @@ function drawNerds() {
     }
     sec("Sending");
     row("Video", nEsc([`${o.codec === "hevc" ? "HEVC" : "H.264"} ${o.width}×${o.height} @ ${o.fps} fps`, ENC[o.encoder] || ENC[String(o.encoder).replace(/^hevc_/, "h264_")] || o.encoder, o.preset,
-      o.size_from === "auto" ? T_("size chosen by Auto") : ""].filter(Boolean).join(" · ")));
+      o.size_from === "auto" ? T_("size chosen by Auto") : "", o.crt ? T_("CRT effect") : ""].filter(Boolean).join(" · ")));
     row("Bitrate", nEsc(T_("{0} video + {1} audio (target)", nRate(o.video_kbps * 1000), nRate(o.audio_kbps * 1000))) +
       (o.measured_kbps ? ` · <b>${nEsc(T_("sending {0}", nRate(o.measured_kbps * 1000)))}</b>` : ""));
     if (o.speed != null) row("Encoding speed", `<span class="${o.speed >= 0.98 ? "ok" : o.speed >= 0.9 ? "warn" : "bad"}">${nEsc((+o.speed).toFixed(2))}×</span> ${nEsc(T_("real time"))}`);

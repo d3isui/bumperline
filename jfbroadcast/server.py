@@ -455,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                 lk = self.app.lock
                 if (lk.enabled and not self.app.store.settings.get("admin_password") and not lk.valid(self.unlock_token())
                         and not self.path.startswith(("/api/themes/preview", "/api/themes/derive", "/api/bumpers/render"))
-                        and not (self.path.startswith("/api/channels/") and self.path.split("?")[0].endswith("/preview.jpg"))):
+                        and not (self.path.startswith("/api/channels/") and self.path.split("?")[0].endswith(("/preview.jpg", "/crt.jpg")))):
                     # previews change nothing
                     return self.locked_response("Enter the channel lock code to change settings")
             self.route(method)
@@ -1694,8 +1694,8 @@ class Handler(BaseHTTPRequestHandler):
                     data.pop(k, None)
                 new = store.update_channel(cid, data)
                 if new.get("type") != ch.get("type") or not new.get("enabled", True) or \
-                        any(ch.get(k) != new.get(k) for k in ("resolution", "video_codec", "video_bitrate_kbps")):
-                    app.sessions.stop(cid)            # (a new picture size or codec needs a fresh stream)
+                        any(ch.get(k) != new.get(k) for k in ("resolution", "video_codec", "video_bitrate_kbps", "crt")):
+                    app.sessions.stop(cid)            # (a new picture size, codec or CRT look needs a fresh stream)
                 if any(ch.get(k) != new.get(k) for k in SCHEDULE_KEYS):
                     # re-plan in the background (re-reading the library only if the sources changed): the page
                     # gets its answer right away, and the stream picks up the new plan when it's ready
@@ -1777,6 +1777,30 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.error(500, str(e))
             return self.send(200, buf.getvalue(), "image/jpeg", {"Cache-Control": "max-age=3600"})
+        if action == "crt.jpg" and method == "POST":         # a test picture through the CRT look in the request
+            from . import crt
+            from .ffmpeg import esc
+            cfg = crt.normalize((self.body_json() or {}).get("crt"))
+            ok, why = app.crt_check()
+            if not ok:
+                return self.error(400, f"This ffmpeg can't do the CRT effect ({why}).")
+            W, H = app.builder(ch).W, app.builder(ch).H
+            W, H = (W, H) if H <= 1080 else (1920, 1080)       # (a preview needn't be 4K)
+            buf = io.BytesIO()
+            crt.test_card(W, H).save(buf, "PNG", compress_level=1)
+            cmd = [app.ffmpeg_path(), "-hide_banner", "-nostdin", "-v", "error", "-f", "image2pipe", "-c:v", "png", "-i", "pipe:0"]
+            if crt.enabled(cfg):
+                g = "[0:v]format=yuv420p," + crt.graph(cfg, W, H, store.data_dir / "cache" / "crt", esc) + "[v]"
+                cmd += ["-filter_complex", g, "-map", "[v]"]
+            cmd += ["-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-q:v", "2", "pipe:1"]
+            try:
+                r = subprocess.run(cmd, input=buf.getvalue(), capture_output=True, timeout=30,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except subprocess.TimeoutExpired:
+                return self.error(500, "The preview took too long.")
+            if r.returncode != 0 or not r.stdout:
+                return self.error(500, "The preview couldn't be made.")
+            return self.send(200, r.stdout, "image/jpeg", {"Cache-Control": "no-store"})
         if action == "recap.jpg" and method == "GET":        # the recap card as this channel would show it now
             from . import preview as pv
             from .graphics import render_recap
