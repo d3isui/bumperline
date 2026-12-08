@@ -559,3 +559,6 @@ body.adv-on #view .advmore, body.adv-on #view .advfoot { display: none; }
 .airow:first-child { border-top: 0; }
 .airow .badge { justify-self: start; }
 @media (max-width: 640px) { .airow { grid-template-columns: 56px 1fr; } .airow > :last-child { grid-column: 1 / -1; } .aicat { flex-direction: column; align-items: stretch; } }
+
+.ailines { margin-top: 6px; }
+.ailines input[type=range] { width: 100%; }

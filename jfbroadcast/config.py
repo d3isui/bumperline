@@ -591,6 +591,11 @@ class Store:
             except (TypeError, ValueError):
                 temp = None
             out["ai"] = {"on": bool(ai.get("on")), "ask": str(ai.get("ask") or "")[:800], "temp": temp}
+            try:                                   # how many lines: a different number in this range each airing
+                lo, hi = sorted(max(1, min(6, int(x))) for x in ai["lines"][:2])
+                out["ai"]["lines"] = [lo, hi]
+            except (KeyError, TypeError, ValueError, IndexError):
+                pass
         if b.get("pack"):
             out["pack"] = str(b["pack"])[:40]
         for c in b.get("cards") or []:

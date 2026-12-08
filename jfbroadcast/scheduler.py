@@ -872,7 +872,13 @@ class ScheduleManager:
                                  key=lambda c: c[1]["id"])
         if kind == "text":
             d = self.store.bumper_duration(b)
-            entries.append({"s": t, "d": d, "k": "bumper", "b": b["id"], "place": placement, "ctx": ctx, "i": None})
+            e = {"s": t, "d": d, "k": "bumper", "b": b["id"], "place": placement, "ctx": ctx, "i": None}
+            if (b.get("ai") or {}).get("on") and (b["ai"].get("lines") and self.store.settings.get("ai_enabled")):
+                from .ai import ai_duration, pick_lines           # a different number of lines each airing
+                last = st.setdefault("ai_lines", {})
+                e["n"] = last[b["id"]] = pick_lines(b, last.get(b["id"]))
+                e["d"] = d = ai_duration(b, e["n"])
+            entries.append(e)
         else:
             d = b["duration"]
             entries.append({"s": t, "d": d, "k": "bumper", "i": self._slim(b), "place": placement, "ctx": ctx})

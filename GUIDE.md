@@ -1551,10 +1551,13 @@ Open any text bumper (or make a new one) and tick **Let the AI writer rewrite th
   next show, and be a little rude about the weather."
 - **Temperature**: the station's setting, or its own (Advanced options).
 - **Try it** writes one now.
-- **The cards are the bumper's own text.** They set how many lines the AI writes (one per card, up to four) and how
-  long each stays on screen, and they're what airs when the AI's words aren't ready. The model isn't shown them
-  (a small model copies what it's shown) unless you leave "What should it say?" empty, and what it writes may not
-  repeat them.
+- **How many lines**: **One per card** writes as many lines as the bumper has cards. **A different number each
+  time** lets you set the fewest and the most (1 to 6): each airing picks a number in between, never the same as the
+  time before, and the schedule keeps just enough room for it (each line stays up about as long as the bumper's cards
+  do, on average). An answer may come up one line short of what was asked; any shorter and it's asked again.
+- **The cards are the bumper's own text.** They set how long each line stays on screen, and they're what airs when
+  the AI's words aren't ready (stretched to fill the time kept for that airing). The model isn't shown them (a small
+  model copies what it's shown) unless you leave "What should it say?" empty, and what it writes may not repeat them.
 - Where it plays, when it plays, the look, the font and the music work as for any bumper.
 
 <p align="center"><img src="docs/screenshots/ai-bumper-editor.jpg" alt="The AI writer section of the bumper editor, with a test run" width="560"></p>
@@ -1568,9 +1571,9 @@ Open any text bumper (or make a new one) and tick **Let the AI writer rewrite th
   another, calmer try.
 - **Never the same thing twice.** Each new one is compared with the last eight written for that bumper and with the
   bumper's own text, leaving the show, channel and station names aside (those are meant to be there every time). If
-  it shares most of its wording with one of them, or reuses a whole line from the last three, it isn't used: the
-  model is told what it repeated and asked again with a different nudge and a little more temperature, up to three
-  tries in all.
+  it shares most of its wording with one of them, or reuses a whole line from the last three (two lines, in a bumper
+  of five or six), it isn't used: the model is told what it repeated and asked again with a different nudge and a
+  little more temperature, up to three tries in all.
 - **Or the plain version.** If nothing usable is ready when the bumper airs, its own text airs. The channel's log
   says which happened.
 - **The model comes and goes.** It's loaded when there's writing to do and leaves memory ten minutes after its last

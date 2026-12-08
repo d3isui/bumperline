@@ -1021,6 +1021,8 @@ class Handler(BaseHTTPRequestHandler):
                 app.brand_changed()
             if old.get("map_api_key") != store.settings.get("map_api_key"):
                 app.weather.reset_radar()
+            if bool(old.get("ai_enabled")) != bool(store.settings.get("ai_enabled")):
+                self._reschedule_bumper_channels()               # (AI bumpers with a line range change length)
             if old.get("folders") != store.settings.get("folders"):     # read new or changed folders right away
                 was = {f["id"]: f for f in old.get("folders") or []}
                 now = {f["id"] for f in store.settings.get("folders") or []}
@@ -1448,9 +1450,10 @@ class Handler(BaseHTTPRequestHandler):
                                   for b in store.bumpers()])
             if method == "POST":
                 data = self.body_json()
-                is_new = not data.get("id") or store.bumper(data["id"]) is None
+                was = store.bumper(data["id"]) if data.get("id") else None
                 b = store.save_bumper(data)
-                if is_new:
+                plan = lambda x: ((x.get("ai") or {}).get("on"), (x.get("ai") or {}).get("lines"))   # noqa: E731
+                if was is None or plan(was) != plan(b):       # (new, or its AI line range changes its length on air)
                     self._reschedule_bumper_channels()
                 return self.json(dict(b, duration=store.bumper_duration(b)))
         if rest == "render" and method == "POST":

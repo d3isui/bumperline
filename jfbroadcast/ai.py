@@ -377,9 +377,11 @@ def closeness(a, b):
 
 
 def _shared_line(a, b):
-    """A whole line of a (two words or more) that's also a line of b."""
+    """Whole lines of a (two words or more) that are also lines of b, when there are enough of them to matter: one
+    for a bumper of up to four lines, two for five or six (one stock line among six is fine)."""
     theirs = set(b)
-    return next((ln for ln in a if ln in theirs and len(_tokens(ln)) >= 2), "")
+    same = [ln for ln in a if ln in theirs and len(_tokens(ln)) >= 2]
+    return same[0] if len(same) >= max(1, round(len(a) / 3)) else ""
 
 
 def too_close(norm, plain_norm, earlier):
@@ -393,15 +395,52 @@ def too_close(norm, plain_norm, earlier):
     return "", ""
 
 
+WHY_FEW = "it wrote too few lines"
 WHY_PLAIN = "it only repeated the bumper's own text"
 WHY_REPEAT = "too close to one it wrote lately"
 
 
-def card_plan(bumper):
-    """(how many lines to ask for, the most characters a line may have): the bumper's own cards set the rhythm, and
-    a card is on screen long enough to read about 14 characters a second."""
+MAX_LINES = 6
+
+
+def line_range(bumper):
+    """(fewest, most, chosen by range?) lines for an AI bumper: its own range, or one line per card."""
+    r = (bumper.get("ai") or {}).get("lines")
+    if isinstance(r, (list, tuple)) and len(r) == 2:
+        try:
+            lo, hi = sorted(max(1, min(MAX_LINES, int(x))) for x in r)
+            return lo, hi, True
+        except (TypeError, ValueError):
+            pass
+    n = max(1, min(MAX_LINES, len(bumper.get("cards") or [1])))
+    return n, n, False
+
+
+def line_seconds(bumper):
+    """How long each line stays on screen: the bumper's cards, on average (within reason)."""
     cards = bumper.get("cards") or [{"seconds": 3}]
-    n = max(1, min(4, len(cards)))
+    return max(2.0, min(5.0, sum(float(c.get("seconds") or 3) for c in cards) / len(cards)))
+
+
+def pick_lines(bumper, last=None):
+    """A number of lines for this airing: anything in the bumper's range except the one it had last time."""
+    lo, hi, _ = line_range(bumper)
+    choice = [n for n in range(lo, hi + 1) if n != last] or [lo]
+    return random.choice(choice)
+
+
+def ai_duration(bumper, n):
+    """How long an airing with n lines lasts (the schedule keeps that much room for it)."""
+    return round(n * line_seconds(bumper) + float(bumper.get("gap", 0) or 0) * (n + 1), 2)
+
+
+def card_plan(bumper, n=None):
+    """(how many lines to ask for, the most characters a line may have): a card is on screen long enough to read
+    about 16 characters a second."""
+    if n is None:
+        n = line_range(bumper)[0]
+    n = max(1, min(MAX_LINES, int(n)))
+    cards = bumper.get("cards") or [{"seconds": 3}]
     secs = sum(float(c.get("seconds") or 3) for c in cards) / len(cards)
     return n, int(max(36, min(110, secs * 16)))
 
@@ -443,6 +482,7 @@ class AiWriter:
         self.last_error = ""
         self.last_ok = 0.0
         self.ready_text = {}                     # (channel id, air time, bumper id) -> {"lines", "at", "log"}
+        self.last_n = {}                         # bumper id -> how many lines its last try had
         self.failed = {}                         # same key -> when it failed (not retried for that airing)
         self.install_state = {"running": False, "phase": "", "done": 0, "total": 0, "error": "", "finished": 0}
         self.download_state = {"running": False, "name": "", "done": 0, "total": 0, "error": "", "finished": 0}
@@ -1017,7 +1057,14 @@ class AiWriter:
         ai = bumper.get("ai") or {}
         temp = ai.get("temp") if isinstance(ai.get("temp"), (int, float)) else temperature
         temp = float(st.get("ai_temperature") or 0.9) if temp is None else float(temp)
-        n, max_chars = card_plan(bumper)
+        lo, hi, ranged = line_range(bumper)
+        n = (entry or {}).get("n")
+        if ranged and not n:                                      # (a test, or a slot planned before the range was set)
+            n = pick_lines(bumper, self.last_n.get(bumper.get("id")))
+        n, max_chars = card_plan(bumper, n)
+        if ranged:
+            self.last_n[bumper.get("id")] = n
+        fewest = max(lo, n - 1) if ranged else 1                  # (a line short still fits its slot; more short doesn't)
         facts = self.facts(ch, entry, air_time, bumper)
         plain = None
         try:                                                      # the plain version as it would read right now
@@ -1037,7 +1084,7 @@ class AiWriter:
         blocked = blocked_words(st.get("ai_block"))
         rec = {"t": time.time(), "for": air_time, "channel": ch.get("name", ""), "number": ch.get("number"),
                "bumper": bumper.get("name", ""), "bumper_id": bumper.get("id"), "purpose": purpose, "ok": False, "lines": [],
-               "why": "", "near": "", "raw": "", "ms": 0, "model": "", "temp": round(temp, 2), "nudge": nudge, "tries": 0,
+               "why": "", "near": "", "raw": "", "ms": 0, "model": "", "temp": round(temp, 2), "nudge": nudge, "tries": 0, "n": n,
                "asked": msgs[1]["content"]}
         with self.gen_lock:
             try:
@@ -1046,6 +1093,8 @@ class AiWriter:
                     text, model, ms = self.chat(talk, heat, max_tokens=60 + 40 * n)
                     rec.update(raw=text.strip()[:600], model=model, ms=rec["ms"] + ms, tries=attempt + 1)
                     lines, why = clean_lines(text, n, max_chars, blocked)
+                    if lines and len(lines) < fewest:
+                        lines, why = None, WHY_FEW
                     near = ""
                     if lines:
                         norm = norm_lines(lines, names)

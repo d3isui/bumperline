@@ -2484,13 +2484,19 @@ async function showBumper(id) {
         <div id="b_aibox" style="margin-top:10px">
           <label class="f"><span>What should it say?</span> <span class="sub">In your own words: what the bumper is for, and any tone you want.</span>
             <textarea id="b_ask" rows="3" maxlength="800" placeholder="${esc(aiS.default_ask || "")}">${esc(ai.ask || "")}</textarea></label>
+          <div class="form" style="margin-top:10px">
+            <label class="f">How many lines<select id="b_ailm"><option value="">One per card</option><option value="range" ${ai.lines ? "selected" : ""}>A different number each time</option></select></label></div>
+          <div class="form ailines" id="b_ailr">
+            <label class="f"><span>Fewest: <b id="b_ailov" data-noi18n></b></span><input type="range" id="b_ailo" min="1" max="6" step="1" value="${ai.lines ? ai.lines[0] : 2}"></label>
+            <label class="f"><span>Most: <b id="b_aihv" data-noi18n></b></span><input type="range" id="b_aihi" min="1" max="6" step="1" value="${ai.lines ? ai.lines[1] : 6}"></label></div>
+          <p class="sub" id="b_ailnote" style="margin:4px 0 0" data-noi18n></p>
           <div class="form${ai.temp == null ? " adv" : ""}" style="margin-top:10px">
             <label class="f">Temperature<select id="b_aitm"><option value="">The station's setting</option><option value="own" ${ai.temp != null ? "selected" : ""}>Its own…</option></select></label>
             <label class="f" id="b_aitl"><span><b id="b_aitv" data-noi18n></b></span><input type="range" id="b_ait" min="0.1" max="1.6" step="0.05" value="${ai.temp != null ? ai.temp : 0.9}"></label></div>
           <p class="sub" id="b_ainote" style="margin-bottom:6px"></p>
-          <div class="row"><button class="btn small" type="button" id="b_aitry">✨ Try it</button><span class="sub" id="b_aitnote"></span></div>
+          <div class="row"><button class="btn small" type="button" id="b_aitry">✨ Try it</button><span class="sub" id="b_aitnote" data-noi18n></span></div>
           <div class="aiout" id="b_aiout" style="display:none;margin-top:10px" data-noi18n></div>
-          <p class="sub" style="margin-bottom:0">The cards below are this bumper's own text. They set how many lines the AI writes and how long each stays up, and they air whenever the AI's words aren't ready or don't pass the checks.</p></div></div>
+          <p class="sub" style="margin-bottom:0">The cards below are this bumper's own text. They set how long each line stays up, and they air whenever the AI's words aren't ready or don't pass the checks.</p></div></div>
       <div class="card"><h2>Cards</h2><div id="cards"></div>
         <div class="row" style="margin-top:8px"><button class="btn small" id="addcard">+ Add card</button><span class="spacer"></span>
           <label class="f${+b.gap === 0.35 ? " adv" : ""}" style="flex-direction:row;align-items:center;gap:8px">Black between cards (s)<input type="number" id="b_gap" min="0" max="3" step="0.05" value="${b.gap}" style="width:80px"></label></div>
@@ -2521,7 +2527,8 @@ async function showBumper(id) {
 
   const collect = () => ({ id: id === "new" ? undefined : b.id, name: $("#b_name").value.trim() || "Bumper", kind: $("#b_kind").value,
     when: $("#b_when").value, pack: b.pack,
-    ai: { on: $("#b_ai").checked, ask: $("#b_ask").value.trim(), temp: $("#b_aitm").value === "own" ? +$("#b_ait").value : null },
+    ai: { on: $("#b_ai").checked, ask: $("#b_ask").value.trim(), temp: $("#b_aitm").value === "own" ? +$("#b_ait").value : null,
+      ...($("#b_ailm").value === "range" ? { lines: [+$("#b_ailo").value, +$("#b_aihi").value] } : {}) },
     gap: +$("#b_gap").value || 0, music_path: $("#b_music").value.trim(), cards: b.cards,
     style: { bg: $("#s_bg").value, fg: $("#s_fg").value, font: $("#s_font").value, size: $("#s_size").value, align: $("#s_align").value,
       case: $("#s_case").value, tag: $("#s_tag").value, tag_pos: $("#s_tagpos").value, font_path: $("#s_fontpath").value.trim(), font_id: $("#s_fontid").value } });
@@ -2529,9 +2536,20 @@ async function showBumper(id) {
     $("#b_aibox").style.display = $("#b_ai").checked ? "" : "none";
     $("#b_aitl").style.display = $("#b_aitm").value === "own" ? "" : "none";
     const v = +$("#b_ait").value; $("#b_aitv").textContent = `${v.toFixed(2)} · ${window.t ? window.t(aiTempName(v)) : aiTempName(v)}`;
+    const ranged = $("#b_ailm").value === "range", lo = +$("#b_ailo").value, hi = +$("#b_aihi").value;
+    $("#b_ailr").style.display = ranged ? "" : "none";
+    $("#b_ailov").textContent = lo; $("#b_aihv").textContent = hi;
+    const nc = Math.max(1, Math.min(6, b.cards.length)), avg = b.cards.reduce((a, c) => a + (+c.seconds || 3), 0) / (b.cards.length || 1);
+    const per = Math.max(2, Math.min(5, avg)), gap = +$("#b_gap").value || 0, dur = (n) => Math.round(n * per + gap * (n + 1));
+    const TL = (x, ...a) => (window.t ? window.t(x, ...a) : x.replace(/\{(\d)\}/g, (m, i) => a[+i]));
+    $("#b_ailnote").textContent = !ranged ? (nc === 1 ? TL("It writes one line, for the card below.") : TL("It writes {0} lines, one for each card below.", nc))
+      : lo === hi ? (lo === 1 ? TL("It writes one line every time, about {0} seconds on air.", dur(1)) : TL("It writes {0} lines every time, about {1} seconds on air.", lo, dur(lo)))
+      : TL("Each airing picks a number from {0} to {1}, never the same as the time before. Each line stays up about {2} seconds, so it runs {3} to {4} seconds.", lo, hi, (Math.round(per * 10) / 10).toLocaleString(document.documentElement.lang || undefined), dur(lo), dur(hi));
     $("#b_ainote").innerHTML = aiS.enabled && aiS.ready ? "" : (window.t ? window.t('The AI writer isn\'t set up yet, so this bumper airs with its own text for now. <a href="#/ai">Set it up</a>') : 'The AI writer isn\'t set up yet, so this bumper airs with its own text for now. <a href="#/ai">Set it up</a>');
   };
-  ["b_ai", "b_aitm", "b_ait"].forEach((k) => $("#" + k).addEventListener("input", aiSync));
+  ["b_ai", "b_aitm", "b_ait", "b_ailm", "b_gap"].forEach((k) => $("#" + k).addEventListener("input", aiSync));
+  $("#b_ailo").addEventListener("input", () => { if (+$("#b_ailo").value > +$("#b_aihi").value) $("#b_aihi").value = $("#b_ailo").value; aiSync(); });
+  $("#b_aihi").addEventListener("input", () => { if (+$("#b_aihi").value < +$("#b_ailo").value) $("#b_ailo").value = $("#b_aihi").value; aiSync(); });
   aiSync();
   $("#b_aitry").onclick = async () => {
     const T_ = (x, ...v) => (window.t ? window.t(x, ...v) : x.replace(/\{(\d)\}/g, (m, i) => v[+i]));
@@ -2540,12 +2558,12 @@ async function showBumper(id) {
       const r = await api("POST", "ai/write", { bumper: collect() });
       $("#b_aiout").style.display = "";
       $("#b_aiout").innerHTML = r.ok ? r.lines.map((l) => `<div>${esc(l)}</div>`).join("") : `<div class="sub">⚠ ${esc(T_("Not usable: {0}. On air, the bumper's own text would have aired instead.", T_(r.why)))}</div>`;
-      $("#b_aitnote").textContent = T_("{0} seconds", (r.ms / 1000).toFixed(1));
+      $("#b_aitnote").textContent = T_("{0} seconds", (r.ms / 1000).toFixed(1)) + (r.ok ? " · " + (r.lines.length === 1 ? T_("1 line") : T_("{0} lines", r.lines.length)) : "");
     } catch (e) { $("#b_aitnote").textContent = "⚠ " + e.message; }
     $("#b_aitry").disabled = false;
   };
   let deb;
-  const preview = () => { clearTimeout(deb); deb = setTimeout(async () => {
+  const preview = () => { aiSync(); clearTimeout(deb); deb = setTimeout(async () => {
     try { $("#pimg").src = await renderCardImg(collect(), sel); } catch (e) { toast(e.message, true); }
     const total = b.cards.reduce((a, c) => a + (+c.seconds || 0), 0) + (+$("#b_gap").value || 0) * (b.cards.length + 1);
     $("#pinfo").textContent = `Card ${sel + 1} of ${b.cards.length} · total ${total.toFixed(1)}s`;
