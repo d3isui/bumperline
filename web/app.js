@@ -3701,6 +3701,15 @@ async function showSettings(arg) {
       <label class="f">Check every (minutes)<input type="number" id="youtube_live_minutes" min="2" max="120" value="${s.youtube_live_minutes || 5}"></label>
       <label class="f">The alert goes away after (seconds, 0 = when dismissed)<input type="number" id="youtube_live_dismiss_seconds" min="0" max="600" value="${s.youtube_live_dismiss_seconds ?? 20}"></label>
     </div>
+    <div id="ylt_box">
+      <div class="form" style="margin-top:6px">
+        <label class="f">If nobody presses anything<select id="youtube_live_timeout">
+          <option value="video" ${s.youtube_live_timeout !== "remind" ? "selected" : ""}>Don't show it again during this video</option>
+          <option value="remind" ${s.youtube_live_timeout === "remind" ? "selected" : ""}>Show it again after a while</option></select></label>
+        <label class="f" id="ylt_minbox">Show it again after (minutes)<input type="number" id="youtube_live_remind_minutes" min="1" max="240" value="${s.youtube_live_remind_minutes || 10}"></label>
+      </div>
+      <p class="sub" style="margin-top:2px">Pressing Dismiss hides that stream for good.</p>
+    </div>
     <div class="${S("youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb").trim()}"><h3>Smooth playback</h3>
     <label class="check"><input type="checkbox" id="youtube_relay" ${s.youtube_relay !== false ? "checked" : ""}> Stream YouTube through this server</label>
     <p class="sub" style="margin-top:2px">This server fetches the video from YouTube in pieces, like a browser does. When YouTube refuses a piece
@@ -3758,6 +3767,11 @@ async function showSettings(arg) {
       <span class="sub" style="flex:1;min-width:260px">Stops every channel, stream and Chromecast connection and starts the server fresh, like closing and reopening it.
         Takes about 10 seconds. TVs that were casting come back on the same channel; browser viewers reconnect by themselves.</span></div></div>
   <div class="row"><span class="spacer"></span><button class="btn primary" id="save">Save settings</button></div></div>`;
+  const yltSync = () => {      // (only matters when the alert goes away by itself)
+    $("#ylt_box").style.display = +$("#youtube_live_dismiss_seconds").value > 0 ? "" : "none";
+    $("#ylt_minbox").style.display = $("#youtube_live_timeout").value === "remind" ? "" : "none";
+  };
+  ["youtube_live_dismiss_seconds", "youtube_live_timeout"].forEach((k) => $("#" + k).addEventListener("input", yltSync)); yltSync();
   api("GET", "cast/devices").then((d) => {
     $("#castdevs").innerHTML = !d.available ? "❌ " + esc(d.error) : d.devices.length
       ? "Found: " + d.devices.map((x) => `<b>${esc(x.name)}</b> (${esc(x.model)}, ${esc(x.host)})`).join(", ") + `. TVs will load streams from <code>${esc(d.base_url)}</code>.`
@@ -3770,8 +3784,8 @@ async function showSettings(arg) {
     "cast_hosts", "cast_hls_format", "cast_watchdog", "map_api_key", "lock_enabled", "lock_unlock_minutes", "lock_hide_in_jellyfin", "language",
     "skip_mode", "skip_limit", "skip_hours", "skip_per_profile", "stats_for_nerds", "backup_auto", "backup_keep", "backup_folder",
     "update_mode", "update_hour", "update_repo", "update_source", "tvapp_prompt", "tvapp_rebuild",
-    "youtube_live_alerts", "youtube_live_minutes", "youtube_live_dismiss_seconds", "youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb"];
-  const nums = new Set(["youtube_live_minutes", "youtube_live_dismiss_seconds", "youtube_cache_gb", "youtube_download_after_minutes", "youtube_download_lead_minutes", "update_hour", "backup_keep", "skip_limit", "skip_hours", "lock_unlock_minutes", "schedule_days", "epg_hours", "library_refresh_hours", "idle_timeout_seconds", "framerate", "video_bitrate_kbps", "audio_bitrate_kbps"]);
+    "youtube_live_alerts", "youtube_live_minutes", "youtube_live_dismiss_seconds", "youtube_live_timeout", "youtube_live_remind_minutes", "youtube_relay", "youtube_download_mode", "youtube_download_after_minutes", "youtube_download_lead_minutes", "youtube_cache_dir", "youtube_cache_gb"];
+  const nums = new Set(["youtube_live_minutes", "youtube_live_dismiss_seconds", "youtube_live_remind_minutes", "youtube_cache_gb", "youtube_download_after_minutes", "youtube_download_lead_minutes", "update_hour", "backup_keep", "skip_limit", "skip_hours", "lock_unlock_minutes", "schedule_days", "epg_hours", "library_refresh_hours", "idle_timeout_seconds", "framerate", "video_bitrate_kbps", "audio_bitrate_kbps"]);
   const ytMode = () => {
     const m = $("#youtube_download_mode").value;
     $$(".yt_w").forEach((el) => (el.style.display = m === "watching" ? "" : "none"));

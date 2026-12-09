@@ -1234,8 +1234,9 @@ class Handler(BaseHTTPRequestHandler):
         if m.group(1) == "live" and method == "GET":         # YouTube live alerts (ytlive.py)
             on, every, dismiss = app.ytlive.settings()
             live = app.ytlive.for_channel(ch["id"]) if on else None
+            action, remind = app.ytlive.after_timeout()
             return self.json({"enabled": on, "dismiss_seconds": dismiss, "check_minutes": round(every / 60, 1),
-                              "live": live, "now": time.time()})
+                              "after_timeout": action, "remind_minutes": remind, "live": live, "now": time.time()})
         if ch.get("type") == "pictures" and m.group(1) == "skip" and method == "POST":
             def do():                          # new pictures now, and the next song
                 s = app.sessions.active.get(ch["id"])

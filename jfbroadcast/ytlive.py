@@ -33,6 +33,17 @@ class LiveWatch:
             dismiss = 20
         return bool(st.get("youtube_live_alerts", True)), every, dismiss
 
+    def after_timeout(self):
+        """What the TV does when nobody answers an alert: ("video", 0) = leave it be for the rest of the video
+        that's on, ("remind", minutes) = bring it back that much later."""
+        st = self.app.store.settings
+        if st.get("youtube_live_timeout") != "remind":
+            return "video", 0
+        try:
+            return "remind", max(1, min(240, int(st.get("youtube_live_remind_minutes") or 10)))
+        except (TypeError, ValueError):
+            return "remind", 10
+
     def start(self):
         threading.Thread(target=self._loop, daemon=True, name="youtube-live").start()
 
@@ -100,6 +111,7 @@ class LiveWatch:
         live = dict(f["live"])
         if youtube.video_id(item) == live["id"]:
             return None
+        live["from"] = youtube.video_id(item) or ""             # the video on the channel now (see after_timeout)
         return live
 
     def allowed(self, vid):

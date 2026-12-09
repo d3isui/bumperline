@@ -1153,6 +1153,9 @@ addEventListener("resize", () => { if (nerdsOpen()) fitNerds(); });
 // The channel is on a YouTube video and that video's YouTube channel is streaming live: say so, with Watch live (this
 // TV switches to the stream; the channel carries on for everyone else), Open in YouTube, or Dismiss.
 let liveVid = null, liveInfo = null, liveAlert = null, liveHide = null, liveTickT = null, liveAt = 0, liveSkew = 0;
+// An alert nobody answered isn't shown again straight away: either not for the rest of the video that was on
+// ({id, from}), or not until a few minutes have passed ({id, until}). (Settings → YouTube → Live alerts.)
+let liveSnooze = null, liveAfter = { action: "video", minutes: 0 };
 const liveSeen = () => { try { return JSON.parse(store.get("jfb-live-seen") || "[]"); } catch { return []; } };
 const liveOpen = () => $("#ytlive").classList.contains("on");
 function liveFor(started) {
@@ -1167,7 +1170,12 @@ async function liveCheck() {
   try { d = await tvapi("GET", "live/" + encodeURIComponent(ch.id)); } catch { return; }
   if (!d.enabled || !d.live || tvChannel() !== ch || liveVid) return;
   liveSkew = d.now - Date.now() / 1000;
+  liveAfter = { action: d.after_timeout === "remind" ? "remind" : "video", minutes: +d.remind_minutes || 10 };
   if (liveSeen().includes(d.live.id) || (liveOpen() && liveAlert && liveAlert.id === d.live.id)) return;
+  if (liveSnooze && liveSnooze.id === d.live.id) {
+    if (liveSnooze.until ? Date.now() < liveSnooze.until : liveSnooze.from === (d.live.from || "")) return;
+  }
+  liveSnooze = null;
   showLive(d.live, d.dismiss_seconds);
 }
 function showLive(info, secs) {
@@ -1186,10 +1194,16 @@ function showLive(info, secs) {
   bar.style.transition = "none"; bar.style.transform = "scaleX(1)";
   if (secs > 0) {
     requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `transform ${secs}s linear`; bar.style.transform = "scaleX(0)"; }));
-    liveHide = setTimeout(() => hideLive(), secs * 1000);
+    liveHide = setTimeout(liveTimedOut, secs * 1000);
   }
   $(".yl-bar").style.display = secs > 0 ? "" : "none";
   if (APP) { liveFocus = 0; liveFocusDraw(); }
+}
+function liveTimedOut() {             // nobody pressed anything
+  const a = liveAlert;
+  if (a) liveSnooze = liveAfter.action === "remind" ? { id: a.id, until: Date.now() + liveAfter.minutes * 60000 }
+                                                    : { id: a.id, from: a.from || "" };
+  hideLive();
 }
 function hideLive(remember) {
   if (remember && liveAlert) { const seen = liveSeen().filter((x) => x !== liveAlert.id).slice(-30); seen.push(liveAlert.id); store.set("jfb-live-seen", JSON.stringify(seen)); }

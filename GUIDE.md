@@ -1332,7 +1332,7 @@ stream's title, how long it's been live and how many people are watching, with t
 | **Dismiss** | The card goes away, and doesn't come back on this TV for the same stream. |
 
 The card goes away by itself after 20 seconds; a bar along its bottom shows the time left (hovering over it with the
-mouse keeps it up). On the TV app, ◀ ▶ pick a button and OK presses it; ▲ ▼ still change channel, and **Back**
+mouse keeps it up). It doesn't come straight back: see **If nobody presses anything** below. On the TV app, ◀ ▶ pick a button and OK presses it; ▲ ▼ still change channel, and **Back**
 dismisses it.
 
 **Settings → YouTube → Live alerts** turns it on or off and sets:
@@ -1341,6 +1341,13 @@ dismisses it.
   watching a channel that's on a YouTube video, and once for each YouTube channel however many TVs are watching, so
   it costs nothing the rest of the time. The first look comes within about 15 seconds of tuning in.
 - **The alert goes away after (seconds)**: 20 by default; **0** keeps it up until someone dismisses it.
+- **If nobody presses anything**, once it has gone away by itself:
+  - **Don't show it again during this video** (the default): it stays away until the channel moves on to another
+    video, and comes back then if that video's YouTube channel is live.
+  - **Show it again after a while**: it comes back after the number of minutes you set (10 by default), whatever is
+    playing by then.
+
+  Pressing **Dismiss** is different: that stream isn't shown again on that TV at all.
 
 The YouTube channel checked is the one the video playing is from (the last one, during an ad break). For a playlist,
 that's each video's own channel when YouTube says so, otherwise the playlist's. Streams that are only scheduled
