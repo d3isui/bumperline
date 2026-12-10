@@ -11,7 +11,7 @@ Bumperline turns your movies and shows into real, always-on TV channels. They ca
 files** (on your computer, a network share or a web server), from **YouTube**, or from **Jellyfin, Emby or Plex**, in any
 mix. **No media server is needed.** Make Saturday morning cartoons, a sitcom channel, Japanese TV, a movie channel, whatever you like.
 Every channel has a real schedule, so when you tune in you land in the middle of whatever is "on", complete with
-commercial breaks, station bumpers, a channel logo in the corner and a scrolling guide channel like the old cable boxes.
+commercial breaks, station bumpers, a channel logo in the corner and a scrolling guide channel like the old cable boxes. Commercial breaks are **optional** and off by default. You bring your own "commercials" which could just be short videos that aren't ads at all.
 
 Watch in **Jellyfin's, Emby's or Plex's Live TV**, in a **browser**, on a **Chromecast** with your phone as the
 remote, or with the **Google TV / Android TV app** and your TV remote. It runs on **Windows and Linux** and can use the
