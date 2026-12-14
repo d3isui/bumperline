@@ -295,6 +295,20 @@ class App:
     # height). The shadow grows with it, or a thin outline still looks heavy. "thick" is how they were before 2.3.
     SUB_OUTLINES = {"thin": ("0.6", "0.5"), "medium": ("1.1", "0.75"), "thick": ("2", "1")}
 
+    # picture subtitles (Blu-ray PGS, DVD, DVB): how much of the disc's own outline to keep, in pixels at 1080 lines
+    # (None = as on the disc), and the largest size step, so long lines stay on screen at Huge
+    IMAGE_SUB_OUTLINES = {"thin": 1.5, "medium": 3, "thick": None}
+    IMAGE_SUB_MAX_SCALE = 1.4
+
+    def image_subtitle_look(self, cfg):
+        """{"scale", "outline"} for picture subtitles from the channel's size and outline settings. Medium size is
+        the disc's own size; the other sizes scale by the same steps as text subtitles."""
+        k = self.SUB_SIZES.get(cfg.get("size"), 20) / self.SUB_SIZES["medium"]
+        out = {"scale": round(min(k, self.IMAGE_SUB_MAX_SCALE), 3)}
+        if cfg.get("style") != "box":
+            out["outline"] = self.IMAGE_SUB_OUTLINES.get(cfg.get("outline") or "medium", 3)
+        return out
+
     def subtitle_style(self, cfg, lang, codec):
         """libass options for text subtitles: our fonts folder, plus a font/size/style override for plain (SRT)
         subtitles. Styled ASS subtitles (anime typesetting) keep their own look."""

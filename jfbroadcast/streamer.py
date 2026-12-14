@@ -832,7 +832,8 @@ class ChannelSession(BaseSession):
                               f"takes a while for subtitles inside the video file); they come on as soon as they're ready")
             return None, f"couldn't download {x['title'] or x['codec']} from Jellyfin (see the channel Log)"
         if x["rel"] is not None and not x["external"]:
-            return ({"kind": "image", "rel": x["rel"], "title": (x["title"] or x["lang"]) + note},
+            return ({"kind": "image", "rel": x["rel"], "title": (x["title"] or x["lang"]) + note,
+                     **self.app.image_subtitle_look(cfg)},
                     f"Using {x['title'] or x['lang'] or 'subtitle'} ({x['codec']}, picture){note}.")
         return None, f"{x['title'] or x['codec']} is a separate picture-subtitle file, which isn't supported"
 

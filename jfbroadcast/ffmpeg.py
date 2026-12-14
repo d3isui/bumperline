@@ -123,6 +123,53 @@ COLOR_ARGS = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", 
 HDR_TRC = {"pq": "smpte2084", "hlg": "arib-std-b67"}
 
 
+def image_sub_graph(sub, W, H):
+    """Filter graph lines for bitmap subtitles (Blu-ray PGS, DVD VobSub, DVB) from input 0, laid over [vid] → [base].
+    The pictures are scaled to the frame. sub["outline"] (pixels at 1080 lines, or None to leave as on the disc)
+    trims the baked-in outline: keep the letters' colour plus that many pixels of outline around it, and keep
+    large solid areas (caption boxes) whole. Dark letters on a light outline are left as they are.
+    sub["scale"] resizes them: lines in the top half grow or shrink from the top edge, the rest from the bottom."""
+    first = f"[0:s:{int(sub['rel'])}]" + (f"setpts=PTS{float(sub['delay']):+.3f}/TB," if sub.get("delay") else "") \
+        + f"scale={W}:{H}:force_original_aspect_ratio=decrease"
+    k = float(sub.get("scale") or 1)
+    trim = sub.get("outline")
+    if not trim and abs(k - 1) < 0.01:
+        # (in YUV: overlaying in RGB shifted the show's colours)
+        return [first + ",format=yuva444p[subs]",
+                "[vid][subs]overlay=(W-w)/2:(H-h)/2:eof_action=pass:format=auto,format=yuv420p[base]"]
+    first += f",format=yuva444p,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black@0"
+    g = []
+    if trim:
+        r = max(1, round(float(trim) * H / 1080))
+        q = f"scale={max(2, W // 4)}:{max(2, H // 4)}"
+        g += [first + ",split=4[ia][ib][ic][id]",
+              # the letters' colour: anything lighter than a black or dark-grey outline
+              "[ia]extractplanes=y,lut=c0='if(gt(val,56),255,0)',split[fa][fb]",
+              "[ib]extractplanes=a,split[aa][ab]",
+              "[aa]lut=c0='if(lt(val,32),255,0)',dilation,dilation[clear]",
+              # light colour touching the clear area means a light outline (dark letters): leave those alone
+              f"[fa][clear]blend=all_mode=darken,{q},lut=c0='if(gt(val,0),255,0)',dilation,dilation,dilation,dilation,"
+              f"scale={W}:{H}[prot]",
+              "[fb]" + ",".join(["dilation"] * r) + "[near]",
+              # solid areas: what survives a shrink-and-grow at quarter size (thin outline strokes don't)
+              f"[id]extractplanes=a,{q},lut=c0='if(gt(val,128),255,0)',erosion,erosion,erosion,dilation,dilation,dilation,"
+              f"scale={W}:{H}[solid]",
+              "[near][solid]blend=all_mode=lighten[k1]",
+              "[k1][prot]blend=all_mode=lighten,boxblur=1:1[keep]",
+              "[ab][keep]blend=all_mode=darken[na]",
+              "[ic][na]alphamerge[subs]"]
+    else:
+        g.append(first + "[subs]")
+    if abs(k - 1) < 0.01:
+        return g + ["[vid][subs]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[base]"]
+    h2 = H // 2
+    return g + ["[subs]split[sa][sb]",
+                f"[sa]crop={W}:{h2}:0:0,scale=trunc(iw*{k:.3f}/2)*2:trunc(ih*{k:.3f}/2)*2[stop]",
+                f"[sb]crop={W}:{H - h2}:0:{h2},scale=trunc(iw*{k:.3f}/2)*2:trunc(ih*{k:.3f}/2)*2[sbot]",
+                "[vid][stop]overlay=(W-w)/2:0:eof_action=pass:format=auto[vt]",
+                "[vt][sbot]overlay=(W-w)/2:H-h:eof_action=pass:format=auto,format=yuv420p[base]"]
+
+
 def fit_scale(W, H):
     """scale= that fits the picture in W x H by its display shape, not its stored one: a DVD keeps its picture
     squeezed into 720 pixels and says how wide each pixel is (its SAR); force_original_aspect_ratio only looks at
@@ -668,10 +715,7 @@ class Builder:
                     chain += pad
             if sub.get("kind") == "image":
                 # bitmap subtitles (Blu-ray PGS, DVD VobSub, DVB) come from the file itself: scale to the picture, overlay
-                graph = ["[0:V:0]" + ",".join(chain) + "[vid]",
-                         f"[0:s:{int(sub['rel'])}]" + (f"setpts=PTS{float(sub['delay']):+.3f}/TB," if sub.get("delay") else "")
-                         + f"scale={W}:{H}:force_original_aspect_ratio=decrease[subs]",
-                         "[vid][subs]overlay=(W-w)/2:(H-h)/2:eof_action=pass:format=auto,format=yuv420p[base]"]
+                graph = ["[0:V:0]" + ",".join(chain) + "[vid]"] + image_sub_graph(sub, W, H)
             else:
                 graph = ["[0:V:0]" + ",".join(chain) + "[base]"]
         ov, cur, _ = self._overlay_graph(ch, "base", logo_path, up_next, credits)

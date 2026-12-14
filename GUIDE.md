@@ -1850,6 +1850,13 @@ automatically use a font that has those characters.
 
 DVD videos (stored squeezed, with a note saying how wide to show them) are shown at their proper width.
 
+Blu-ray, DVD and DVB **picture subtitles** follow the **Size** and **Outline** settings too. **Medium** is the size
+they were made at on the disc; the other sizes make them smaller or bigger by the same steps as text subtitles (Huge is
+held a little smaller, so long lines stay on screen). Lines near the top of the picture grow from the top edge and the
+rest from the bottom edge, so nothing slides off screen. **Thick** shows the outline as it was drawn on the disc;
+**Medium** and **Thin** trim it to a slimmer edge. Caption boxes stay whole, and dark letters on a light outline are
+left as they are. With **Look** set to **On a dark box**, the disc's outline isn't changed.
+
 Subtitles are drawn into the picture, so they show everywhere: Jellyfin, browsers, Chromecasts and the TV app. Text
 subtitles (SRT, ASS, VTT, including separate files next to the video) are fetched from Jellyfin; Blu-ray (PGS) and DVD
 picture subtitles are read straight from the video. Text subtitles are kept for a few days and fetched afresh when
