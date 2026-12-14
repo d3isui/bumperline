@@ -309,6 +309,7 @@ function showVol() {
 }
 function updateMuteIcons() {
   $("#muteicon").innerHTML = ic(video.muted ? "mute" : "volume");
+  if ($("#rmuteicon")) $("#rmuteicon").innerHTML = ic(castVolume.muted ? "mute" : "volume");
   $("#castmute").classList.toggle("on", castVolume.muted);
 }
 function setLocalVolume(v) {
@@ -599,8 +600,9 @@ function action(a) {
   else if (a === "volup" || a === "voldown") setLocalVolume(localVol + (a === "volup" ? 0.05 : -0.05));
   else if (a === "mute") { video.muted = !video.muted; store.set("jfb-muted", video.muted ? "1" : ""); showVol(); }
   else if (a === "screen") screenOff(true, "screen-off button");
-  else if (a === "subs") openSubs();
-  else if (a === "audio") openAudio();
+  else if (a === "subs") openAV("subs");
+  else if (a === "audio") openAV("audio");
+  else if (a === "av") openAV();
   else if (a === "viz") openViz();
   else if (a === "skip") doSkip();
   else if (a === "nerds") toggleNerds();
@@ -738,7 +740,7 @@ $$("#controls button, #remote button[data-a]").forEach((b) => (b.onclick = (e) =
   e.stopPropagation(); haptic();
   const a = b.dataset.a;
   // on the TV app, buttons that open something else put the menu bar away
-  if (APP && ["guide", "info", "subs", "audio", "viz", "profile", "screen", "nerds"].includes(a)) hideUI();
+  if (APP && ["guide", "info", "subs", "audio", "av", "viz", "profile", "screen", "nerds"].includes(a)) hideUI();
   else if (b.closest("#controls")) showUI();
   action(a);
 }));
@@ -899,22 +901,52 @@ async function tvapi(method, path, body) {
   return d;
 }
 const tvChannel = () => channels[idx];
-async function openSubs() {
+// ---------------------------------------------------------------- audio & subtitles: one panel
+// Sound (mute and volume, for this TV or the one being cast to), the show's audio tracks and its subtitles.
+// The S and A keys (and a TV remote's CC button) open it at their part.
+const noTracks = (ch) => ch.type === "guide" || ch.type === "weather" || ch.type === "pictures";
+async function openAV(part) {
   const ch = tvChannel(); if (!ch) return;
-  if (ch.type === "guide" || ch.type === "weather" || ch.type === "pictures") return note("This channel has no subtitles");
-  $("#subhead").textContent = T_("Subtitles");
+  $("#subhead").textContent = T_("Audio & subtitles");
   $("#subpick").classList.add("on");
-  $("#sublist").innerHTML = ""; $("#subhint").textContent = "Looking for subtitles…";
-  $("#subclose").focus();
-  try { drawSubs(await tvapi("GET", "subtitles/" + ch.id), ch); }
-  catch (e) { $("#subhint").textContent = e.message; }
+  $("#subhint").textContent = "";
+  $("#sublist").innerHTML = `<div class="avsec" id="av_snd"></div>` +
+    (noTracks(ch) ? "" : `<div class="avsec" id="av_audio"><h3>${esc(T_("Audio"))}</h3><p class="hint">${esc(T_("Looking for audio tracks…"))}</p></div>
+      <div class="avsec" id="av_subs"><h3>${esc(T_("Subtitles"))}</h3><p class="hint">${esc(T_("Looking for subtitles…"))}</p></div>`);
+  drawSound();
+  const start = () => (part && $(`#av_${part} .dev.on`)) || (part && $(`#av_${part} .dev`)) || $("#av_snd button");
+  if (start()) start().focus();
+  if (noTracks(ch)) return;
+  const [au, su] = await Promise.allSettled([tvapi("GET", "audio/" + ch.id), tvapi("GET", "subtitles/" + ch.id)]);
+  if (!$("#subpick").classList.contains("on") || tvChannel() !== ch) return;
+  const shared = (au.value && au.value.shared) || (su.value && su.value.shared);
+  const title = (su.value && su.value.title) || (au.value && au.value.title) || "";
+  $("#subhint").innerHTML = `${esc(title)}${shared ? "<br>" + esc(T_("Other TVs watching this channel get these changes too.")) : ""}`;
+  if (au.status === "fulfilled") drawAudio(au.value, ch); else $("#av_audio").innerHTML = `<h3>${esc(T_("Audio"))}</h3><p class="hint">${esc(au.reason.message)}</p>`;
+  if (su.status === "fulfilled") drawSubs(su.value, ch); else $("#av_subs").innerHTML = `<h3>${esc(T_("Subtitles"))}</h3><p class="hint">${esc(su.reason.message)}</p>`;
+  if (part && part !== "snd" && start()) start().focus();
 }
+const openSubs = () => openAV("subs"), openAudio = () => openAV("audio");
 function closeSubs() { $("#subpick").classList.remove("on"); if (document.activeElement) document.activeElement.blur(); }
+function drawSound() {
+  const el = $("#av_snd"); if (!el) return;
+  const muted = castDev ? castVolume.muted : video.muted, level = Math.round((castDev ? castVolume.level : localVol) * 100);
+  const had = el.contains(document.activeElement) ? document.activeElement.dataset.snd : "";
+  el.innerHTML = `<h3>${esc(T_("Sound"))}${castDev ? ` · <span data-noi18n>${esc(castDev.name)}</span>` : ""}</h3>
+    <div class="avsnd"><button class="tb wide ${muted ? "on" : ""}" data-snd="mute">${ic(muted ? "mute" : "volume")} ${esc(muted ? T_("Unmute") : T_("Mute"))}</button>
+      <button class="tb" data-snd="voldown" aria-label="${esc(T_("Volume down"))}">−</button><span class="lvl" data-noi18n>${muted ? "—" : level}</span>
+      <button class="tb" data-snd="volup" aria-label="${esc(T_("Volume up"))}">+</button></div>`;
+  $$("#av_snd [data-snd]").forEach((b) => (b.onclick = () => {
+    haptic(); action(b.dataset.snd);
+    drawSound(); if (castDev) setTimeout(drawSound, 700);     // (a Chromecast answers a moment later)
+  }));
+  if (had && $(`#av_snd [data-snd="${had}"]`)) $(`#av_snd [data-snd="${had}"]`).focus();
+}
 function drawSubs(d, ch) {
-  $("#subhint").innerHTML = `${esc(d.title || "")}${d.shared ? "<br>Other TVs watching this channel see the change too." : ""}`;
+  const box = $("#av_subs"); if (!box) return;
   const opts = [{ id: "auto", label: "Automatic (channel setting)", sub: d.auto }, { id: "off", label: "Off" }, ...d.options];
   const showing = d.current !== "off" && (d.current !== "auto" || d.auto_on);
-  $("#sublist").innerHTML = opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-sid="${esc(o.id)}">${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("") +
+  box.innerHTML = `<h3>${esc(T_("Subtitles"))}</h3>` + opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-sid="${esc(o.id)}">${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("") +
     (d.options.length ? "" : `<p class="hint">This show has no subtitle tracks to choose from.</p>`) +
     (showing ? `<div class="subtime"><div class="lbl">Subtitle timing <b id="subdelay"></b></div>
       <div class="row">${[-5, -1, 1, 5].map((s) => `<button class="tb" data-dt="${s}">${s > 0 ? "+" : "−"}${Math.abs(s)} s</button>`).join("")}<button class="tb" data-dt="0">Reset</button></div>
@@ -924,7 +956,7 @@ function drawSubs(d, ch) {
   let delay = +d.delay || 0, sendT = 0;
   const showDelay = () => { const el = $("#subdelay"); if (el) el.textContent = delay ? `${delay > 0 ? "+" : "−"}${Math.abs(delay)} s ${delay > 0 ? "later" : "earlier"}` : "as in the file"; };
   showDelay();
-  $$("#sublist [data-dt]").forEach((b) => (b.onclick = () => {
+  $$("#av_subs [data-dt]").forEach((b) => (b.onclick = () => {
     haptic();
     const dt = +b.dataset.dt;
     delay = dt ? Math.max(-600, Math.min(600, Math.round((delay + dt) * 10) / 10)) : 0;
@@ -935,7 +967,7 @@ function drawSubs(d, ch) {
       catch (e) { $("#subhint").textContent = e.message; }
     }, 1400);
   }));
-  $$("#sublist [data-sid]").forEach((b) => (b.onclick = async () => {
+  $$("#av_subs [data-sid]").forEach((b) => (b.onclick = async () => {
     haptic();
     const o = opts.find((x) => x.id === b.dataset.sid);
     $("#subhint").textContent = "Switching…";
@@ -945,27 +977,15 @@ function drawSubs(d, ch) {
       note(o.id === "auto" ? "Subtitles: automatic" : o.id === "off" ? "Subtitles off" : `Subtitles: ${o.label}`);
     } catch (e) { $("#subhint").textContent = e.message; }
   }));
-  const cur = $("#sublist .dev.on") || $("#sublist .dev");
-  if (cur) cur.focus();
 }
-// the audio track (an anime's Japanese original instead of the dub, say): in the subtitle picker's box
-async function openAudio() {
-  const ch = tvChannel(); if (!ch) return;
-  if (ch.type === "guide" || ch.type === "weather" || ch.type === "pictures") return note(T_("This channel has no audio tracks to pick from"));
-  $("#subhead").textContent = T_("Audio");
-  $("#subpick").classList.add("on");
-  $("#sublist").innerHTML = ""; $("#subhint").textContent = T_("Looking for audio tracks…");
-  $("#subclose").focus();
-  try { drawAudio(await tvapi("GET", "audio/" + ch.id), ch); }
-  catch (e) { $("#subhint").textContent = e.message; }
-}
+// the audio track (an anime's Japanese original instead of the dub, say)
 function drawAudio(d, ch) {
-  $("#subhint").innerHTML = `${esc(d.title || "")}${d.shared ? "<br>" + esc(T_("Other TVs watching this channel hear the change too.")) : ""}`;
+  const box = $("#av_audio"); if (!box) return;
   const opts = [{ id: "auto", label: T_("Automatic (channel setting)"), sub: d.auto ? T_("Plays: {0}", d.auto) : "" }, ...d.options];
   const one = d.options.length < 2;
-  $("#sublist").innerHTML = (one ? "" : opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-aid="${esc(o.id)}" data-noi18n>${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")) +
-    (one ? `<p class="hint">${esc(d.youtube ? T_("YouTube videos play with the one audio track YouTube sends.") : T_("This show has only one audio track."))}</p>` : "");
-  $$("#sublist [data-aid]").forEach((b) => (b.onclick = async () => {
+  box.innerHTML = `<h3>${esc(T_("Audio"))}</h3>` + (one ? `<p class="hint">${esc(d.youtube ? T_("YouTube videos play with the one audio track YouTube sends.") : T_("This show has only one audio track."))}</p>`
+    : opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-aid="${esc(o.id)}" data-noi18n>${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join(""));
+  $$("#av_audio [data-aid]").forEach((b) => (b.onclick = async () => {
     haptic();
     const o = opts.find((x) => x.id === b.dataset.aid);
     $("#subhint").textContent = T_("Switching…");
@@ -975,8 +995,6 @@ function drawAudio(d, ch) {
       note(o.id === "auto" ? T_("Audio: automatic") : T_("Audio: {0}", o.label));
     } catch (e) { $("#subhint").textContent = e.message; }
   }));
-  const cur = $("#sublist .dev.on") || $("#sublist .dev") || $("#subclose");
-  if (cur) cur.focus();
 }
 let skipInfo = null, skipArmed = 0;
 async function loadSkip() {

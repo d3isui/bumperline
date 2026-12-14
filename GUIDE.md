@@ -1927,7 +1927,11 @@ If the server restarts, the TV page reconnects by itself and carries on with the
 
 ### Picking subtitles and skipping
 
-The control bar (and the menu bar in the TV app, and the phone remote while casting) has buttons for what's on:
+The **Audio & subtitles** button in the control bar (and in the menu bar in the TV app, and on the phone remote while
+casting) opens one panel with three parts. Its icon is a speaker, crossed out while the sound is muted.
+
+**Sound**: **Mute** / **Unmute** and the volume (**−** / **+**) of this TV, or of the TV you're casting to. On a
+computer, **M** still mutes straight away, and the volume slider stays in the control bar.
 
 **Subtitles** lists every subtitle track the show has: Jellyfin's tracks, or for a YouTube video the uploader's
 subtitles, YouTube's auto-generated captions and an auto-translation into your subtitle language. Pick one, **Off**,
@@ -1942,8 +1946,8 @@ commentary track. Pick one, or **Automatic** to go back to the channel's **Audio
 that plays). Like subtitles, the picture restarts with the new sound in a second or two at the same point, everyone
 watching that channel hears the change, and the choice sticks for that show: the next episodes play the track in the
 same language, until you change it or nobody's watching the channel any more. Commercials, bumpers and filler keep
-their usual sound. YouTube videos have only the one track YouTube sends. On a computer, **A** opens the list (and
-**S** the subtitles).
+their usual sound. YouTube videos have only the one track YouTube sends. On a computer, **A** opens the panel at the
+audio tracks and **S** at the subtitles; a TV remote's CC button opens it at the subtitles.
 
 **Subtitle timing**, under the list, moves the subtitles when they're early or late: **+1 s** / **+5 s** show them
 later (the words come before they're said), **−1 s** / **−5 s** earlier, **Reset** puts them back. The picture restarts
@@ -2064,9 +2068,9 @@ with Google TV, Nvidia Shield or any Android TV. It's the full TV page, driven b
 | Button | Does |
 |---|---|
 | ▲ / ▼ (or CH + / CH −) | Change channel |
-| OK (or Menu) | Open the menu bar: Guide, Info, Sound, Screen off, Visualizer (music channels), Subtitles, Audio, Skip and your profile. ◀ ▶ move along it, OK presses a button, Back closes it |
+| OK (or Menu) | Open the menu bar: Guide, Info, Audio & subtitles, Screen off, Visualizer (music channels), Skip and your profile. ◀ ▶ move along it, OK presses a button, Back closes it |
 | Guide | Open the guide; in the guide, ▲▼ pick and OK watches |
-| CC (captions) | [Pick subtitles](#picking-subtitles-and-skipping) |
+| CC (captions) | [Audio & subtitles](#picking-subtitles-and-skipping), at the subtitles |
 | ◀ | Back to the last channel |
 | ▶ (or Info) | What's on now and next |
 | Back | Close the menu bar, guide or lock screen; press again to leave the app |
