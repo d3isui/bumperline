@@ -875,7 +875,7 @@ class Folders:
             return out.read_bytes()
         done = _extract(self.ffmpeg() if callable(self.ffmpeg) else self.ffmpeg, place.full(it["_rel"]), sub["index"],
                         fmt, out, f"{f.get('name')}: {it['_rel']}")
-        done.wait(8)
+        done.wait(2)
         if out.is_file() and out.stat().st_size:
             return out.read_bytes()
         raise JellyfinError("taking the subtitles out of the video file; they show from the next time this plays")

@@ -223,7 +223,8 @@ class Jellyfin:
         return self.stream_url(raw_id), self.header_lines()
 
     def subtitle_bytes(self, raw_id, info, sub, fmt):
-        return self.fetch_bytes(self.subtitle_url(raw_id, info.get("source_id"), sub["index"], fmt), timeout=30)
+        # (in the background: a track inside the video file can take the server minutes to pull out the first time)
+        return self.fetch_bytes(self.subtitle_url(raw_id, info.get("source_id"), sub["index"], fmt), timeout=600)
 
     def image_bytes(self, raw_id, h, wide=False):
         """The poster, or with wide a landscape picture: the backdrop, else the "thumb", else the primary image (which

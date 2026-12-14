@@ -1862,6 +1862,14 @@ data folder's cache. If YouTube refuses to send them, the video plays without th
 already in your language, no libass in ffmpeg…). Tracks without a language label are used when no track matches your
 language. The channel's Log also notes the subtitle decision for every show.
 
+**Subtitles inside the video file** (most MKVs) take a while to get the first time: Jellyfin, Emby or Plex (or
+Bumperline, for folders) has to read through the whole video to pull the track out, which can take a minute for a big
+file on a slow disk. Bumperline doesn't make you wait for that. It fetches the next show's subtitles while the current
+one plays, so they're usually ready when it starts. If they aren't (the first show after tuning in, say), the show
+starts without them after a couple of seconds and restarts at the same point with them on as soon as they arrive; the
+Log says "Still getting…" and then "ready". After that they're kept for a few days, so the next airing starts with
+them straight away. Separate subtitle files (an .srt next to the video) arrive in moments.
+
 ---
 
 ## Watching

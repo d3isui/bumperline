@@ -792,6 +792,8 @@ class ChannelSession(BaseSession):
             sub, msg = self._jf_track_sub(item, info, cfg, x, note)
             if sub:
                 return sub, msg
+            if msg.startswith("Still getting"):
+                return None, msg + "."
             why.append(msg)
         return None, "Couldn't use the subtitles: " + "; ".join(why) + "."
 
@@ -806,6 +808,9 @@ class ChannelSession(BaseSession):
                        **self.app.subtitle_style(cfg, x["lang"], x["codec"])}
                 where = "a separate subtitle file" if x.get("external") else "inside the video file"
                 return sub, f"Using {x['title'] or x['lang'] or 'subtitle'} ({x['codec']}, text, {where}){note}."
+            if getattr(self, "sub_pending", None) == item["id"]:
+                return None, (f"Still getting {x['title'] or x['lang'] or 'the subtitles'} from the media server (the first time "
+                              f"takes a while for subtitles inside the video file); they come on as soon as they're ready")
             return None, f"couldn't download {x['title'] or x['codec']} from Jellyfin (see the channel Log)"
         if x["rel"] is not None and not x["external"]:
             return ({"kind": "image", "rel": x["rel"], "title": (x["title"] or x["lang"]) + note},
@@ -1082,35 +1087,122 @@ class ChannelSession(BaseSession):
 
     SUB_CACHE_DAYS = 3
 
-    def _fetch_subtitle(self, item, info, s):
-        """The track as a file in the cache. Its name carries a fingerprint of the video file and the track, so a
-        replaced episode, a re-downloaded or edited subtitle, or tracks renumbered by a new one are fetched afresh
-        (an old copy from another cut of the episode would be off by however much that cut differs), and copies are
-        refreshed after a few days anyway."""
+    # A subtitle track inside the video file can take a long time to get the first time: Jellyfin (or ffmpeg, for
+    # folders and Plex) reads through the whole video to pull it out. So tracks are fetched in the background: ahead of
+    # time, for the show coming up next, and otherwise a show waits only a few seconds for them, starts without them
+    # if they aren't there yet, and restarts at the same point with them on as soon as they are.
+    SUB_WAIT = 2.5            # seconds a starting show waits for its subtitles
+    SUB_GIVE_UP = 20 * 60     # keep trying to get a track this long (a long film read off a slow disk)
+
+    def _sub_path(self, item, info, s):
         ass = s["codec"] in ("ass", "ssa")
         folder = self.app.store.data_dir / "cache" / "subs"
         fp = hashlib.md5("|".join(str(x) for x in (info.get("file_tag"), s.get("index"), s.get("codec"), s.get("lang"),
                                                     s.get("title"), s.get("path"), s.get("forced"))).encode()).hexdigest()[:10]
-        path = folder / f"{fs_name(item['id'])}-{s['index']}-{fp}.{'ass' if ass else 'srt'}"
+        return folder / f"{fs_name(item['id'])}-{s['index']}-{fp}.{'ass' if ass else 'srt'}"
+
+    def _sub_cached(self, path):
         try:
-            if path.stat().st_size > 0 and time.time() - path.stat().st_mtime < self.SUB_CACHE_DAYS * 86400:
-                return str(path)
+            return path.stat().st_size > 0 and time.time() - path.stat().st_mtime < self.SUB_CACHE_DAYS * 86400
         except OSError:
-            pass
-        try:
-            data = self.app.media.subtitle_bytes(item, info, s, "ass" if ass else "srt")
-            if not data.strip():
-                raise ValueError("empty subtitle file")
-            folder.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-            stem = f"{fs_name(item['id'])}-{s['index']}"
-            for old in [*folder.glob(stem + ".*"), *folder.glob(stem + "-*")]:      # earlier copies of this track
-                if old != path:
-                    old.unlink(missing_ok=True)
+            return False
+
+    def _sub_job(self, item, info, s, path):
+        """The background fetch of one track (shared by every channel): an Event set when it has finished, either way."""
+        jobs = self.app.__dict__.setdefault("_sub_jobs", {})
+        lock = self.app.__dict__.setdefault("_sub_jobs_lock", threading.Lock())
+        key = str(path)
+        with lock:
+            hit = jobs.get(key)
+            if hit and (not hit.is_set() or self._sub_cached(path)):
+                return hit
+            done = jobs[key] = threading.Event()
+        ass = s["codec"] in ("ass", "ssa")
+        what = item.get("title") or item["id"]
+
+        def run():
+            t0, tries = time.time(), 0
+            try:
+                while True:
+                    tries += 1
+                    try:
+                        data = self.app.media.subtitle_bytes(item, info, s, "ass" if ass else "srt")
+                        if not data.strip():
+                            raise ValueError("empty subtitle file")
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        tmp = path.with_name(path.name + ".part")
+                        tmp.write_bytes(data)
+                        tmp.replace(path)
+                        stem = f"{fs_name(item['id'])}-{s['index']}"
+                        for old in [*path.parent.glob(stem + ".*"), *path.parent.glob(stem + "-*")]:   # earlier copies
+                            if old != path:
+                                old.unlink(missing_ok=True)
+                        if time.time() - t0 > 5:
+                            log.info("subtitles for %s ready after %.0f s", what, time.time() - t0)
+                        return
+                    except Exception as e:
+                        # (folders and Plex: the track is being pulled out of the file, so ask again in a while;
+                        # a media server that timed out or failed: a few more tries)
+                        extracting = "next time this plays" in str(e)
+                        if time.time() - t0 > self.SUB_GIVE_UP or (not extracting and tries >= 3):
+                            self.logf(f"couldn't get subtitles for {what}: {e}")
+                            return
+                        time.sleep(10 if extracting else 20)
+            finally:
+                done.set()
+        threading.Thread(target=run, daemon=True, name="sub-fetch").start()
+        return done
+
+    def _fetch_subtitle(self, item, info, s):
+        """The track as a file in the cache, or None when it isn't there yet (it's then on its way, and the show
+        restarts with it once it arrives). The file's name carries a fingerprint of the video file and the track, so a
+        replaced episode, a re-downloaded or edited subtitle, or tracks renumbered by a new one are fetched afresh
+        (an old copy from another cut of the episode would be off by however much that cut differs), and copies are
+        refreshed after a few days anyway."""
+        path = self._sub_path(item, info, s)
+        if self._sub_cached(path):
             return str(path)
-        except Exception as e:
-            self.logf(f"couldn't get subtitles for {item.get('title')}: {e}")
+        done = self._sub_job(item, info, s, path)
+        if threading.current_thread().name == "sub-ahead":       # (fetching ahead: don't wait)
             return None
+        done.wait(self.SUB_WAIT)
+        if self._sub_cached(path):
+            return str(path)
+        self.sub_pending = item["id"]
+        if done.is_set():
+            return None                                           # (it failed: the reason is in the log)
+
+        def when_ready():                                         # then show them, if this show is still on
+            done.wait(self.SUB_GIVE_UP + 60)
+            if self._sub_cached(path) and getattr(self, "sub_pending", None) == item["id"] \
+                    and getattr(self, "on_air_id", None) == item["id"] and not self.stop_evt.is_set():
+                self.sub_pending = None
+                self.logf(f"subtitles for {item.get('title')} are ready: restarting at the same point with them on")
+                self.reload()
+        threading.Thread(target=when_ready, daemon=True, name="sub-wait").start()
+        return None
+
+    def _subs_ahead(self, t):
+        """Fetch the subtitles of the next show (the first after time t) while this one plays."""
+        try:
+            entry = self.app.sched.next_program(self._channel(), t)
+        except Exception:
+            return
+        item = (entry or {}).get("i")
+        if not item or youtube.is_youtube(item) or not ((self._channel().get("subtitles") or {}).get("mode", "off") != "off"
+                                                        or getattr(self, "sub_override", None)):
+            return
+        if getattr(self, "_ahead_id", None) == item["id"]:
+            return
+        self._ahead_id = item["id"]
+
+        def run():
+            try:
+                info = self.with_audio_choice(item, self._item_info(item), "program")
+                self.subtitle_choice(item, info, "program")
+            except Exception as e:
+                log.debug("fetching subtitles ahead failed: %s", e)
+        threading.Thread(target=run, daemon=True, name="sub-ahead").start()
 
     def _source(self, item, info):
         """(media address, HTTP headers, separate audio address or None, its headers)"""
@@ -1416,6 +1508,8 @@ class ChannelSession(BaseSession):
                 common["duration"] = duration
                 if up:
                     up = (up[0] + burst, up[1] + burst) + tuple(up[2:])
+            if kind == "program":
+                self.on_air_id = item["id"]
             sub, why = self.subtitle_choice(item, info, kind)
             if sub and kind == "program" and self.subtitle_delay(item):
                 sub = dict(sub, delay=self.subtitle_delay(item))
@@ -1649,6 +1743,7 @@ class ChannelSession(BaseSession):
                         cur.upcoming = self._entry_after(self._channel(), cur.next_at)
                         if youtube.is_youtube((cur.upcoming or {}).get("i") or {}):     # look it up ahead of time
                             youtube.prefetch(cur.upcoming["i"], self.builder().H)
+                        self._subs_ahead(cur.next_at)                       # and the next show's subtitles
                         self._download_ahead(cur)
                     if cur.media_elapsed(now) >= cur.duration - self._lat(cur.upcoming) - 0.5:
                         nxt = self._start_synced(cur.upcoming, cur.ts + cur.duration + GUARD)
