@@ -476,6 +476,12 @@ class MediaHub:
         cli, raw = self.for_item(item["id"])
         return cli.subtitle_bytes(raw, info, sub, fmt)
 
+    def fonts(self, item, info):
+        """[(file name, bytes)] of the fonts attached to a video, where its source can give them (not Plex)."""
+        cli, raw = self.for_item(item["id"])
+        get = getattr(cli, "fonts", None)
+        return get(raw, info) if get else []
+
     def image_bytes(self, item_id, h, wide=False):
         cli, raw = self.for_item(item_id)
         return cli.image_bytes(raw, h, wide) if wide else cli.image_bytes(raw, h)

@@ -1832,11 +1832,23 @@ Videos from [folders](#play-files-from-folders) work the same way: subtitle file
 and a text track inside the video is taken out with ffmpeg the first time it's needed. That usually takes a few seconds
 for a file on this computer, so it shows straight away; from a slow network share it may only show from the next time.
 
-By default only shows and movies get subtitles, not commercials or filler. Styled anime (ASS) subtitles keep their
-own fonts and colours; Japanese, Chinese and Korean subtitles automatically use a font that has those characters.
-Some styled files leave out the screen size they were written for, which makes them come out huge (the renderer then
-assumes a tiny 384×288 screen); Bumperline spots that and adds the size the file was evidently written for, so the
-text is the right size and positioned signs land where they should. The channel's Log notes it when it happens.
+By default only shows and movies get subtitles, not commercials or filler. Japanese, Chinese and Korean subtitles
+automatically use a font that has those characters.
+
+**Styled (ASS) subtitles**, the kind anime releases use, keep their typesetting:
+
+- **Fonts**: the fonts attached to the video (MKV releases carry the ones their subtitles were typeset in) are used,
+  for folders and for Jellyfin; Plex doesn't hand them out, so there a similar font stands in. A missing font is the
+  usual reason styled subtitles look too big or too wide.
+- **Size**: the dialogue follows the channel's subtitle **size** (Small, Medium, Large, Huge), like plain subtitles.
+  Signs, titles, karaoke and song lyrics keep the sizes they were typeset at, so nothing ends up out of place.
+- **Placement**: they're drawn on the show's own picture, as a player would, so on a 4:3 show with black bars at the
+  sides, signs land on what they label rather than drifting out towards the bars.
+- **Files that leave out their screen size** would come out huge (the renderer then assumes a tiny 384×288 screen);
+  Bumperline spots that and adds the size the file was evidently written for. The channel's Log notes it when it
+  happens.
+
+DVD videos (stored squeezed, with a note saying how wide to show them) are shown at their proper width.
 
 Subtitles are drawn into the picture, so they show everywhere: Jellyfin, browsers, Chromecasts and the TV app. Text
 subtitles (SRT, ASS, VTT, including separate files next to the video) are fetched from Jellyfin; Blu-ray (PGS) and DVD

@@ -958,7 +958,8 @@ async function showChannel(id) {
         <span class="sub">Save first if you changed anything.</span></div>
       <div id="sub_result" class="sub" style="margin-top:8px"></div>
       <p class="sub adv">Subtitles are drawn into the picture, so they show on every TV, browser and Chromecast. Text subtitles (SRT, ASS) and
-        Blu-ray/DVD picture subtitles both work; styled anime (ASS) subtitles keep their own fonts and colours. Japanese, Chinese and Korean
+        Blu-ray/DVD picture subtitles both work. Styled anime (ASS) subtitles keep their own fonts (the ones that come with the video) and colours;
+        their dialogue follows the size above, while signs, titles and song lyrics stay as they were typeset. Japanese, Chinese and Korean
         subtitles automatically use a font that has those characters.</p></div>
     <div class="card" data-tab="commercials"><h2>Commercial breaks</h2>
       <label class="check"><input type="checkbox" id="br_on" ${br.enabled ? "checked" : ""}> Interrupt shows with commercial breaks, then pick up right where they left off</label>

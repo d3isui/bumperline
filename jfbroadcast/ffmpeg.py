@@ -123,6 +123,13 @@ COLOR_ARGS = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", 
 HDR_TRC = {"pq": "smpte2084", "hlg": "arib-std-b67"}
 
 
+def fit_scale(W, H):
+    """scale= that fits the picture in W x H by its display shape, not its stored one: a DVD keeps its picture
+    squeezed into 720 pixels and says how wide each pixel is (its SAR); force_original_aspect_ratio only looks at
+    the stored size, so those came out too narrow (4:3 ones by 6%, 16:9 ones by 16%)."""
+    return (f"scale=w='if(gt(dar,{W}/{H}),{W},trunc({H}*dar/2)*2)'"
+            f":h='if(gt(dar,{W}/{H}),trunc({W}/dar/2)*2,{H})'")
+
 def tonemap_chain(hdr):
     """HDR to SDR. hdr = "pq" / "hlg" when the media server says which kind it is: then the file's own colour tags
     aren't needed (an HDR file without them made zscale fail and the show didn't play). True = go by the tags.
@@ -638,11 +645,13 @@ class Builder:
             if hdr and st.get("tonemap_hdr", True):
                 # shrink first, then tone-map: the (floating-point) tone mapping at 720p is a small fraction of
                 # the work at 4K
-                chain.append(f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic")
+                chain.append(f"{fit_scale(W, H)}:flags=bicubic")
                 chain.append(tonemap_chain(hdr))
-            chain += [f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic:out_color_matrix=bt709:out_range=tv",
-                      "format=yuv420p", f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black", "setsar=1"]
+            chain += [f"{fit_scale(W, H)}:flags=bicubic:out_color_matrix=bt709:out_range=tv", "format=yuv420p"]
             sub = subtitle or {}
+            pad = [f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black", "setsar=1"]
+            if not (sub.get("kind") == "text" and sub.get("ass")):
+                chain += pad             # (styled subtitles are drawn on the show's own picture, before the bars)
             if sub.get("kind") == "text":
                 # libass draws at the output size. The input was seeked, so shift timestamps to the file's own
                 # clock while the subtitles are drawn, then back. A delay set on the TV (subtitles from another cut
@@ -653,7 +662,10 @@ class Builder:
                     opts += f":fontsdir={esc(sub['fontsdir'])}"
                 if sub.get("style"):
                     opts += f":force_style={esc(sub['style'])}"
-                chain += [f"setpts=PTS{off:+.3f}/TB", f"subtitles={opts}", f"setpts=PTS{-off:+.3f}/TB"]
+                chain += (["setsar=1"] if sub.get("ass") else []) + \
+                    [f"setpts=PTS{off:+.3f}/TB", f"subtitles={opts}", f"setpts=PTS{-off:+.3f}/TB"]
+                if sub.get("ass"):
+                    chain += pad
             if sub.get("kind") == "image":
                 # bitmap subtitles (Blu-ray PGS, DVD VobSub, DVB) come from the file itself: scale to the picture, overlay
                 graph = ["[0:V:0]" + ",".join(chain) + "[vid]",

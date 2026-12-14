@@ -123,3 +123,100 @@ def fix_playres(data, aspect=16 / 9):
     why = f"dialogue in size {size:g}" if size and size / LOW > 0.11 else f"positions up to {mx:g},{my:g}"
     return (b"\xef\xbb\xbf" if bom else b"") + out, f"its styled subtitles didn't say what screen size they were written " \
         f"for ({why}), so they're shown as written for {w}x{h}"
+
+
+# ---------------------------------------------------------------- the channel's subtitle size, for dialogue
+# Styled subtitles keep their own look, but their dialogue should still follow the channel's size setting (Small,
+# Medium, Large, Huge) like plain subtitles do. Only the dialogue styles are resized: the ones most lines use,
+# sitting at the bottom and not positioned by hand. Signs, titles, karaoke and song lyrics keep the sizes they were
+# typeset at, so nothing ends up overlapping what it was placed against.
+
+_PLACED = re.compile(r"\\(?:pos|move|org|p[1-9])\b|\\(?:pos|move|org)\(")
+_RISKY = re.compile(r"[.,=:'\"\\]")
+
+
+def _playres_y(sec):
+    keys = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip()
+            for l in sec.get("script info") or [] if ":" in l and not l.lstrip().startswith(";")}
+    try:
+        if keys.get("playresy"):
+            return float(keys["playresy"])
+        if keys.get("playresx"):                         # (libass: the height from the width)
+            x = float(keys["playresx"])
+            return 1024.0 if x == 1280 else x * 3 / 4
+    except ValueError:
+        pass
+    return float(LOW)
+
+
+def dialogue_styles(data):
+    """(the script's height, {style name: {size, outline, shadow}}) for the styles its dialogue is set in."""
+    text = (data[3:] if data.startswith(b"\xef\xbb\xbf") else data).decode("utf-8", "surrogateescape")
+    sec = _sections(text)
+    styles_sec = sec.get("v4+ styles") or sec.get("v4 styles") or []
+    fmt = next((_fields(l, 99) for l in styles_sec if l.lower().startswith("format:")), None)
+    if not fmt:
+        return _playres_y(sec), {}
+    keys = [k.lower() for k in fmt]
+    need = ("name", "fontsize", "alignment")
+    if any(k not in keys for k in need):
+        return _playres_y(sec), {}
+    styles = {}
+    for l in styles_sec:
+        if not l.lower().startswith("style:"):
+            continue
+        v = _fields(l, len(keys))
+        try:
+            name = v[keys.index("name")].strip()
+            align = int(v[keys.index("alignment")])
+            styles[name] = {"size": float(v[keys.index("fontsize")]),
+                            "outline": float(v[keys.index("outline")]) if "outline" in keys else None,
+                            "shadow": float(v[keys.index("shadow")]) if "shadow" in keys else None,
+                            "bottom": align in (1, 2, 3)}       # (the same numbers mean bottom in old SSA files too)
+        except (IndexError, ValueError):
+            pass
+    ev = sec.get("events") or []
+    efmt = next((_fields(l, 99) for l in ev if l.lower().startswith("format:")), None)
+    if not efmt:
+        return _playres_y(sec), {}
+    ek = [k.lower() for k in efmt]
+    if "style" not in ek or "text" not in ek:
+        return _playres_y(sec), {}
+    si, ti = ek.index("style"), ek.index("text")
+    count = {}
+    for l in ev:
+        if not l.lower().startswith("dialogue:"):
+            continue
+        v = _fields(l, len(ek))
+        if len(v) <= ti:
+            continue
+        name = v[si].lstrip("*").strip()
+        if name in styles and not _PLACED.search(v[ti]):
+            count[name] = count.get(name, 0) + 1
+    plain = {n: c for n, c in count.items() if styles[n]["bottom"] and c >= 3 and not _RISKY.search(n)}
+    if not plain:
+        return _playres_y(sec), {}
+    main = max(plain, key=plain.get)
+    base = styles[main]["size"]
+    pick = {n: styles[n] for n in plain if base and 0.75 <= styles[n]["size"] / base <= 1.34}
+    return _playres_y(sec), pick
+
+
+def dialogue_overrides(data, share):
+    """force_style entries that set the dialogue to `share` of the picture's height (the channel's subtitle size),
+    keeping the styles' sizes relative to each other and their outlines in proportion. [] when already about right."""
+    h, styles = dialogue_styles(data)
+    if not styles or not h:
+        return []
+    main = max(styles.values(), key=lambda s: s["size"])
+    k = share * h / main["size"] if main["size"] else 1
+    if 0.95 <= k <= 1.05:
+        return []
+    out = []
+    for name, s in styles.items():
+        out.append(f"{name}.Fontsize={s['size'] * k:.1f}")
+        if s.get("outline"):
+            out.append(f"{name}.Outline={s['outline'] * k:.2f}")
+        if s.get("shadow"):
+            out.append(f"{name}.Shadow={s['shadow'] * k:.2f}")
+    return out

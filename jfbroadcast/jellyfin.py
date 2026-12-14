@@ -16,6 +16,15 @@ ITEM_FIELDS = "Path,Genres,Overview,PremiereDate,OfficialRating,ProductionYear,P
 PLAYABLE = {"Movie", "Episode", "MusicVideo", "Video"}
 
 
+FONT_EXT = (".ttf", ".otf", ".ttc", ".otc")
+
+
+def is_font(name, mime="", codec=""):
+    """Whether an attachment is a font (by its name, its MIME type or its codec)."""
+    name, mime, codec = (name or "").lower(), (mime or "").lower(), (codec or "").lower()
+    return name.endswith(FONT_EXT) or "font" in mime or codec in ("ttf", "otf")
+
+
 class JellyfinError(Exception):
     """Any media server problem (Jellyfin, Emby or Plex): can't reach it, refused, not set up..."""
     pass
@@ -225,6 +234,17 @@ class Jellyfin:
     def subtitle_bytes(self, raw_id, info, sub, fmt):
         # (in the background: a track inside the video file can take the server minutes to pull out the first time)
         return self.fetch_bytes(self.subtitle_url(raw_id, info.get("source_id"), sub["index"], fmt), timeout=600)
+
+    def fonts(self, raw_id, info):
+        """[(file name, bytes)] of the fonts attached to the video (anime releases carry the fonts their styled
+        subtitles are typeset in)."""
+        out = []
+        for a in info.get("attachments") or []:
+            if not is_font(a.get("name"), a.get("mime"), a.get("codec")):
+                continue
+            url = f"{self.url}/Videos/{raw_id}/{info.get('source_id') or raw_id}/Attachments/{a['index']}"
+            out.append((a.get("name") or f"font{a['index']}", self.fetch_bytes(url, timeout=120)))
+        return out
 
     def image_bytes(self, raw_id, h, wide=False):
         """The poster, or with wide a landscape picture: the backdrop, else the "thumb", else the primary image (which

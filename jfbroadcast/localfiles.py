@@ -23,6 +23,8 @@ import os
 import re
 import string
 import subprocess
+import shutil
+import tempfile
 import threading
 import time
 import urllib.error
@@ -879,6 +881,45 @@ class Folders:
         if out.is_file() and out.stat().st_size:
             return out.read_bytes()
         raise JellyfinError("taking the subtitles out of the video file; they show from the next time this plays")
+
+    def fonts(self, raw, info):
+        """[(file name, bytes)] of the fonts attached to the video file (they sit in its header: this is quick)."""
+        from .jellyfin import is_font
+        f, it = self._find(raw)
+        src = Place(f).full(it["_rel"])
+        ff = self.ffmpeg() if callable(self.ffmpeg) else self.ffmpeg
+        fp = ffprobe_for(ff)
+        want = None
+        if fp:
+            r = subprocess.run([fp, "-v", "error", "-select_streams", "t", "-show_entries",
+                                "stream=codec_name:stream_tags=filename,mimetype", "-of", "json", src],
+                               capture_output=True, timeout=60, creationflags=NO_WINDOW)
+            if r.returncode == 0:
+                atts = json.loads(r.stdout or b"{}").get("streams") or []
+                want = [n for n, a in enumerate(atts) if is_font((a.get("tags") or {}).get("filename"),
+                                                                 (a.get("tags") or {}).get("mimetype"), a.get("codec_name"))]
+                names = {n: (a.get("tags") or {}).get("filename") or f"font{n}" for n, a in enumerate(atts)}
+        tmp = Path(tempfile.mkdtemp(prefix="bl-fonts-"))
+        try:
+            def dump(ns):                                   # (our own file names, never the file's: it could be a path)
+                args = [x for n in ns for x in (f"-dump_attachment:t:{n}", str(tmp / f"a{n}.font"))]
+                return subprocess.run([ff, "-v", "error", "-nostdin", "-y", *args, "-i", src, "-t", "0", "-f", "null", "-"],
+                                      capture_output=True, timeout=120, creationflags=NO_WINDOW)
+            if want is None:                                # (no ffprobe: one at a time until there are no more)
+                names, want = {}, []
+                for n in range(40):
+                    dump([n])
+                    if not (tmp / f"a{n}.font").is_file():
+                        break
+                    head = (tmp / f"a{n}.font").read_bytes()[:4]
+                    if head in (b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true"):
+                        want.append(n)
+            elif want:
+                dump(want)
+            return [(names.get(n) or f"font{n}", (tmp / f"a{n}.font").read_bytes())
+                    for n in want if (tmp / f"a{n}.font").is_file()]
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def _convert(self, data, ext, fmt):
         ff = self.ffmpeg() if callable(self.ffmpeg) else self.ffmpeg

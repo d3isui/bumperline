@@ -1829,6 +1829,7 @@
  "Subtitle tracks": "字幕トラック",
  "Subtitle tracks {0}:": "字幕トラック {0}:",
  "Subtitles": "字幕",
+ "Subtitles are drawn into the picture, so they show on every TV, browser and Chromecast. Text subtitles (SRT, ASS) and Blu-ray/DVD picture subtitles both work. Styled anime (ASS) subtitles keep their own fonts (the ones that come with the video) and colours; their dialogue follows the size above, while signs, titles and song lyrics stay as they were typeset. Japanese, Chinese and Korean subtitles automatically use a font that has those characters.": "字幕は映像に描き込まれるので、どのTV、ブラウザ、Chromecastでも表示されます。テキスト字幕（SRT、ASS）とBlu-ray/DVDの画像字幕の両方に対応しています。スタイル付きのアニメ字幕（ASS）は独自のフォント（動画に付属するもの）と色を保ち、セリフは上のサイズに従います。看板、タイトル、歌詞は作成時のまま表示されます。日本語、中国語、韓国語の字幕は、その文字を含むフォントを自動で使います。",
  "Subtitles are drawn into the picture, so they show on every TV, browser and Chromecast. Text subtitles (SRT, ASS) and Blu-ray/DVD picture subtitles both work; styled anime (ASS) subtitles keep their own fonts and colours. Japanese, Chinese and Korean subtitles automatically use a font that has those characters.": "字幕は映像に描き込まれるので、どのTV、ブラウザ、Chromecastでも表示されます。テキスト字幕（SRT、ASS）とBlu-ray/DVDの画像字幕の両方に対応し、スタイル付きのアニメ字幕（ASS）は独自のフォントと色を保ちます。日本語、中国語、韓国語の字幕は、その文字を含むフォントを自動で使います。",
  "Subtitles off": "字幕オフ",
  "Subtitles on": "字幕オン",

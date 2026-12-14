@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import shutil
 import queue
 import random
 import re
@@ -714,6 +715,9 @@ class ChannelSession(BaseSession):
                                "default": bool(s.get("IsDefault"))} for n, s in enumerate(audio)]
             src0 = (d.get("MediaSources") or [{}])[0]
             info["source_id"] = src0.get("Id") or iid
+            info["attachments"] = [{"index": a.get("Index"), "name": a.get("FileName") or "", "mime": a.get("MimeType") or "",
+                                    "codec": a.get("Codec") or ""} for a in src0.get("MediaAttachments") or []
+                                   if a.get("Index") is not None]
             # which file this is: a replaced episode (an upgrade, a re-rip) gets the same item but other subtitles
             info["file_tag"] = str(src0.get("ETag") or src0.get("Size") or d.get("DateModified") or d.get("DateCreated") or "")
             embedded = sorted((s for s in streams if s.get("Type") == "Subtitle" and not s.get("IsExternal")),
@@ -809,6 +813,18 @@ class ChannelSession(BaseSession):
             if path:
                 sub = {"kind": "text", "file": path, "title": (x["title"] or x["lang"]) + note,
                        **self.app.subtitle_style(cfg, x["lang"], x["codec"])}
+                if x["codec"] in ("ass", "ssa") and not cfg.get("override_ass"):
+                    sub["ass"] = True                    # (drawn on the show's own picture: ffmpeg.py)
+                    fonts = self._fonts_for(item, info)
+                    if fonts:
+                        sub["fontsdir"] = fonts          # (the fonts it was typeset in, attached to the video)
+                    try:                                 # its dialogue at the channel's subtitle size
+                        size = self.app.SUB_SIZES.get(cfg.get("size"), 20)
+                        extra = assfix.dialogue_overrides(Path(path).read_bytes(), size / 288)
+                    except OSError:
+                        extra = []
+                    if extra:
+                        sub["style"] = ",".join(filter(None, [sub.get("style"), *extra]))
                 where = "a separate subtitle file" if x.get("external") else "inside the video file"
                 return sub, f"Using {x['title'] or x['lang'] or 'subtitle'} ({x['codec']}, text, {where}){note}."
             if getattr(self, "sub_pending", None) == item["id"]:
@@ -1134,6 +1150,7 @@ class ChannelSession(BaseSession):
                             raise ValueError("empty subtitle file")
                         if ass:
                             data = self._ass_fixed(data, info, what)
+                            self._fetch_fonts(item, info)                 # (before the file: then they're both there)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         tmp = path.with_name(path.name + ".part")
                         tmp.write_bytes(data)
@@ -1158,6 +1175,59 @@ class ChannelSession(BaseSession):
         threading.Thread(target=run, daemon=True, name="sub-fetch").start()
         return done
 
+    # ---- the fonts a video carries for its styled subtitles (anime releases attach them to the file). Without
+    # them libass falls back to another font, often much wider and taller, so the subtitles look far too big.
+    def _fonts_dir(self, item, info):
+        fp = hashlib.md5(str(info.get("file_tag")).encode()).hexdigest()[:8]
+        return self.app.store.data_dir / "cache" / "fonts" / f"{fs_name(item['id'])}-{fp}"
+
+    def _fonts_for(self, item, info):
+        """The folder with this video's own fonts, once they've been fetched and if it has any."""
+        d = self._fonts_dir(item, info)
+        try:
+            return str(d) if (d / ".done").is_file() and any(p.suffix != "" and p.name != ".done" for p in d.iterdir()) else None
+        except OSError:
+            return None
+
+    def _fetch_fonts(self, item, info):
+        """Fetch the video's fonts (once; in the background). Each font is kept once however many episodes carry it,
+        and linked into the video's own folder."""
+        d = self._fonts_dir(item, info)
+        if (d / ".done").is_file():
+            return
+        tried = self.app.__dict__.setdefault("_fonts_tried", set())
+        if str(d) in tried:
+            return
+        tried.add(str(d))
+        try:
+            fonts = self.app.media.fonts(item, info)
+        except Exception as e:
+            log.info("couldn't get the fonts of %s: %s", item.get("title"), e)
+            return
+        shared = d.parent / "shared"
+        try:
+            shared.mkdir(parents=True, exist_ok=True)
+            d.mkdir(parents=True, exist_ok=True)
+            for name, data in fonts:
+                if not data or len(data) < 100:
+                    continue
+                ext = Path(name).suffix.lower() if Path(name).suffix.lower() in (".ttf", ".otf", ".ttc", ".otc") else ".ttf"
+                key = hashlib.sha1(data).hexdigest()[:16] + ext
+                if not (shared / key).is_file():
+                    tmp = shared / (key + ".part")
+                    tmp.write_bytes(data)
+                    tmp.replace(shared / key)
+                if not (d / key).exists():
+                    try:
+                        os.link(shared / key, d / key)
+                    except OSError:
+                        shutil.copyfile(shared / key, d / key)
+            (d / ".done").write_text(f"{len(fonts)} font(s)\n")
+            if fonts:
+                self.logf(f"subtitles for {item.get('title')}: using the {len(fonts)} font(s) that come with the video")
+        except OSError as e:
+            log.warning("couldn't keep the fonts of %s: %s", item.get("title"), e)
+
     def _ass_fixed(self, data, info, what):
         """A styled subtitle file, with the screen size it was written for added if it left that out (assfix)."""
         try:
@@ -1175,6 +1245,8 @@ class ChannelSession(BaseSession):
         if path.suffix != ".ass" or str(path) in seen:
             return
         seen.add(str(path))
+        if not self._fonts_for(item, info):                 # (fetched before fonts were: get them for next time)
+            threading.Thread(target=self._fetch_fonts, args=(item, info), daemon=True, name="sub-fonts").start()
         try:
             data = path.read_bytes()
             fixed = self._ass_fixed(data, info, item.get("title") or item["id"])
