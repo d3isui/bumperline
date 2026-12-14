@@ -1219,7 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if rest == "remote" and method == "GET":
             return self.json({"skip": app.skips.status(prof), "nerds": bool(app.store.settings.get("stats_for_nerds"))})
-        m = re.fullmatch(r"(skip|subtitles|audio|stats|live)/([^/]+)", rest)
+        m = re.fullmatch(r"(skip|subtitles|subload|audio|stats|live)/([^/]+)", rest)
         if not m:
             return self.error(404, "unknown action")
         ch = app.store.channel(m.group(2))
@@ -1267,6 +1267,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.tv_subtitles(method, ch)
         if m.group(1) == "audio" and method in ("GET", "POST"):
             return self.tv_audio(method, ch)
+        if m.group(1) == "subload" and method == "GET":      # (polled: are the subtitles of what's on still coming?)
+            from .streamer import ChannelSession
+            sess = self.app.sessions.active.get(ch["id"])
+            return self.json({"state": sess.subtitle_status() if isinstance(sess, ChannelSession) else ""})
         return self.error(404, "unknown action")
 
     def tv_stats(self, ch):

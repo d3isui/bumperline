@@ -1168,19 +1168,31 @@ class ChannelSession(BaseSession):
         done.wait(self.SUB_WAIT)
         if self._sub_cached(path):
             return str(path)
-        self.sub_pending = item["id"]
         if done.is_set():
             return None                                           # (it failed: the reason is in the log)
+        self.sub_pending = item["id"]
+        self.sub_state = {"id": item["id"], "state": "loading", "t": time.time()}   # (TVs show "Loading subtitles…")
 
         def when_ready():                                         # then show them, if this show is still on
             done.wait(self.SUB_GIVE_UP + 60)
-            if self._sub_cached(path) and getattr(self, "sub_pending", None) == item["id"] \
-                    and getattr(self, "on_air_id", None) == item["id"] and not self.stop_evt.is_set():
-                self.sub_pending = None
+            if getattr(self, "sub_pending", None) != item["id"]:
+                return                                            # (another show's subtitles are being waited for)
+            self.sub_pending = None
+            ok = self._sub_cached(path)
+            self.sub_state = {"id": item["id"], "state": "on" if ok else "failed", "t": time.time()}
+            if ok and getattr(self, "on_air_id", None) == item["id"] and not self.stop_evt.is_set():
                 self.logf(f"subtitles for {item.get('title')} are ready: restarting at the same point with them on")
                 self.reload()
         threading.Thread(target=when_ready, daemon=True, name="sub-wait").start()
         return None
+
+    def subtitle_status(self):
+        """For TVs: whether the show on now is waiting for its subtitles ("loading"), or just got them ("on") or
+        couldn't ("failed"), for a minute after; "" otherwise."""
+        st = getattr(self, "sub_state", None)
+        if not st or st["id"] != getattr(self, "on_air_id", None):
+            return ""
+        return st["state"] if st["state"] == "loading" or time.time() - st["t"] < 60 else ""
 
     def _subs_ahead(self, t):
         """Fetch the subtitles of the next show (the first after time t) while this one plays."""

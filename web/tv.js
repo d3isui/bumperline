@@ -997,6 +997,20 @@ function drawAudio(d, ch) {
     } catch (e) { $("#subhint").textContent = e.message; }
   }));
 }
+// "Loading subtitles…": while the show on now waits for its subtitles (the first time, a track inside the video
+// file can take the media server a while), a small sign in the corner; "Subtitles on" when they come
+let subLoadSeen = false;
+async function subLoadCheck() {
+  const ch = tvChannel();
+  if (!on || !ch || castDev || noTracks(ch) || document.hidden) { $("#subload").classList.remove("on"); subLoadSeen = false; return; }
+  let d; try { d = await tvapi("GET", "subload/" + encodeURIComponent(ch.id)); } catch { return; }
+  if (tvChannel() !== ch) return;
+  if (d.state === "loading") { $("#subload").classList.add("on"); subLoadSeen = true; return; }
+  $("#subload").classList.remove("on");
+  if (subLoadSeen && d.state === "on") note(T_("Subtitles on"));
+  else if (subLoadSeen && d.state === "failed") note(T_("The subtitles couldn't be loaded"));
+  subLoadSeen = false;
+}
 let skipInfo = null, skipArmed = 0;
 async function loadSkip() {
   try { const d = await tvapi("GET", "remote"); skipInfo = d.skip; nerdsAllowed = !!d.nerds; } catch { }
@@ -1408,6 +1422,7 @@ async function powerOn() {
   loadSkip();
   setInterval(() => { if (!document.hidden) loadSkip(); }, 60000);
   setInterval(() => { if (!document.hidden) liveCheck(); }, 30000);
+  setInterval(subLoadCheck, 3000);
   setTimeout(liveCheck, 8000);
   if (REMOTE_ONLY) return openCastPicker();
   tune(idx);
