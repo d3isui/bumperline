@@ -1,8 +1,10 @@
 """Everything drawn with Pillow: channel logos, slates (up next / stand by), and the guide channel."""
 import hashlib
 import io
+import os
 import logging
 import re
+import shutil
 import threading
 import time
 from .config import GUIDE_HEADER_DEFAULT
@@ -293,13 +295,61 @@ def default_logo(fonts, ch, size=400):
     return buf.getvalue()
 
 
+def trim_transparent(img, threshold=8):
+    """The image cut down to what can be seen: the transparent margins around a logo (its "dead space") go, so
+    it fills the room it's given. Pixels this faint or fainter count as empty. Opaque images are left as they are:
+    a solid background may be part of the design."""
+    if img.mode != "RGBA":
+        return img
+    box = img.getchannel("A").point(lambda a: 255 if a > threshold else 0).getbbox()
+    if not box or box == (0, 0, img.width, img.height):
+        return img                                             # (all empty, or nothing to cut)
+    return img.crop(box)
+
+
 def normalize_logo(data, dest: Path):
+    """An uploaded logo, stored as PNG: trimmed of transparent margins, then at most 800 px."""
     img = Image.open(io.BytesIO(data))
-    img = ImageOps.exif_transpose(img).convert("RGBA")
-    img.thumbnail((800, 800))
+    img = trim_transparent(ImageOps.exif_transpose(img).convert("RGBA"))
+    img.thumbnail((800, 800), Image.LANCZOS)
     dest.parent.mkdir(parents=True, exist_ok=True)
     img.save(dest, "PNG")
     return img.size
+
+
+TRIM_MARK = ".trimmed-1"
+
+
+def trim_saved_logos(folder: Path):
+    """Once: trim the logos uploaded before trimming existed. The originals are kept in logos/untrimmed."""
+    folder = Path(folder)
+    if not folder.is_dir() or (folder / TRIM_MARK).exists():
+        return 0
+    done = 0
+    for p in sorted(folder.glob("*.png")):
+        try:
+            with Image.open(p) as im:
+                img = im.convert("RGBA")
+            cut = trim_transparent(img)
+            if cut.size == img.size:
+                continue
+            keep = folder / "untrimmed"
+            keep.mkdir(exist_ok=True)
+            if not (keep / p.name).exists():
+                shutil.copy2(p, keep / p.name)
+            tmp = p.with_name(p.stem + ".part.png")
+            cut.save(tmp, "PNG")
+            os.replace(tmp, p)
+            done += 1
+        except Exception as e:                                 # (a broken file stays as it is)
+            log.warning("couldn't trim logo %s: %s", p.name, e)
+    try:
+        (folder / TRIM_MARK).write_text(f"trimmed {done} logo(s); the originals are in untrimmed/\n")
+    except OSError:
+        pass
+    if done:
+        log.info("trimmed the empty edges off %d logo(s) (originals kept in %s)", done, folder / "untrimmed")
+    return done
 
 
 def image_size(path):

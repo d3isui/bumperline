@@ -2080,6 +2080,7 @@
  "Track": "Piste",
  "Transition": "Transition",
  "Transition length:": "Durée de la transition :",
+ "Transparent edges are trimmed off when you upload, so the logo fills its space.": "Les bords transparents sont rognés à l’envoi, pour que le logo remplisse son espace.",
  "Try again": "Réessayer",
  "Try it": "Essayer",
  "Try the theme on this page while you work": "Essayer le thème sur cette page pendant que vous travaillez",

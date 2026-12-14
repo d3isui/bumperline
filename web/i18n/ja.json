@@ -2080,6 +2080,7 @@
  "Track": "トラック",
  "Transition": "切り替え効果",
  "Transition length:": "切り替えの長さ：",
+ "Transparent edges are trimmed off when you upload, so the logo fills its space.": "アップロード時に透明な余白を切り取り、ロゴが枠いっぱいに表示されるようにします。",
  "Try again": "もう一度試す",
  "Try it": "試す",
  "Try the theme on this page while you work": "作業中にこのページでテーマを試す",

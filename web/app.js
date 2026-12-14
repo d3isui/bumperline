@@ -1039,12 +1039,14 @@ async function showChannel(id) {
       <div class="row"><img src="${ch.logo_url}" style="height:48px;background:#0005;border-radius:6px;padding:4px" id="logoimg">
         <input type="file" id="logofile" accept="image/*" style="display:none">
         <button class="btn small" id="upload">Upload image…</button>
-        ${logo.file ? '<button class="btn small" id="rmlogo">Remove</button>' : '<span class="sub">Using a generated badge</span>'}</div>` : `
+        ${logo.file ? '<button class="btn small" id="rmlogo">Remove</button>' : '<span class="sub">Using a generated badge</span>'}</div>
+      <p class="sub" style="margin:6px 0 0">Transparent edges are trimmed off when you upload, so the logo fills its space.</p>` : `
       <h3>Channel logo (“bug”)</h3>
       <div class="row"><img src="${ch.logo_url}" style="height:48px;background:#0005;border-radius:6px;padding:4px" id="logoimg">
         <input type="file" id="logofile" accept="image/*" style="display:none">
         <button class="btn small" id="upload">Upload image…</button>
         ${logo.file ? '<button class="btn small" id="rmlogo">Remove</button>' : '<span class="sub">No logo shown on video</span>'}</div>
+      <p class="sub" style="margin:6px 0 0">Transparent edges are trimmed off when you upload, so the logo fills its space.</p>
       <div class="row" style="margin-top:12px;align-items:flex-start">
         <div><div class="sub">Corner</div>${cornerPicker("logo", logo.position || "top-right")}</div>
         <div class="stack" style="gap:8px;flex:1">

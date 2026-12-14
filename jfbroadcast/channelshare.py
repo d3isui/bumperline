@@ -200,7 +200,7 @@ def import_channel(app, doc, youtube_only=False, number=None):
     ch = app.store.add_channel(chd)
     if doc.get("logo_png"):
         p = app.store.data_dir / "logos" / f"{ch['id']}.png"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(base64.b64decode(doc["logo_png"]))
+        from .graphics import normalize_logo
+        normalize_logo(base64.b64decode(doc["logo_png"]), p)       # (trimmed like an uploaded one)
         ch = app.store.update_channel(ch["id"], {"logo": dict(ch.get("logo") or {}, file=f"{ch['id']}.png")})
     return ch

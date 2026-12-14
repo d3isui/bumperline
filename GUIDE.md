@@ -704,7 +704,10 @@ first to preview changes.
 
 - **Channel logo ("bug")**: upload an image (PNG with a transparent background looks best). Pick any of the four
   corners, the size and the opacity. Without an upload, no logo is shown on the video, and a generated number badge is
-  used in guides.
+  used in guides. Transparent margins are trimmed off when you upload, so the size you pick is the size of the logo
+  itself, not of the empty space around it. (Pictures without transparency are left as they are: their background
+  may be part of the design.) Logos uploaded before version 2.2 were trimmed once when it was installed; the
+  originals are kept in the `logos/untrimmed` folder of Bumperline's data folder.
 - **Clock**: tick **Show the time on screen**, then choose:
   - the corner (top-left by default; if the logo uses the same corner, the clock stacks neatly under it)
   - the format: 12- or 24-hour, with or without AM/PM or seconds

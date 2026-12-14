@@ -49,6 +49,11 @@ def channel_uses_youtube(ch):
 class App:
     def __init__(self, data_dir, port):
         self.store = Store(data_dir)
+        try:                                       # logos uploaded before 2.2: cut away their transparent margins (once)
+            from .graphics import trim_saved_logos
+            trim_saved_logos(self.store.data_dir / "logos")
+        except Exception as e:
+            log.warning("couldn't trim the saved logos: %s", e)
         branding.init(self.store)
         fontlib.USER_DIR[0] = self.store.data_dir / "fonts"
         try:
