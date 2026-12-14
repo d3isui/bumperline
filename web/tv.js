@@ -928,6 +928,7 @@ async function openAV(part) {
 }
 const openSubs = () => openAV("subs"), openAudio = () => openAV("audio");
 function closeSubs() { $("#subpick").classList.remove("on"); if (document.activeElement) document.activeElement.blur(); }
+$("#subclose").onclick = closeSubs;
 function drawSound() {
   const el = $("#av_snd"); if (!el) return;
   const muted = castDev ? castVolume.muted : video.muted, level = Math.round((castDev ? castVolume.level : localVol) * 100);
