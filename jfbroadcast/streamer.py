@@ -628,6 +628,7 @@ class ChannelSession(BaseSession):
         self.reload_evt = threading.Event()
         self.details = {}
         self.no_subs = set()       # items whose subtitles made ffmpeg fail: play them without
+        self.audio_override = None  # an audio track picked on a TV for the show that's on: {"show", "n", "lang"}
         self.no_hwdec = set()      # items the NVIDIA card wouldn't decode: the processor decodes them
 
     # ------------------------------------------------------------------ helpers
@@ -705,6 +706,9 @@ class ChannelSession(BaseSession):
                 idx = next((n for n, s in enumerate(audio) if s.get("IsDefault")), 0)
             info["audio_index"] = idx
             info["audio_lang"] = ((audio[idx].get("Language") or "") if (audio and idx is not None) else "").lower()
+            info["audios"] = [{"n": n, "lang": (s.get("Language") or "").lower(), "codec": (s.get("Codec") or "").lower(),
+                               "title": s.get("DisplayTitle") or s.get("Title") or "", "channels": s.get("Channels"),
+                               "default": bool(s.get("IsDefault"))} for n, s in enumerate(audio)]
             src0 = (d.get("MediaSources") or [{}])[0]
             info["source_id"] = src0.get("Id") or iid
             # which file this is: a replaced episode (an upgrade, a re-rip) gets the same item but other subtitles
@@ -881,6 +885,48 @@ class ChannelSession(BaseSession):
                 opt.update({k: o.get(k) for k in ("lang", "forced", "text")})
             self.sub_override = dict(opt, show=show_key(item))
             self.no_subs.discard(item["id"])
+        self.reload()
+
+    # ---------- the audio track, picked on a TV (an anime's Japanese original instead of the dub, say)
+    @staticmethod
+    def _audio_label(a):
+        if a.get("title"):
+            return a["title"]
+        lang = a.get("lang") or ""
+        name = _LANG_NAMES.get(_LANG_ALIASES.get(lang, lang[:2]), "") or lang.upper() or "Unknown language"
+        ch = {1: "mono", 2: "stereo", 6: "5.1", 8: "7.1"}.get(a.get("channels") or 0, "")
+        return name + (f" ({', '.join(x for x in (a.get('codec', '').upper(), ch) if x)})" if a.get("codec") or ch else "")
+
+    def audio_options(self, item, info):
+        """The show's audio tracks a viewer can pick from: [{"id", "lang", "label"}]."""
+        return [{"id": f"a:{a['n']}", "lang": a["lang"], "label": self._audio_label(a), "default": a["default"]}
+                for a in info.get("audios") or []]
+
+    def audio_pick(self, item, info):
+        """The track picked on a TV for this show, if this episode has it: the same track, else one in the same
+        language (the next episode's tracks may be in another order); None for the channel's choice."""
+        ov = self.audio_override
+        if not ov or ov["show"] != show_key(item):
+            return None
+        audios = info.get("audios") or []
+        return next((a for a in audios if a["n"] == ov["n"] and a["lang"] == ov["lang"]), None) or \
+            (next((a for a in audios if _lang_match(a["lang"], ov["lang"])), None) if ov["lang"] else None)
+
+    def with_audio_choice(self, item, info, kind):
+        """info with the picked audio track in place of the channel's (shows only)."""
+        a = self.audio_pick(item, info) if kind == "program" else None
+        return dict(info, audio_index=a["n"], audio_lang=a["lang"], audio_picked=True) if a else info
+
+    def set_audio_override(self, item, choice):
+        """A viewer picked an audio track for what's on: 'auto' (the channel's choice) or a track id. It sticks for
+        this show (the following episodes too, by language) until it's changed or the channel stops."""
+        if choice in (None, "", "auto"):
+            self.audio_override = None
+        else:
+            o = next((o for o in self.audio_options(item, self._item_info(item)) if o["id"] == choice), None)
+            if not o:
+                raise ValueError("That audio track isn't available")
+            self.audio_override = {"show": show_key(item), "n": int(choice[2:]), "lang": o["lang"]}
         self.reload()
 
     def subtitle_delay(self, item):
@@ -1333,7 +1379,7 @@ class ChannelSession(BaseSession):
             kind = "slate"
         if kind in ("program", "filler", "commercial", "bumper"):
             item = entry["i"]
-            info = self._item_info(item)
+            info = self.with_audio_choice(item, self._item_info(item), kind)
             try:
                 try:
                     src, headers, audio_src, audio_headers = self._source(item, info)

@@ -1219,7 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if rest == "remote" and method == "GET":
             return self.json({"skip": app.skips.status(prof), "nerds": bool(app.store.settings.get("stats_for_nerds"))})
-        m = re.fullmatch(r"(skip|subtitles|stats|live)/([^/]+)", rest)
+        m = re.fullmatch(r"(skip|subtitles|audio|stats|live)/([^/]+)", rest)
         if not m:
             return self.error(404, "unknown action")
         ch = app.store.channel(m.group(2))
@@ -1265,6 +1265,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"skipped": skipped, "skip": status})
         if m.group(1) == "subtitles" and method in ("GET", "POST"):
             return self.tv_subtitles(method, ch)
+        if m.group(1) == "audio" and method in ("GET", "POST"):
+            return self.tv_audio(method, ch)
         return self.error(404, "unknown action")
 
     def tv_stats(self, ch):
@@ -1320,6 +1322,41 @@ class Handler(BaseHTTPRequestHandler):
         return self.json({"title": item.get("title"), "options": sess.subtitle_options(item, info),
                           "current": ov["id"] if ov else "auto", "auto": auto_why, "auto_on": bool(auto_sub),
                           "delay": sess.subtitle_delay(item),
+                          "shared": len(sess.broadcast.who) > 1})
+
+    def tv_audio(self, method, ch):
+        """The audio tracks of the show that's on, and picking one (like subtitles: for this show, for everyone
+        watching the channel, until it's changed or the channel stops)."""
+        from .streamer import ChannelSession
+        from . import youtube
+        app = self.app
+        _, e = app.sched.entry_at(ch, time.time())
+        if e and e["k"] != "program":       # in a break: the show it belongs to (or the next one)
+            e = app.sched.next_program(ch, e["s"] + e["d"]) or e
+        if not e or not e.get("i") or e["k"] != "program":
+            return self.error(400, "The audio track can be picked while a show is on.")
+        item = e["i"]
+        sess = app.sessions.active.get(ch["id"])
+        if not isinstance(sess, ChannelSession):
+            if method == "POST":
+                return self.error(400, "Tune to the channel first.")
+            sess = ChannelSession(app, ch)
+        if method == "GET":
+            sess.details.pop(item["id"], None)        # look the tracks up fresh
+        info = sess._item_info(item)
+        if method == "POST":
+            try:
+                sess.set_audio_override(item, str(self.body_json().get("id") or "auto"))
+            except (ValueError, TypeError) as err:
+                return self.error(400, str(err))
+            log.info("%s picked audio %s for %s on %s", self.client_address[0],
+                     (sess.audio_override or {}).get("lang") or (sess.audio_override or {}).get("n", "auto"),
+                     item.get("title"), ch["name"])
+        picked = sess.audio_pick(item, info)
+        opts = sess.audio_options(item, info)
+        auto = next((o for o in opts if o["id"] == f"a:{info.get('audio_index')}"), None) if info.get("audio_index") is not None else None
+        return self.json({"title": item.get("title"), "options": opts, "current": f"a:{picked['n']}" if picked else "auto",
+                          "auto": auto["label"] if auto else "", "youtube": youtube.is_youtube(item),
                           "shared": len(sess.broadcast.who) > 1})
 
     def backup_api(self, method, path, qs):
