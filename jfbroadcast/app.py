@@ -291,6 +291,9 @@ class App:
         return path, float(f.get("scale", 1.0))
 
     SUB_SIZES = {"small": 16, "medium": 20, "large": 25, "huge": 31}
+    # the black edge around white subtitles: (outline, shadow) in libass units (1 = a 288th of the picture's
+    # height). The shadow grows with it, or a thin outline still looks heavy. "thick" is how they were before 2.3.
+    SUB_OUTLINES = {"thin": ("0.6", "0.5"), "medium": ("1.1", "0.75"), "thick": ("2", "1")}
 
     def subtitle_style(self, cfg, lang, codec):
         """libass options for text subtitles: our fonts folder, plus a font/size/style override for plain (SRT)
@@ -306,13 +309,14 @@ class App:
         if not fid or fid == "system" or not fontlib.file_path(fontlib.get(fid)):
             fid = "inter"          # always name a font we ship, so it works even where ffmpeg can't see system fonts
         fam = fontlib.family(fid)
-        style = [f"FontSize={self.SUB_SIZES.get(cfg.get('size'), 20)}", "MarginV=22", "Shadow=1"]
+        outline, shadow = self.SUB_OUTLINES.get(cfg.get("outline"), self.SUB_OUTLINES["medium"])
+        style = [f"FontSize={self.SUB_SIZES.get(cfg.get('size'), 20)}", "MarginV=22"]
         if fam:
             style.insert(0, f"FontName={fam}")
         if cfg.get("style") == "box":
-            style += ["BorderStyle=3", "Outline=1", "BackColour=&H60000000"]
+            style += ["Shadow=1", "BorderStyle=3", "Outline=1", "BackColour=&H60000000"]
         else:
-            style += ["BorderStyle=1", "Outline=2"]
+            style += [f"Shadow={shadow}", "BorderStyle=1", f"Outline={outline}"]
         out["style"] = ",".join(style)
         return out
 

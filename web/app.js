@@ -943,14 +943,16 @@ async function showChannel(id) {
           ["forced", "Only “forced” subtitles (signs, songs and foreign-language lines)"]].map(([v, l]) =>
           `<option value="${v}" ${(sub.mode || "off") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f">Subtitle language<select id="sub_lang">${LANGS.filter(([v]) => v).map(([v, l]) => `<option value="${v}" ${(sub.language || "eng") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Size<select id="sub_size">${["small", "medium", "large", "huge"].map((x) => `<option ${(sub.size || "medium") === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
-        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Font (plain-text subtitles)<select id="sub_font"><option value="">Standard</option>${fontOptions(sub.font || "", undefined, { noSystem: true })}</select></label>
-        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">Look<select id="sub_style"><option value="outline">White with black outline</option><option value="box" ${sub.style === "box" ? "selected" : ""}>On a dark box</option></select></label>
-        <label class="f wide${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}">YouTube videos<select id="sub_yt">${[["manual", "Only subtitles made by the uploader"],
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}">Size<select id="sub_size">${["small", "medium", "large", "huge"].map((x) => `<option ${(sub.size || "medium") === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}">Font (plain-text subtitles)<select id="sub_font"><option value="">Standard</option>${fontOptions(sub.font || "", undefined, { noSystem: true })}</select></label>
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}">Look<select id="sub_style"><option value="outline">White with black outline</option><option value="box" ${sub.style === "box" ? "selected" : ""}>On a dark box</option></select></label>
+        <label class="f${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}" id="sub_outline_l">Outline<select id="sub_outline">${[["thin", "Thin"], ["medium", "Medium"], ["thick", "Thick"]].map(([v, l]) =>
+          `<option value="${v}" ${(sub.outline || "medium") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="f wide${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}">YouTube videos<select id="sub_yt">${[["manual", "Only subtitles made by the uploader"],
           ["auto", "Also YouTube's auto-generated captions (when there are no others)"],
           ["translate", "Also auto-translated captions (when the video has none in my language)"]].map(([v, l]) =>
           `<option value="${v}" ${(sub.youtube || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="check wide${A(sub, CD.subtitles, "size", "font", "style", "youtube", "programs_only")}"><input type="checkbox" id="sub_prog" ${sub.programs_only !== false ? "checked" : ""}> Shows and movies only (no subtitles on commercials and filler)</label>
+        <label class="check wide${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}"><input type="checkbox" id="sub_prog" ${sub.programs_only !== false ? "checked" : ""}> Shows and movies only (no subtitles on commercials and filler)</label>
       </div>
       <div class="row adv" style="margin-top:10px"><button class="btn small" id="sub_check">🔍 Check subtitles on what's on now</button>
         <span class="sub">Save first if you changed anything.</span></div>
@@ -1259,7 +1261,7 @@ async function showChannel(id) {
       padding_minutes: +$("#padding_minutes").value,
       audio_language: $("#audio_language").value, normalize_audio: $("#normalize_audio").checked,
       subtitles: { mode: $("#sub_mode").value, language: $("#sub_lang").value, size: $("#sub_size").value, font: $("#sub_font").value,
-        style: $("#sub_style").value, programs_only: $("#sub_prog").checked, youtube: $("#sub_yt").value },
+        style: $("#sub_style").value, outline: $("#sub_outline").value, programs_only: $("#sub_prog").checked, youtube: $("#sub_yt").value },
       music_path: $("#music_path").value.trim(),
       logo: { ...logo, position: corner("logo"), size_percent: +$("#logo_size").value, opacity: +$("#logo_opacity").value / 100 },
       theme: $("#theme").value,
@@ -1322,6 +1324,10 @@ async function showChannel(id) {
   };
   $("#save").onclick = async () => { try { await save(); refreshPanels(); } catch (e) { toast(e.message, true); } };
   $("#castbtn").onclick = () => castDialog(ch.id, `${ch.number} ${ch.name}`);
+  if ($("#sub_style")) {        // (the outline is for white-with-outline; the box has none)
+    const subLook = () => { $("#sub_outline_l").style.display = $("#sub_style").value === "box" ? "none" : ""; };
+    $("#sub_style").addEventListener("input", subLook); subLook();
+  }
   if ($("#sub_check")) $("#sub_check").onclick = async () => {
     $("#sub_result").textContent = "Checking…";
     try {

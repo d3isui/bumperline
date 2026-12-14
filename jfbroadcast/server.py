@@ -1779,7 +1779,9 @@ class Handler(BaseHTTPRequestHandler):
                 sched.delete(cid)
                 store.delete_channel(cid)
                 app.profiles.channel_removed(cid)
-                for p in (store.data_dir / "logos" / f"{cid}.png", store.data_dir / "logos" / f"{cid}-header.png"):
+                L = store.data_dir / "logos"
+                for p in (L / f"{cid}.png", L / f"{cid}-header.png", L / "untrimmed" / f"{cid}.png",
+                          L / "untrimmed" / f"{cid}-header.png"):
                     if p.exists():
                         p.unlink()
                 return self.json({"ok": True})

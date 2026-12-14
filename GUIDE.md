@@ -1820,6 +1820,8 @@ On a channel's **Appearance** tab, the **Subtitles** card has:
   - **Only "forced" subtitles**: just the signs, songs and foreign-language lines that some releases mark as forced.
 - **Subtitle language**, **size**, **font** (for plain-text subtitles), and **look**: white with a black outline, or
   on a dark box.
+- **Outline** (with the white-with-outline look): **Thin**, **Medium** (the default) or **Thick** (how subtitles
+  looked before version 2.3). The shadow under the text gets lighter with it.
 
 Jellyfin and Emby hand over every subtitle track as a file. Plex hands over subtitle *files* (an `.srt` next to the
 video), and picture subtitles inside the video (PGS, VobSub) work as usual, but Plex can't send a *text* subtitle track

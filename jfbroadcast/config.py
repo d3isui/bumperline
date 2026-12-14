@@ -196,7 +196,8 @@ CHANNEL_DEFAULT = {
     "filler_sources": [],            # commercials / music videos / shorts used to fill gaps
     "audio_language": "",            # ISO 639-2, e.g. "jpn", "eng"
     "subtitles": {"mode": "off",     # off | always | forced (signs & songs only) | foreign (when the audio isn't in `language`)
-                  "language": "eng", "font": "", "size": "medium", "style": "outline", "programs_only": True},
+                  "language": "eng", "font": "", "size": "medium", "style": "outline", "programs_only": True,
+                  "outline": "medium"},             # how heavy the black edge is: thin | medium | thick (before 2.3)
     "normalize_audio": False,
     "music_path": "",                # file or folder on THIS machine, played under slates / guide
     "logo": LOGO_DEFAULT,
