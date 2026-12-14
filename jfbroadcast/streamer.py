@@ -26,7 +26,7 @@ from PIL import Image
 from .config import NO_WINDOW
 from .ffmpeg import HWDEC_CODECS, hwdec_kind
 from .epg import guide_entries
-from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay
+from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay, assfix
 from .graphics import (readable, GuideRenderer, ImageCache, bumper_vars, bumper_needs_weather, bumper_time_ok,
                        bumper_weather_ok, default_logo, program_label, render_bumper, render_recap,
                        render_slate, RECAP)
@@ -697,6 +697,9 @@ class ChannelSession(BaseSession):
             audio = [s for s in streams if s.get("Type") == "Audio" and not s.get("IsExternal")]
             audio.sort(key=lambda s: s.get("Index", 0))
             info["has_audio"] = bool(audio) or not streams
+            vid = next((s for s in streams if s.get("Type") == "Video" and s.get("Width") and s.get("Height")), None)
+            if vid:                                           # (the picture's shape, for styled subtitles: assfix)
+                info["aspect"] = round(int(vid["Width"]) / int(vid["Height"]), 4)
             lang = (self._channel().get("audio_language") or "").lower()
             idx = None
             if lang and audio:
@@ -1129,6 +1132,8 @@ class ChannelSession(BaseSession):
                         data = self.app.media.subtitle_bytes(item, info, s, "ass" if ass else "srt")
                         if not data.strip():
                             raise ValueError("empty subtitle file")
+                        if ass:
+                            data = self._ass_fixed(data, info, what)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         tmp = path.with_name(path.name + ".part")
                         tmp.write_bytes(data)
@@ -1153,6 +1158,33 @@ class ChannelSession(BaseSession):
         threading.Thread(target=run, daemon=True, name="sub-fetch").start()
         return done
 
+    def _ass_fixed(self, data, info, what):
+        """A styled subtitle file, with the screen size it was written for added if it left that out (assfix)."""
+        try:
+            fixed, note = assfix.fix_playres(data, info.get("aspect") or 16 / 9)
+        except Exception as e:
+            log.warning("couldn't check the styled subtitles of %s: %s", what, e)
+            return data
+        if note:
+            self.logf(f"subtitles for {what}: {note}")
+        return fixed
+
+    def _ass_checked(self, path, item, info):
+        """Styled subtitles fetched before the size check existed: checked (and fixed) once."""
+        seen = self.app.__dict__.setdefault("_ass_seen", set())
+        if path.suffix != ".ass" or str(path) in seen:
+            return
+        seen.add(str(path))
+        try:
+            data = path.read_bytes()
+            fixed = self._ass_fixed(data, info, item.get("title") or item["id"])
+            if fixed != data:
+                tmp = path.with_name(path.name + ".part")
+                tmp.write_bytes(fixed)
+                tmp.replace(path)
+        except OSError:
+            pass
+
     def _fetch_subtitle(self, item, info, s):
         """The track as a file in the cache, or None when it isn't there yet (it's then on its way, and the show
         restarts with it once it arrives). The file's name carries a fingerprint of the video file and the track, so a
@@ -1161,12 +1193,14 @@ class ChannelSession(BaseSession):
         refreshed after a few days anyway."""
         path = self._sub_path(item, info, s)
         if self._sub_cached(path):
+            self._ass_checked(path, item, info)
             return str(path)
         done = self._sub_job(item, info, s, path)
         if threading.current_thread().name == "sub-ahead":       # (fetching ahead: don't wait)
             return None
         done.wait(self.SUB_WAIT)
         if self._sub_cached(path):
+            self.app.__dict__.setdefault("_ass_seen", set()).add(str(path))   # (fixed as it was fetched)
             return str(path)
         if done.is_set():
             return None                                           # (it failed: the reason is in the log)

@@ -1834,6 +1834,9 @@ for a file on this computer, so it shows straight away; from a slow network shar
 
 By default only shows and movies get subtitles, not commercials or filler. Styled anime (ASS) subtitles keep their
 own fonts and colours; Japanese, Chinese and Korean subtitles automatically use a font that has those characters.
+Some styled files leave out the screen size they were written for, which makes them come out huge (the renderer then
+assumes a tiny 384×288 screen); Bumperline spots that and adds the size the file was evidently written for, so the
+text is the right size and positioned signs land where they should. The channel's Log notes it when it happens.
 
 Subtitles are drawn into the picture, so they show everywhere: Jellyfin, browsers, Chromecasts and the TV app. Text
 subtitles (SRT, ASS, VTT, including separate files next to the video) are fetched from Jellyfin; Blu-ray (PGS) and DVD
