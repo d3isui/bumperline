@@ -1293,6 +1293,7 @@ class Handler(BaseHTTPRequestHandler):
     def tv_subtitles(self, method, ch):
         from .streamer import ChannelSession, show_key
         app = self.app
+        t0 = time.time()
         _, e = app.sched.entry_at(ch, time.time())
         if e and e["k"] != "program":       # in a break: the show it belongs to (or the next one)
             e = app.sched.next_program(ch, e["s"] + e["d"]) or e
@@ -1322,7 +1323,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(400, str(err))
         ov = getattr(sess, "sub_override", None)
         ov = ov if ov and ov["show"] == show_key(item) else None
-        auto_sub, auto_why = sess.subtitle_choice(item, info, "program", use_override=False)
+        # (peek: say what's used without fetching or waiting for it: a track can take the media server minutes)
+        auto_sub, auto_why = sess.subtitle_choice(item, sess.with_audio_choice(item, info, "program"), "program",
+                                                  use_override=False, peek=True)
+        if time.time() - t0 > 5:
+            log.warning("the TV menu's subtitles for %s on %s took %.0f s", item.get("title"), ch["name"], time.time() - t0)
         return self.json({"title": item.get("title"), "options": sess.subtitle_options(item, info),
                           "current": ov["id"] if ov else "auto", "auto": auto_why, "auto_on": bool(auto_sub),
                           "delay": sess.subtitle_delay(item),
@@ -1334,6 +1339,7 @@ class Handler(BaseHTTPRequestHandler):
         from .streamer import ChannelSession
         from . import youtube
         app = self.app
+        t0 = time.time()
         _, e = app.sched.entry_at(ch, time.time())
         if e and e["k"] != "program":       # in a break: the show it belongs to (or the next one)
             e = app.sched.next_program(ch, e["s"] + e["d"]) or e
@@ -1356,6 +1362,8 @@ class Handler(BaseHTTPRequestHandler):
             log.info("%s picked audio %s for %s on %s", self.client_address[0],
                      (sess.audio_override or {}).get("lang") or (sess.audio_override or {}).get("n", "auto"),
                      item.get("title"), ch["name"])
+        if time.time() - t0 > 5:
+            log.warning("the TV menu's audio tracks for %s on %s took %.0f s", item.get("title"), ch["name"], time.time() - t0)
         picked = sess.audio_pick(item, info)
         opts = sess.audio_options(item, info)
         auto = next((o for o in opts if o["id"] == f"a:{info.get('audio_index')}"), None) if info.get("audio_index") is not None else None

@@ -893,9 +893,16 @@ function note(text, ms = 3500) {
   const n = $("#note"); n.textContent = text; n.classList.add("on");
   clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove("on"), ms);
 }
-async function tvapi(method, path, body) {
-  const r = await fetch("/api/tv/" + path, { method, headers: authHeaders(body ? { "Content-Type": "application/json" } : {}),
-    body: body ? JSON.stringify(body) : undefined });
+async function tvapi(method, path, body, ms) {
+  // ms: give up after this long (the menu: never left saying "Looking for…" when the server is slow to answer)
+  const ctl = ms ? new AbortController() : null, timer = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+  let r;
+  try {
+    r = await fetch("/api/tv/" + path, { method, headers: authHeaders(body ? { "Content-Type": "application/json" } : {}),
+      body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined });
+  } catch (e) {
+    throw ctl && ctl.signal.aborted ? new Error(T_("The server didn't answer in time. Close this and open it again to try again.")) : e;
+  } finally { clearTimeout(timer); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(d.error || r.statusText); e.data = d; if (r.status === 401 && d.profile_expired) profileExpired(); throw e; }
   return d;
@@ -917,14 +924,19 @@ async function openAV(part) {
   const start = () => (part && $(`#av_${part} .dev.on`)) || (part && $(`#av_${part} .dev`)) || $("#av_snd button");
   if (start()) start().focus();
   if (noTracks(ch)) return;
-  const [au, su] = await Promise.allSettled([tvapi("GET", "audio/" + ch.id), tvapi("GET", "subtitles/" + ch.id)]);
-  if (!$("#subpick").classList.contains("on") || tvChannel() !== ch) return;
-  const shared = (au.value && au.value.shared) || (su.value && su.value.shared);
-  const title = (su.value && su.value.title) || (au.value && au.value.title) || "";
-  $("#subhint").innerHTML = `${esc(title)}${shared ? "<br>" + esc(T_("Other TVs watching this channel get these changes too.")) : ""}`;
-  if (au.status === "fulfilled") drawAudio(au.value, ch); else $("#av_audio").innerHTML = `<h3>${esc(T_("Audio"))}</h3><p class="hint">${esc(au.reason.message)}</p>`;
-  if (su.status === "fulfilled") drawSubs(su.value, ch); else $("#av_subs").innerHTML = `<h3>${esc(T_("Subtitles"))}</h3><p class="hint">${esc(su.reason.message)}</p>`;
-  if (part && part !== "snd" && start()) start().focus();
+  // the audio tracks and the subtitles each show as soon as they arrive (one being slow doesn't hold up the other)
+  let title = "", shared = false;
+  const still = () => $("#subpick").classList.contains("on") && tvChannel() === ch;
+  const one = (what, sec, head, draw) => tvapi("GET", what + "/" + ch.id, undefined, 20000).then((d) => {
+    if (!still()) return;
+    title = what === "subtitles" ? d.title || title : title || d.title || ""; shared = shared || d.shared;
+    $("#subhint").innerHTML = `${esc(title)}${shared ? "<br>" + esc(T_("Other TVs watching this channel get these changes too.")) : ""}`;
+    draw(d, ch);
+    if (part === sec && start()) start().focus();
+  }, (e) => {
+    if (still()) $(`#av_${sec}`).innerHTML = `<h3>${esc(T_(head))}</h3><p class="hint">${esc(e.message)}</p>`;
+  });
+  await Promise.allSettled([one("audio", "audio", "Audio", drawAudio), one("subtitles", "subs", "Subtitles", drawSubs)]);
 }
 const openSubs = () => openAV("subs"), openAudio = () => openAV("audio");
 function closeSubs() { $("#subpick").classList.remove("on"); if (document.activeElement) document.activeElement.blur(); }

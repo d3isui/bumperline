@@ -620,6 +620,67 @@ class BaseSession(threading.Thread):
                 "viewers": [w.get("label") if isinstance(w, dict) else str(w) for w in list(self.broadcast.who.values())]}
 
 
+# A track's title saying it's only the signs and songs (anime releases: "Signs & Songs", "Signs/Songs", "S&S"), not
+# the dialogue. A track flagged forced counts too; one whose title says full or dialogue never does.
+_PARTIAL_SUBS = re.compile(r"\bsigns?\b|\bsongs?\b|\bforced\b|karaoke|\blyrics?\b|\bs\s*(?:&|\+|and)\s*s\b|"
+                           r"on[- ]?screen text|foreign (?:parts|lines|language)|\btitles only\b", re.I)
+_FULL_SUBS = re.compile(r"\bfull\b|\bdialog(?:ue)?s?\b|\bcomplete\b|\bsdh\b", re.I)
+
+
+def partial_track(x):
+    """True for a subtitle track with only signs, songs and foreign-language lines (forced), not the dialogue."""
+    title = x.get("title") or ""
+    if _FULL_SUBS.search(title):
+        return False
+    return bool(x.get("forced")) or bool(_PARTIAL_SUBS.search(title))
+
+
+PREFETCH_HOURS = 3          # subtitles are got ready for shows starting this far ahead,
+PREFETCH_PER_CHANNEL = 4    # this many per channel (the one on now included)
+
+
+def subtitle_prefetch(app):
+    """Runs all the time (app.start_maintenance): gets the subtitles of what's on and coming up on every channel with
+    subtitles on ready, one track at a time, soonest first, whether or not anyone is watching. A track inside a big
+    video file takes the media server minutes to pull out the first time (it reads the whole file); done ahead,
+    tuning in starts with subtitles on. Channels can turn it off (subtitles "prefetch")."""
+    idle, fresh = {}, time.time()
+    app.stop_evt.wait(90)
+    while not app.stop_evt.is_set():
+        try:
+            if time.time() - fresh > 3600:                  # (look shows up afresh now and then: replaced files)
+                idle, fresh = {}, time.time()
+            now, todo = time.time(), []
+            for ch in app.store.channels():
+                cfg = ch.get("subtitles") or {}
+                if ch.get("type") in ("guide", "weather", "pictures") or not ch.get("enabled", True) \
+                        or cfg.get("mode", "off") == "off" or cfg.get("prefetch") is False:
+                    continue
+                sess = app.sessions.active.get(ch["id"])
+                if not isinstance(sess, ChannelSession):
+                    sess = idle.get(ch["id"]) or idle.setdefault(ch["id"], ChannelSession(app, ch))
+                seen = set()
+                for e in app.sched.entries_between(ch, now, now + PREFETCH_HOURS * 3600, wait=False):
+                    it = e.get("i")
+                    if e["k"] != "program" or not it or it["id"] in seen or youtube.is_youtube(it):
+                        continue
+                    seen.add(it["id"])
+                    todo.append((e["s"], sess, it))
+                    if len(seen) >= PREFETCH_PER_CHANNEL:
+                        break
+            todo.sort(key=lambda t: t[0])
+            for _, sess, it in todo:
+                if app.stop_evt.is_set():
+                    break
+                try:
+                    sess.prefetch_subtitles(it)
+                except Exception as e:
+                    log.debug("getting subtitles ready for %s failed: %s", it.get("title"), e)
+        except Exception:
+            log.exception("getting subtitles ready ahead failed")
+        app.stop_evt.wait(60)
+
+
 class ChannelSession(BaseSession):
     def __init__(self, app, ch):
         super().__init__(app, ch)
@@ -751,15 +812,16 @@ class ChannelSession(BaseSession):
     def _subtitle(self, item, info, kind):
         return self.subtitle_choice(item, info, kind)[0]
 
-    def subtitle_choice(self, item, info, kind, use_override=True):
+    def subtitle_choice(self, item, info, kind, use_override=True, peek=False):
         """(subtitle to burn in or None, plain-language reason): the choice made on a TV for this show if there is one,
-        otherwise the channel's subtitle settings."""
+        otherwise the channel's subtitle settings. peek (the TV's menu): only say what would be used, without fetching
+        or waiting for anything."""
         cfg = self._channel().get("subtitles") or {}
         ov = getattr(self, "sub_override", None)
         if use_override and ov and kind == "program" and ov["show"] == show_key(item) and item["id"] not in self.no_subs:
             if ov["id"] == "off":
                 return None, "Turned off on the TV for this show."
-            sub, why = self.subtitle_by_id(item, info, cfg, ov)
+            sub, why = self.subtitle_by_id(item, info, cfg, ov, peek=peek)
             if sub:
                 return sub, why + " Chosen on the TV."
             # this episode doesn't have that track: fall back to the channel's settings
@@ -772,13 +834,31 @@ class ChannelSession(BaseSession):
             return None, "Turned off for this item after its subtitles made playback fail (see the channel Log)."
         if youtube.is_youtube(item):
             return self._youtube_subtitle(item, info, cfg, mode)
+        picked, note, lead, why_not = self.subtitle_tracks(info, cfg, mode)
+        if not picked:
+            return None, why_not
+        why = []
+        for x in picked:
+            sub, msg = self._jf_track_sub(item, info, cfg, x, note, peek=peek)
+            if sub:
+                return sub, lead + msg
+            if msg.startswith("Still getting"):
+                return None, msg + "."
+            why.append(msg)
+        return None, "Couldn't use the subtitles: " + "; ".join(why) + "."
+
+    @staticmethod
+    def subtitle_tracks(info, cfg, mode):
+        """The tracks the channel's settings would use, best first: (tracks, note, lead-in, why none). Full subtitles
+        come before "Signs & Songs" ones (anime releases often mark those as the default track, for the dub), text
+        before picture; "forced" mode, and "only when the audio isn't in my language" with audio that is, use only
+        signs-and-songs tracks."""
         subs = info.get("subs") or []
         if not subs:
-            return None, "This video has no subtitle tracks in Jellyfin."
+            return [], "", "", "This video has no subtitle tracks in Jellyfin."
         want = (cfg.get("language") or "").lower()
         audio = info.get("audio_lang") or ""
-        if mode == "foreign" and want and audio and _lang_match(audio, want):
-            return None, f"The audio is already in your language ({audio})."
+        same = mode == "foreign" and want and audio and _lang_match(audio, want)
         picked = [x for x in subs if not want or _lang_match(x["lang"], want)]
         note = ""
         if not picked:
@@ -786,29 +866,33 @@ class ChannelSession(BaseSession):
             picked = [x for x in subs if x["lang"] in ("", "und", "unk", "unknown", "mis", "zxx")]
             note = " (unlabelled track)" if picked else ""
         if not picked:
+            if same:
+                return [], "", "", f"The audio is already in your language ({audio})."
             have = ", ".join(sorted({x["lang"] or "?" for x in subs}))
-            return None, f"No {want} subtitles. This video has: {have}."
-        if mode == "forced":
-            picked = [x for x in picked if x["forced"]]
-            if not picked:
-                return None, "No forced subtitle track (only full tracks)."
-        else:
-            picked = sorted(picked, key=lambda x: (x["forced"], not x["text"], not x["default"]))   # full, text first
-        why = []
-        for x in picked:
-            sub, msg = self._jf_track_sub(item, info, cfg, x, note)
-            if sub:
-                return sub, msg
-            if msg.startswith("Still getting"):
-                return None, msg + "."
-            why.append(msg)
-        return None, "Couldn't use the subtitles: " + "; ".join(why) + "."
+            return [], "", "", f"No {want} subtitles. This video has: {have}."
+        if mode == "forced" or same:
+            part = sorted((x for x in picked if partial_track(x)), key=lambda x: (not x["forced"], not x["text"], not x["default"]))
+            if not part:
+                return [], "", "", (f"The audio is already in your language ({audio})." if same
+                                    else "No forced subtitle track (only full tracks).")
+            return part, note, ("The audio is in your language, so only the signs and songs: " if same else ""), ""
+        return sorted(picked, key=lambda x: (partial_track(x), not x["text"], not x["default"])), note, "", ""
 
-    def _jf_track_sub(self, item, info, cfg, x, note=""):
-        """One Jellyfin subtitle track ready to burn in: (subtitle, message) or (None, why not)."""
+    def _jf_track_sub(self, item, info, cfg, x, note="", peek=False):
+        """One Jellyfin subtitle track ready to burn in: (subtitle, message) or (None, why not). peek: what it would
+        be, without fetching or waiting (the TV's menu)."""
         if x["text"]:
             if not self.app.ffmpeg_has_filter("subtitles"):
                 return None, "text subtitles need an ffmpeg with libass (Jellyfin's own ffmpeg has it)"
+            if peek:
+                name = x["title"] or x["lang"] or "subtitle"
+                path = self._sub_path(item, info, x)
+                job = (self.app.__dict__.get("_sub_jobs") or {}).get(str(path))
+                if not self._sub_cached(path) and job is not None and not job.is_set():
+                    return None, (f"Still getting {name} from the media server (the first time takes a while for "
+                                  f"subtitles inside the video file); they come on as soon as they're ready")
+                where = "a separate subtitle file" if x.get("external") else "inside the video file"
+                return {"kind": "text", "peek": True}, f"Using {name} ({x['codec']}, text, {where}){note}."
             path = self._fetch_subtitle(item, info, x)
             if path:
                 sub = {"kind": "text", "file": path, "title": (x["title"] or x["lang"]) + note,
@@ -867,7 +951,7 @@ class ChannelSession(BaseSession):
                         "label": (x["title"] or x["lang"] or "Subtitles") + (f" ({extra})" if extra else "")})
         return out
 
-    def subtitle_by_id(self, item, info, cfg, ov):
+    def subtitle_by_id(self, item, info, cfg, ov, peek=False):
         """The track a viewer picked (ov: {"id", "lang", ...}). For the next episode of the same show the exact track
         won't exist, so the closest one (same language, forced or not) is used."""
         oid = ov["id"]
@@ -893,7 +977,7 @@ class ChannelSession(BaseSession):
                       and x["text"] == bool(ov.get("text", True))), None) or \
                 next((x for x in subs if _lang_match(x["lang"], lang) and x["forced"] == forced), None)
             if x:
-                return self._jf_track_sub(item, info, cfg, x)
+                return self._jf_track_sub(item, info, cfg, x, peek=peek)
         return None, "That subtitle track isn't available."
 
     def set_subtitle_override(self, item, choice):
@@ -1322,6 +1406,27 @@ class ChannelSession(BaseSession):
             except Exception as e:
                 log.debug("fetching subtitles ahead failed: %s", e)
         threading.Thread(target=run, daemon=True, name="sub-ahead").start()
+
+    def prefetch_subtitles(self, item):
+        """Get the subtitles this channel would show for item ready now (before it airs, so tuning in mid-show starts
+        with them on). Returns once they're here or the fetch gave up; quick when they're already here."""
+        if youtube.is_youtube(item):
+            return
+        cfg = self._channel().get("subtitles") or {}
+        ov = getattr(self, "sub_override", None)
+        if ov and ov["show"] == show_key(item):
+            return                                       # (a viewer's choice: fetched as it plays)
+        info = self.with_audio_choice(item, self._item_info(item), "program")
+        tracks = self.subtitle_tracks(info, cfg, cfg.get("mode", "off"))[0]
+        x = tracks[0] if tracks else None
+        if not x or not x["text"] or not self.app.ffmpeg_has_filter("subtitles"):
+            return
+        path = self._sub_path(item, info, x)
+        if self._sub_cached(path):
+            if x["codec"] in ("ass", "ssa") and not self._fonts_for(item, info):
+                self._fetch_fonts(item, info)
+            return
+        self._sub_job(item, info, x, path).wait(self.SUB_GIVE_UP + 60)
 
     def _source(self, item, info):
         """(media address, HTTP headers, separate audio address or None, its headers)"""

@@ -666,6 +666,8 @@ class App:
         self.ytlive.start()
         self.ai.start()
         threading.Thread(target=self._maintain, daemon=True, name="maintenance").start()
+        from .streamer import subtitle_prefetch
+        threading.Thread(target=subtitle_prefetch, args=(self,), daemon=True, name="sub-prefetch").start()
         threading.Thread(target=self.cast.start, daemon=True, name="cast-discovery").start()
 
     def _setup_check(self):

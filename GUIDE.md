@@ -1815,9 +1815,15 @@ On a channel's **Appearance** tab, the **Subtitles** card has:
 - **Show subtitles**:
   - **Off**.
   - **Always, when the show has them**: picks the full subtitle track in your language.
-  - **Only when the audio isn't in my language**: for example, an anime channel with Japanese audio gets English
-    subtitles, but English-dubbed episodes don't.
+  - **Only when the audio isn't in my language**: for example, an anime channel with Japanese audio gets full English
+    subtitles, while English-dubbed episodes get just the signs and songs (when the video has a track for those) or
+    none.
   - **Only "forced" subtitles**: just the signs, songs and foreign-language lines that some releases mark as forced.
+
+  Many anime releases carry two tracks in the same language, a full one and a **Signs & Songs** one (often marked as the
+  video's default, for the dub). Bumperline goes by the track's name as well as its markings: a track called "Signs",
+  "Songs", "S&S", "Forced", "Karaoke" or "Lyrics" counts as signs and songs, and one called "Full" or "Dialogue" as
+  full. So **Always** gets the full track even when the signs track is the default.
 - **Subtitle language**, **size**, **font** (for plain-text subtitles), and **look**: white with a black outline, or
   on a dark box.
 - **Outline** (with the white-with-outline look): **Thin**, **Medium** (the default) or **Thick** (how subtitles
@@ -1886,8 +1892,11 @@ language. The channel's Log also notes the subtitle decision for every show.
 
 **Subtitles inside the video file** (most MKVs) take a while to get the first time: Jellyfin, Emby or Plex (or
 Bumperline, for folders) has to read through the whole video to pull the track out, which can take a minute for a big
-file on a slow disk. Bumperline doesn't make you wait for that. It fetches the next show's subtitles while the current
-one plays, so they're usually ready when it starts. If they aren't (the first show after tuning in, say), the show
+file on a slow disk (a couple of minutes for a big Blu-ray rip). Bumperline doesn't make you wait for that. It gets
+the subtitles of what's on and coming up (the next few shows in the next three hours) on every channel ready ahead of
+time, one track at a time, even when nobody is watching, so they're there when you tune in. (**Get subtitles ready
+before shows start** on the Subtitles card, under **Advanced options**, turns this off for a channel.) If they still aren't
+there (just after Bumperline starts, say), the show
 starts without them after a couple of seconds and restarts at the same point with them on as soon as they arrive.
 Meanwhile the TV shows a small **Loading subtitles…** sign at the top of the picture, then **Subtitles on**; the
 Log says "Still getting…" and then "ready". After that they're kept for a few days, so the next airing starts with

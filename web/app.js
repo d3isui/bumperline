@@ -953,6 +953,7 @@ async function showChannel(id) {
           ["translate", "Also auto-translated captions (when the video has none in my language)"]].map(([v, l]) =>
           `<option value="${v}" ${(sub.youtube || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="check wide${A(sub, CD.subtitles, "size", "font", "style", "outline", "youtube", "programs_only")}"><input type="checkbox" id="sub_prog" ${sub.programs_only !== false ? "checked" : ""}> Shows and movies only (no subtitles on commercials and filler)</label>
+        <label class="check wide${A(sub, CD.subtitles, "prefetch")}"><input type="checkbox" id="sub_pre" ${sub.prefetch !== false ? "checked" : ""}> Get subtitles ready before shows start, even when nobody's watching (recommended: subtitles inside big video files take the media server minutes to pull out the first time)</label>
       </div>
       <div class="row adv" style="margin-top:10px"><button class="btn small" id="sub_check">🔍 Check subtitles on what's on now</button>
         <span class="sub">Save first if you changed anything.</span></div>
@@ -1263,7 +1264,8 @@ async function showChannel(id) {
       padding_minutes: +$("#padding_minutes").value,
       audio_language: $("#audio_language").value, normalize_audio: $("#normalize_audio").checked,
       subtitles: { mode: $("#sub_mode").value, language: $("#sub_lang").value, size: $("#sub_size").value, font: $("#sub_font").value,
-        style: $("#sub_style").value, outline: $("#sub_outline").value, programs_only: $("#sub_prog").checked, youtube: $("#sub_yt").value },
+        style: $("#sub_style").value, outline: $("#sub_outline").value, programs_only: $("#sub_prog").checked, youtube: $("#sub_yt").value,
+        prefetch: $("#sub_pre").checked },
       music_path: $("#music_path").value.trim(),
       logo: { ...logo, position: corner("logo"), size_percent: +$("#logo_size").value, opacity: +$("#logo_opacity").value / 100 },
       theme: $("#theme").value,
