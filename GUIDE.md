@@ -1989,10 +1989,17 @@ same language, until you change it or nobody's watching the channel any more. Co
 their usual sound. YouTube videos have only the one track YouTube sends. On a computer, **A** opens the panel at the
 audio tracks and **S** at the subtitles; a TV remote's CC button opens it at the subtitles.
 
-**Subtitle timing**, under the list, moves the subtitles when they're early or late: **+1 s** / **+5 s** show them
-later (the words come before they're said), **−1 s** / **−5 s** earlier, **Reset** puts them back. The picture restarts
-at the same point once you stop pressing. Like the track, it sticks for that show until you change it or nobody's
-watching. A subtitle that's off by the same amount all the way through usually belongs to another cut of the episode
+**Subtitle timing**, under the list, moves the subtitles when they're early or late: **+0.1 s**, **+1 s** and **+5 s**
+show them later (the words come before they're said), the **−** buttons earlier, **Reset** puts them back.
+
+**Sound timing**, under the audio tracks, does the same for the sound when it's out of step with the picture (voices
+before or after the lips move): **+0.1 s** and **+1 s** play it later, **−0.1 s** and **−1 s** earlier, up to 10 seconds
+either way. It's there for every show with sound, even with only one audio track, and applies to the show's own sound
+only (not commercials, bumpers or filler).
+
+For both, the picture restarts at the same point once you stop pressing, and the change is **remembered for that show**
+(all its episodes, on every channel, even after a restart) until you press **Reset**. The channel's Log notes it on
+every show that uses it ("Sound moved +0.3 s on the TV"). A subtitle that's off by the same amount all the way through usually belongs to another cut of the episode
 (a release with a "previously on", a station intro or a cold open the file doesn't have, or the other way round). If
 it's off in Jellyfin's own player too, getting the matching subtitle there fixes it for good.
 

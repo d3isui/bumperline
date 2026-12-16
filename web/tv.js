@@ -961,25 +961,9 @@ function drawSubs(d, ch) {
   const showing = d.current !== "off" && (d.current !== "auto" || d.auto_on);
   box.innerHTML = `<h3>${esc(T_("Subtitles"))}</h3>` + opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-sid="${esc(o.id)}">${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("") +
     (d.options.length ? "" : `<p class="hint">This show has no subtitle tracks to choose from.</p>`) +
-    (showing ? `<div class="subtime"><div class="lbl">Subtitle timing <b id="subdelay"></b></div>
-      <div class="row">${[-5, -1, 1, 5].map((s) => `<button class="tb" data-dt="${s}">${s > 0 ? "+" : "−"}${Math.abs(s)} s</button>`).join("")}<button class="tb" data-dt="0">Reset</button></div>
-      <p class="hint">Words come before they're said? Press +. After? Press −.</p></div>` : "");
-  // move the subtitles: the change is sent once the buttons have been left alone for a moment (each one restarts
-  // the picture at the point it's at)
-  let delay = +d.delay || 0, sendT = 0;
-  const showDelay = () => { const el = $("#subdelay"); if (el) el.textContent = delay ? `${delay > 0 ? "+" : "−"}${Math.abs(delay)} s ${delay > 0 ? "later" : "earlier"}` : "as in the file"; };
-  showDelay();
-  $$("#av_subs [data-dt]").forEach((b) => (b.onclick = () => {
-    haptic();
-    const dt = +b.dataset.dt;
-    delay = dt ? Math.max(-600, Math.min(600, Math.round((delay + dt) * 10) / 10)) : 0;
-    showDelay();
-    clearTimeout(sendT);
-    sendT = setTimeout(async () => {
-      try { await tvapi("POST", "subtitles/" + ch.id, { delay }); note(delay ? `Subtitles ${Math.abs(delay)} s ${delay > 0 ? "later" : "earlier"}` : "Subtitle timing reset"); }
-      catch (e) { $("#subhint").textContent = e.message; }
-    }, 1400);
-  }));
+    (showing ? timingBlock("Subtitle timing", [-5, -1, -0.1, 0.1, 1, 5], "Words come before they're said? Press +. After? Press −.") : "");
+  if (showing) timingWire("#av_subs", +d.delay || 0, 600, "subtitles/" + ch.id,
+    (v) => v ? T_(v > 0 ? "Subtitles {0} s later" : "Subtitles {0} s earlier", Math.abs(v)) : T_("Subtitle timing reset"));
   $$("#av_subs [data-sid]").forEach((b) => (b.onclick = async () => {
     haptic();
     const o = opts.find((x) => x.id === b.dataset.sid);
@@ -991,13 +975,39 @@ function drawSubs(d, ch) {
     } catch (e) { $("#subhint").textContent = e.message; }
   }));
 }
+// Moving subtitles or sound in time against the picture (+ = later), kept for the show's episodes until reset. The
+// change is sent once the buttons have been left alone for a moment: each one restarts the picture where it is.
+function timingBlock(label, steps, hint) {
+  return `<div class="subtime"><div class="lbl">${esc(T_(label))} <b class="tval"></b></div>
+    <div class="row">${steps.map((s) => `<button class="tb" data-dt="${s}">${s > 0 ? "+" : "−"}${Math.abs(s)} s</button>`).join("")}<button class="tb" data-dt="0">${esc(T_("Reset"))}</button></div>
+    <p class="hint">${esc(T_(hint))}</p></div>`;
+}
+function timingWire(sec, start, lim, path, said) {
+  let delay = start, sendT = 0;
+  const show = () => { const el = $(sec + " .tval"); if (el) el.textContent = delay ? T_(delay > 0 ? "{0} s later" : "{0} s earlier", (delay > 0 ? "+" : "−") + Math.abs(delay)) : T_("as in the file"); };
+  show();
+  $$(sec + " [data-dt]").forEach((b) => (b.onclick = () => {
+    haptic();
+    const dt = +b.dataset.dt;
+    delay = dt ? Math.max(-lim, Math.min(lim, Math.round((delay + dt) * 10) / 10)) : 0;
+    show();
+    clearTimeout(sendT);
+    sendT = setTimeout(async () => {
+      try { await tvapi("POST", path, { delay }); note(said(delay)); }
+      catch (e) { $("#subhint").textContent = e.message; }
+    }, 1400);
+  }));
+}
 // the audio track (an anime's Japanese original instead of the dub, say)
 function drawAudio(d, ch) {
   const box = $("#av_audio"); if (!box) return;
   const opts = [{ id: "auto", label: T_("Automatic (channel setting)"), sub: d.auto ? T_("Plays: {0}", d.auto) : "" }, ...d.options];
   const one = d.options.length < 2;
   box.innerHTML = `<h3>${esc(T_("Audio"))}</h3>` + (one ? `<p class="hint">${esc(d.youtube ? T_("YouTube videos play with the one audio track YouTube sends.") : T_("This show has only one audio track."))}</p>`
-    : opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-aid="${esc(o.id)}" data-noi18n>${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join(""));
+    : opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-aid="${esc(o.id)}" data-noi18n>${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")) +
+    (d.has_audio !== false ? timingBlock("Sound timing", [-1, -0.1, 0.1, 1], "Voices come before the lips move? Press +. After? Press −.") : "");
+  if (d.has_audio !== false) timingWire("#av_audio", +d.delay || 0, 10, "audio/" + ch.id,
+    (v) => v ? T_(v > 0 ? "Sound {0} s later" : "Sound {0} s earlier", Math.abs(v)) : T_("Sound timing reset"));
   $$("#av_audio [data-aid]").forEach((b) => (b.onclick = async () => {
     haptic();
     const o = opts.find((x) => x.id === b.dataset.aid);

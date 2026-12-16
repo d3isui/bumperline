@@ -617,9 +617,10 @@ class Builder:
     def segment(self, ch, *, source=None, image=None, concat=None, duration, offset=0.0, ts_offset=0.0, audio_index=None,
                 has_audio=True, hdr=False, logo_path=None, music=None, up_next=None, headers=None, preview=False,
                 initial_burst=0.0, subtitle=None, audio_source=None, audio_headers=None, credits=None,
-                hw_decode_ok=True):
+                hw_decode_ok=True, audio_delay=0.0):
         """source = media URL/path, or image = slate PNG. Produces MPEG-TS on stdout (or one JPEG if preview).
-        audio_source: the sound comes from a separate address (YouTube sends picture and sound separately)."""
+        audio_source: the sound comes from a separate address (YouTube sends picture and sound separately).
+        audio_delay: play the sound this many seconds later than the picture (negative: earlier), set on a TV."""
         st, W, H, fps = self.st, self.W, self.H, self.fps
         pre, vtail, venc = encoder_args(st)
         cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"] + (pre if not preview else [])
@@ -727,6 +728,11 @@ class Builder:
         anorm = bed_af + (",loudnorm=I=-16:TP=-1.5:LRA=11" if ch.get("normalize_audio") and not still and not bed_music else "")
         if still and music and os.path.isfile(music) and duration > 3:
             anorm += f",afade=t=in:d=0.4,afade=t=out:st={max(0.0, duration - 1.2):.2f}:d=1.2"
+        ad = float(audio_delay or 0) if source and not need_bed else 0.0
+        if ad > 0:          # later: silence in front
+            anorm = f",adelay=delays={int(round(ad * 1000))}:all=1" + anorm
+        elif ad < 0:        # earlier: skip the first moment of sound (and pad the end, so the segment's length holds)
+            anorm = f",atrim=start={-ad:.3f},asetpts=PTS-STARTPTS" + anorm + ",apad"
         if not preview:
             graph.append(f"[{a_in}]aresample=48000:async=1:first_pts=0{anorm},"
                          f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]")

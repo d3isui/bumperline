@@ -295,6 +295,50 @@ class App:
     # height). The shadow grows with it, or a thin outline still looks heavy. "thick" is how they were before 2.3.
     SUB_OUTLINES = {"thin": ("0.6", "0.5"), "medium": ("1.1", "0.75"), "thick": ("2", "1")}
 
+    # ---- Subtitle and sound timing moved on a TV: kept per show (all its episodes, on every channel) until it's reset,
+    # in data/timing.json: {show key: {"sub": seconds, "audio": seconds, "t": when}}. + = later.
+    TIMING_LIMIT = {"sub": 600.0, "audio": 10.0}
+    _timing_lock = threading.Lock()
+
+    def _timing_all(self):
+        if getattr(self, "_timing", None) is None:
+            try:
+                d = json.loads((self.store.data_dir / "timing.json").read_text(encoding="utf-8"))
+                self._timing = d if isinstance(d, dict) else {}
+            except (OSError, ValueError):
+                self._timing = {}
+        return self._timing
+
+    def timing(self, show, what):
+        """Seconds this show's subtitles ("sub") or sound ("audio") were moved on a TV; 0 when not."""
+        with self._timing_lock:
+            try:
+                return float((self._timing_all().get(show) or {}).get(what) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+    def set_timing(self, show, what, seconds):
+        lim = self.TIMING_LIMIT[what]
+        seconds = max(-lim, min(lim, round(float(seconds), 2)))
+        from .config import _atomic_write
+        with self._timing_lock:
+            d = self._timing_all()
+            e = dict(d.get(show) or {})
+            if seconds:
+                e[what] = seconds
+            else:
+                e.pop(what, None)
+            e.pop("t", None)
+            if e:
+                d[show] = dict(e, t=int(time.time()))
+            else:
+                d.pop(show, None)
+            if len(d) > 1000:                       # (the oldest go first)
+                for k in sorted(d, key=lambda k: d[k].get("t", 0))[:len(d) - 1000]:
+                    d.pop(k)
+            _atomic_write(self.store.data_dir / "timing.json", json.dumps(d, indent=1))
+        return seconds
+
     # picture subtitles (Blu-ray PGS, DVD, DVB): how much of the disc's own outline to keep, in pixels at 1080 lines
     # (None = as on the disc), and the largest size step, so long lines stay on screen at Huge
     IMAGE_SUB_OUTLINES = {"thin": 1.5, "medium": 3, "thick": None}

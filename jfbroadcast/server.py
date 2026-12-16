@@ -1355,13 +1355,19 @@ class Handler(BaseHTTPRequestHandler):
             sess.details.pop(item["id"], None)        # look the tracks up fresh
         info = sess._item_info(item)
         if method == "POST":
+            body = self.body_json()
             try:
-                sess.set_audio_override(item, str(self.body_json().get("id") or "auto"))
+                if "delay" in body:
+                    sess.set_audio_delay(item, body.get("delay") or 0)
+                    log.info("%s moved the sound of %s on %s by %+g s", self.client_address[0], item.get("title"),
+                             ch["name"], sess.audio_delay(item))
+                else:
+                    sess.set_audio_override(item, str(body.get("id") or "auto"))
+                    log.info("%s picked audio %s for %s on %s", self.client_address[0],
+                             (sess.audio_override or {}).get("lang") or (sess.audio_override or {}).get("n", "auto"),
+                             item.get("title"), ch["name"])
             except (ValueError, TypeError) as err:
                 return self.error(400, str(err))
-            log.info("%s picked audio %s for %s on %s", self.client_address[0],
-                     (sess.audio_override or {}).get("lang") or (sess.audio_override or {}).get("n", "auto"),
-                     item.get("title"), ch["name"])
         if time.time() - t0 > 5:
             log.warning("the TV menu's audio tracks for %s on %s took %.0f s", item.get("title"), ch["name"], time.time() - t0)
         picked = sess.audio_pick(item, info)
@@ -1369,6 +1375,7 @@ class Handler(BaseHTTPRequestHandler):
         auto = next((o for o in opts if o["id"] == f"a:{info.get('audio_index')}"), None) if info.get("audio_index") is not None else None
         return self.json({"title": item.get("title"), "options": opts, "current": f"a:{picked['n']}" if picked else "auto",
                           "auto": auto["label"] if auto else "", "youtube": youtube.is_youtube(item),
+                          "has_audio": bool(info.get("has_audio", True)), "delay": sess.audio_delay(item),
                           "shared": len(sess.broadcast.who) > 1})
 
     def backup_api(self, method, path, qs):

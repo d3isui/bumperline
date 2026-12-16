@@ -1040,14 +1040,22 @@ class ChannelSession(BaseSession):
 
     def subtitle_delay(self, item):
         """Seconds the viewer moved this show's subtitles (+ = later), set on a TV; 0 when not set."""
-        d = getattr(self, "sub_delay", None)
-        return float(d["seconds"]) if d and d["show"] == show_key(item) else 0.0
+        return self.app.timing(show_key(item), "sub")
 
     def set_subtitle_delay(self, item, seconds):
         """Subtitles early or late on this show (their file is from another cut of it, say): show them `seconds`
-        later (negative: earlier), for this show's episodes until it's changed or the channel stops."""
-        seconds = max(-600.0, min(600.0, round(float(seconds), 1)))
-        self.sub_delay = {"show": show_key(item), "seconds": seconds} if seconds else None
+        later (negative: earlier), for all this show's episodes on every channel, until it's changed."""
+        self.app.set_timing(show_key(item), "sub", seconds)
+        self.reload()
+
+    def audio_delay(self, item):
+        """Seconds the viewer moved this show's sound (+ = later than the picture), set on a TV; 0 when not set."""
+        return self.app.timing(show_key(item), "audio")
+
+    def set_audio_delay(self, item, seconds):
+        """Sound out of step with the picture on this show (a badly made copy, say): play it `seconds` later
+        (negative: earlier), for all this show's episodes on every channel, until it's changed."""
+        self.app.set_timing(show_key(item), "audio", seconds)
         self.reload()
 
     YT_KIND = {"manual": "made by the uploader", "auto": "auto-generated", "translated": "auto-translated"}
@@ -1738,6 +1746,9 @@ class ChannelSession(BaseSession):
             if sub and kind == "program" and self.subtitle_delay(item):
                 sub = dict(sub, delay=self.subtitle_delay(item))
                 why += f" Moved {sub['delay']:+g} s on the TV."
+            adelay = self.audio_delay(item) if kind == "program" and info["has_audio"] else 0.0
+            if adelay:
+                why += f" Sound moved {adelay:+g} s on the TV."
             credits = self.music_overlay(ch, entry, item, info, offset + entry.get("o", 0.0), duration) if kind == "program" else None
             if credits and (credits.get("ticker", {}).get("next") or musicinfo.uses_corner(credits, "bottom-left")):
                 up = None        # the ticker already says what's next / the credits sit where the banner would
@@ -1745,6 +1756,8 @@ class ChannelSession(BaseSession):
                 sub = dict(sub, style=sub["style"].replace("MarginV=22", "MarginV=44"))   # lift subtitles above it
             if (self._channel().get("subtitles") or {}).get("mode", "off") != "off" and kind == "program":
                 self.logf(f"subtitles for {item.get('title')}: {why}")
+            elif adelay:
+                self.logf(f"sound for {item.get('title')}: moved {adelay:+g} s on the TV.")
             hdr = info["hdr"]
             yt = getattr(self, "_src_yt", None) or {}
             if str(yt.get("dynamic_range") or "").upper().startswith("HDR"):     # (YouTube: normally H.264, so SDR)
@@ -1757,7 +1770,7 @@ class ChannelSession(BaseSession):
             cmd = b.segment(ch, source=src, headers=headers, audio_source=audio_src, audio_headers=audio_headers,
                             offset=offset + entry.get("o", 0.0),
                             audio_index=info["audio_index"], has_audio=info["has_audio"], hdr=hdr,
-                            up_next=up, initial_burst=burst, subtitle=sub, credits=credits,
+                            up_next=up, initial_burst=burst, subtitle=sub, credits=credits, audio_delay=adelay,
                             hw_decode_ok=info.get("vcodec") in HWDEC_CODECS.get(hwdec_kind(b.st), ()) and
                             item["id"] not in self.no_hwdec, **common)
             label = f"{kind}: {item.get('title')}" + (f" [subtitles: {sub.get('title') or sub['kind']}]" if sub else "")
