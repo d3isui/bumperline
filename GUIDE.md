@@ -2003,6 +2003,21 @@ every show that uses it ("Sound moved +0.3 s on the TV"). A subtitle that's off 
 (a release with a "previously on", a station intro or a cold open the file doesn't have, or the other way round). If
 it's off in Jellyfin's own player too, getting the matching subtitle there fixes it for good.
 
+**Match to the dialogue (automatic)**, above the timing buttons, works it out for you. Bumperline listens to five short
+stretches of the show's sound (only those parts are read, so even a big film takes seconds, up to about a minute over
+a slow network), finds where people are talking, and slides the subtitle lines along until they sit on the speech. A
+small **Matching subtitles to the dialogue…** sign shows meanwhile; then the picture restarts with the subtitles moved,
+and a note says by how much (it's also in the channel's Log). Subtitles made for a copy of the film running at another
+speed (25 or 24 frames a second against 23.976) drift further out as the film goes on; that's detected too, and they're
+re-timed to fit. The result is kept like a manual change (for the show, until **Reset**), and you can still nudge it with
+the buttons.
+
+It needs **text subtitles** (SRT, ASS, WebVTT; not Blu-ray/DVD picture subtitles) and enough talking in the parts it
+listens to. When it can't be sure (wall-to-wall music, very little dialogue, or subtitles for a different cut of the
+film), it says so and changes nothing. YouTube subtitles come timed by YouTube, so the button isn't shown there.
+Replacing a subtitle file next to a video is picked up straight away (before 2.11, the old copy could be used for up to
+three days).
+
 **Skip** ends the show that's on and starts the next one, like **⏭ Skip what's on** in the admin page. If an ad or a
 bumper is playing, it's cut short instead. Press it twice (the first press says what will be skipped), so a stray
 click can't waste a skip. How many skips viewers get is set in **Settings → ⏭ Skip button**:

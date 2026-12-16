@@ -838,7 +838,12 @@ class Folders:
             n += 1
             lang, forced, default = info
             ext = os.path.splitext(name)[1].lower().lstrip(".")
-            streams.append({"Type": "Subtitle", "Index": 1000 + n, "Codec": {"srt": "subrip", "vtt": "webvtt"}.get(ext, ext),
+            try:                                  # (replacing the file is noticed: streamer's subtitle cache)
+                st = os.stat(os.path.join(f["path"], *(f"{d}/{name}" if d else name).split("/")))
+                stamp = f"{st.st_size}:{int(st.st_mtime)}"
+            except (OSError, KeyError, TypeError):
+                stamp = ""
+            streams.append({"Stamp": stamp, "Type": "Subtitle", "Index": 1000 + n, "Codec": {"srt": "subrip", "vtt": "webvtt"}.get(ext, ext),
                             "Language": lang, "IsDefault": default, "IsForced": forced, "IsExternal": True,
                             "IsTextSubtitleStream": True, "DisplayTitle": name, "VideoRange": "SDR",
                             "Path": f"{d}/{name}" if d else name})

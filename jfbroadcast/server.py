@@ -1270,7 +1270,8 @@ class Handler(BaseHTTPRequestHandler):
         if m.group(1) == "subload" and method == "GET":      # (polled: are the subtitles of what's on still coming?)
             from .streamer import ChannelSession
             sess = self.app.sessions.active.get(ch["id"])
-            return self.json({"state": sess.subtitle_status() if isinstance(sess, ChannelSession) else ""})
+            ok = isinstance(sess, ChannelSession)
+            return self.json({"state": sess.subtitle_status() if ok else "", "sync": sess.sync_status() if ok else None})
         return self.error(404, "unknown action")
 
     def tv_stats(self, ch):
@@ -1292,6 +1293,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def tv_subtitles(self, method, ch):
         from .streamer import ChannelSession, show_key
+        from . import youtube
         app = self.app
         t0 = time.time()
         _, e = app.sched.entry_at(ch, time.time())
@@ -1311,7 +1313,11 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             body = self.body_json()
             try:
-                if "delay" in body:
+                if body.get("autosync"):
+                    sess.auto_sync(item)
+                    log.info("%s asked to match the subtitles of %s on %s to the dialogue", self.client_address[0],
+                             item.get("title"), ch["name"])
+                elif "delay" in body:
                     sess.set_subtitle_delay(item, body.get("delay") or 0)
                     log.info("%s moved the subtitles of %s on %s by %+g s", self.client_address[0], item.get("title"),
                              ch["name"], sess.subtitle_delay(item))
@@ -1330,8 +1336,10 @@ class Handler(BaseHTTPRequestHandler):
             log.warning("the TV menu's subtitles for %s on %s took %.0f s", item.get("title"), ch["name"], time.time() - t0)
         return self.json({"title": item.get("title"), "options": sess.subtitle_options(item, info),
                           "current": ov["id"] if ov else "auto", "auto": auto_why, "auto_on": bool(auto_sub),
-                          "delay": sess.subtitle_delay(item),
-                          "shared": len(sess.broadcast.who) > 1})
+                          "delay": sess.subtitle_delay(item), "stretched": bool(app.timing(show_key(item), "subscale")),
+                          "syncing": (getattr(sess, "sync_state", None) or {}).get("state") == "working"
+                          and sess.sync_state.get("id") == item["id"],
+                          "youtube": youtube.is_youtube(item), "shared": len(sess.broadcast.who) > 1})
 
     def tv_audio(self, method, ch):
         """The audio tracks of the show that's on, and picking one (like subtitles: for this show, for everyone

@@ -447,6 +447,8 @@
     #subpick .subtime .lbl { font-weight: 600; } #subpick .subtime .lbl b { color: var(--yellow); font-weight: 600; margin-left: 6px; }
     #subpick .subtime .row { display: flex; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
     #subpick .subtime .tb { flex: 1; min-width: 64px; background: var(--tvp-a); border: 1px solid var(--line); border-radius: 10px; padding: 10px 6px; font-size: 16px; outline: none; }
+    #subpick .subtime .tb.sync { flex-basis: 100%; margin-bottom: 2px; font-weight: 600; }
+    #subpick .subtime .tb.sync[disabled] { opacity: .6; }
     #subpick .subtime .tb:focus, #subpick .avsnd .tb:focus { box-shadow: 0 0 0 3px var(--yellow); background: var(--tvhi); }
     #subpick button.dev:focus, #subpick .x:focus { box-shadow: 0 0 0 3px var(--yellow); }
     #subpick .x { background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 10px 18px; margin-top: 6px; outline: none; }
@@ -654,7 +656,7 @@
   <div id="subpick"><div class="box"><h2 id="subhead">Subtitles</h2><div class="hint" id="subhint"></div>
     <div id="sublist"></div><button class="x" id="subclose">Close</button></div></div>
   <div id="note" aria-live="polite"></div>
-  <div id="subload" role="status"><span class="spin" aria-hidden="true"></span><span>Loading subtitles…</span></div>
+  <div id="subload" role="status"><span class="spin" aria-hidden="true"></span><span id="subloadtxt">Loading subtitles…</span></div>
 
   <div id="castpick"><div class="box"><h2>Cast to a TV</h2><div class="hint" id="casthint">Looking for Chromecasts…</div>
     <div id="castlist"></div><button class="x" id="castclose">Close</button></div></div>

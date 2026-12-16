@@ -961,9 +961,20 @@ function drawSubs(d, ch) {
   const showing = d.current !== "off" && (d.current !== "auto" || d.auto_on);
   box.innerHTML = `<h3>${esc(T_("Subtitles"))}</h3>` + opts.map((o) => `<button class="dev ${d.current === o.id ? "on" : ""}" data-sid="${esc(o.id)}">${d.current === o.id ? "✓ " : ""}${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("") +
     (d.options.length ? "" : `<p class="hint">This show has no subtitle tracks to choose from.</p>`) +
-    (showing ? timingBlock("Subtitle timing", [-5, -1, -0.1, 0.1, 1, 5], "Words come before they're said? Press +. After? Press −.") : "");
+    (showing ? timingBlock("Subtitle timing", [-5, -1, -0.1, 0.1, 1, 5], "Words come before they're said? Press +. After? Press −.",
+      d.youtube ? "" : `<button class="tb sync" data-sync ${d.syncing ? "disabled" : ""}>${esc(T_(d.syncing ? "Listening to the dialogue…" : "Match to the dialogue (automatic)"))}</button>`,
+      d.stretched ? T_("Stretched to match this copy's speed.") : "") : "");
   if (showing) timingWire("#av_subs", +d.delay || 0, 600, "subtitles/" + ch.id,
     (v) => v ? T_(v > 0 ? "Subtitles {0} s later" : "Subtitles {0} s earlier", Math.abs(v)) : T_("Subtitle timing reset"));
+  // auto sync: listens to a few stretches of the show (in the background, about a minute at most), then moves the
+  // subtitles; the "Matching subtitles…" sign and the note when it's done come from subLoadCheck
+  const sb = $("#av_subs [data-sync]");
+  if (sb) sb.onclick = async () => {
+    haptic();
+    sb.disabled = true; sb.textContent = T_("Listening to the dialogue…");
+    try { await tvapi("POST", "subtitles/" + ch.id, { autosync: true }); syncSeen = true; subLoadCheck(); }
+    catch (e) { $("#subhint").textContent = e.message; sb.disabled = false; sb.textContent = T_("Match to the dialogue (automatic)"); }
+  };
   $$("#av_subs [data-sid]").forEach((b) => (b.onclick = async () => {
     haptic();
     const o = opts.find((x) => x.id === b.dataset.sid);
@@ -977,9 +988,10 @@ function drawSubs(d, ch) {
 }
 // Moving subtitles or sound in time against the picture (+ = later), kept for the show's episodes until reset. The
 // change is sent once the buttons have been left alone for a moment: each one restarts the picture where it is.
-function timingBlock(label, steps, hint) {
+function timingBlock(label, steps, hint, extra = "", note = "") {
   return `<div class="subtime"><div class="lbl">${esc(T_(label))} <b class="tval"></b></div>
-    <div class="row">${steps.map((s) => `<button class="tb" data-dt="${s}">${s > 0 ? "+" : "−"}${Math.abs(s)} s</button>`).join("")}<button class="tb" data-dt="0">${esc(T_("Reset"))}</button></div>
+    ${note ? `<p class="hint">${esc(note)}</p>` : ""}
+    <div class="row">${extra}${steps.map((s) => `<button class="tb" data-dt="${s}">${s > 0 ? "+" : "−"}${Math.abs(s)} s</button>`).join("")}<button class="tb" data-dt="0">${esc(T_("Reset"))}</button></div>
     <p class="hint">${esc(T_(hint))}</p></div>`;
 }
 function timingWire(sec, start, lim, path, said) {
@@ -1021,12 +1033,23 @@ function drawAudio(d, ch) {
 }
 // "Loading subtitles…": while the show on now waits for its subtitles (the first time, a track inside the video
 // file can take the media server a while), a small sign in the corner; "Subtitles on" when they come
-let subLoadSeen = false;
+let subLoadSeen = false, syncSeen = false;
 async function subLoadCheck() {
   const ch = tvChannel();
   if (!on || !ch || castDev || noTracks(ch) || document.hidden) { $("#subload").classList.remove("on"); subLoadSeen = false; return; }
   let d; try { d = await tvapi("GET", "subload/" + encodeURIComponent(ch.id)); } catch { return; }
   if (tvChannel() !== ch) return;
+  const sy = d.sync;
+  if (sy && sy.state === "working") {
+    $("#subloadtxt").textContent = T_("Matching subtitles to the dialogue…"); $("#subload").classList.add("on"); syncSeen = true; return;
+  }
+  if (syncSeen && sy) {
+    syncSeen = false; $("#subload").classList.remove("on");
+    if (sy.state === "done") note(T_("Subtitles matched to the dialogue: {0}", sy.shift ? T_(sy.shift > 0 ? "{0} s later" : "{0} s earlier", (sy.shift > 0 ? "+" : "−") + Math.abs(sy.shift)) : T_("they were already right")) + (sy.speeds ? " · " + T_("re-timed for the film's speed ({0} fps)", sy.speeds) : ""));
+    else note(T_("Couldn't match the subtitles: {0}", sy.why || ""), 8000);
+    return;
+  }
+  $("#subloadtxt").textContent = T_("Loading subtitles…");
   if (d.state === "loading") { $("#subload").classList.add("on"); subLoadSeen = true; return; }
   $("#subload").classList.remove("on");
   if (subLoadSeen && d.state === "on") note(T_("Subtitles on"));

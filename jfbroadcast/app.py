@@ -296,8 +296,9 @@ class App:
     SUB_OUTLINES = {"thin": ("0.6", "0.5"), "medium": ("1.1", "0.75"), "thick": ("2", "1")}
 
     # ---- Subtitle and sound timing moved on a TV: kept per show (all its episodes, on every channel) until it's reset,
-    # in data/timing.json: {show key: {"sub": seconds, "audio": seconds, "t": when}}. + = later.
-    TIMING_LIMIT = {"sub": 600.0, "audio": 10.0}
+    # in data/timing.json: {show key: {"sub": seconds, "audio": seconds, "subscale": stretch, "t": when}}. + = later.
+    # subscale: the subtitles' times multiplied by this (timed for another film speed; found by auto sync).
+    TIMING_LIMIT = {"sub": 600.0, "audio": 10.0, "subscale": None}
     _timing_lock = threading.Lock()
 
     def _timing_all(self):
@@ -319,7 +320,11 @@ class App:
 
     def set_timing(self, show, what, seconds):
         lim = self.TIMING_LIMIT[what]
-        seconds = max(-lim, min(lim, round(float(seconds), 2)))
+        if lim is None:                              # (a stretch: 1 means none)
+            seconds = round(float(seconds), 6)
+            seconds = 0.0 if abs(seconds - 1) < 1e-6 or not 0.9 < seconds < 1.1 else seconds
+        else:
+            seconds = max(-lim, min(lim, round(float(seconds), 2)))
         from .config import _atomic_write
         with self._timing_lock:
             d = self._timing_all()

@@ -27,7 +27,7 @@ from PIL import Image
 from .config import NO_WINDOW
 from .ffmpeg import HWDEC_CODECS, hwdec_kind
 from .epg import guide_entries
-from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay, assfix
+from . import branding, musicinfo, pictures as PX, themes, youtube, ytrelay, assfix, subsync
 from .graphics import (readable, GuideRenderer, ImageCache, bumper_vars, bumper_needs_weather, bumper_time_ok,
                        bumper_weather_ok, default_logo, program_label, render_bumper, render_recap,
                        render_slate, RECAP)
@@ -789,7 +789,7 @@ class ChannelSession(BaseSession):
                              "text": bool(s.get("IsTextSubtitleStream")) or (s.get("Codec") or "").lower() in TEXT_SUBS,
                              "rel": next((n for n, e in enumerate(embedded) if e is s), None),
                              "title": s.get("DisplayTitle") or s.get("Title") or "", "key": s.get("PlexKey") or "",
-                             "path": s.get("Path") or ""}
+                             "path": s.get("Path") or "", "stamp": s.get("Stamp") or ""}
                             for s in streams if s.get("Type") == "Subtitle"]
             video = next((s for s in streams if s.get("Type") == "Video"), {})
             info["hdr"] = hdr_kind(video)
@@ -894,8 +894,11 @@ class ChannelSession(BaseSession):
                 where = "a separate subtitle file" if x.get("external") else "inside the video file"
                 return {"kind": "text", "peek": True}, f"Using {name} ({x['codec']}, text, {where}){note}."
             path = self._fetch_subtitle(item, info, x)
+            orig = path
+            if path and self.app.timing(show_key(item), "subscale"):
+                path = self._stretched(path, self.app.timing(show_key(item), "subscale"))
             if path:
-                sub = {"kind": "text", "file": path, "title": (x["title"] or x["lang"]) + note,
+                sub = {"kind": "text", "file": path, "orig": orig, "title": (x["title"] or x["lang"]) + note,
                        **self.app.subtitle_style(cfg, x["lang"], x["codec"])}
                 if x["codec"] in ("ass", "ssa") and not cfg.get("override_ass"):
                     sub["ass"] = True                    # (drawn on the show's own picture: ffmpeg.py)
@@ -1046,7 +1049,81 @@ class ChannelSession(BaseSession):
         """Subtitles early or late on this show (their file is from another cut of it, say): show them `seconds`
         later (negative: earlier), for all this show's episodes on every channel, until it's changed."""
         self.app.set_timing(show_key(item), "sub", seconds)
+        if not seconds:
+            self.app.set_timing(show_key(item), "subscale", 1)        # (Reset: as in the file)
         self.reload()
+
+    def _stretched(self, path, scale):
+        """A copy of the subtitle file with its times stretched (auto sync: timed for another film speed)."""
+        p = Path(path)
+        out = p.with_name(f"{p.stem}.x{scale:.6f}{p.suffix}")
+        try:
+            if not out.is_file() or out.stat().st_mtime < p.stat().st_mtime:
+                tmp = out.with_name(out.name + ".tmp")
+                tmp.write_bytes(subsync.retime(p.read_bytes(), scale))
+                os.replace(tmp, out)
+            return str(out)
+        except OSError as e:
+            log.warning("couldn't stretch %s: %s", p.name, e)
+            return path
+
+    # ---------- auto sync (the TV's "Match to the dialogue" button): see subsync.py
+    def auto_sync(self, item):
+        """Match the subtitles of the show on now to its dialogue, in the background: moves (and if needed stretches)
+        them for this show, then restarts the picture with them. self.sync_state tells TVs how it went."""
+        st = getattr(self, "sync_state", None)
+        if st and st["state"] == "working" and time.time() - st["t"] < 600:
+            return
+        self.sync_state = {"id": item["id"], "state": "working", "t": time.time()}
+
+        def done(state, **kw):
+            self.sync_state = dict({"id": item["id"], "state": state, "t": time.time()}, **kw)
+
+        def run():
+            t0 = time.time()
+            try:
+                if youtube.is_youtube(item):
+                    return done("failed", why="YouTube's subtitles come timed by YouTube")
+                info = self.with_audio_choice(item, self._item_info(item), "program")
+                if not info.get("has_audio", True):
+                    return done("failed", why="this show has no sound to listen to")
+                sub, why = self.subtitle_choice(item, info, "program")
+                if not sub:
+                    return done("failed", why="no subtitles are on")
+                if sub["kind"] != "text":
+                    return done("failed", why="it works with text subtitles (SRT, ASS); this show's are pictures")
+                cues = subsync.cue_times(Path(sub.get("orig") or sub["file"]).read_bytes())
+                src, headers = self._source_media(item, info)
+                ai = info.get("audio_index")
+                r = subsync.measure(self.app.ffmpeg_path(), src, cues, float(item.get("duration") or 0)
+                                    or max((e for _, e in cues), default=0) + 60,
+                                    headers=headers, amap=f"0:a:{ai}" if ai is not None else "0:a:0")
+            except subsync.SyncError as e:
+                self.logf(f"subtitles for {item.get('title')}: auto sync couldn't line them up: {e}.")
+                return done("failed", why=str(e))
+            except Exception as e:
+                log.exception("auto sync failed")
+                return done("failed", why=f"something went wrong ({e})")
+            key = show_key(item)
+            self.app.set_timing(key, "subscale", r["scale"])
+            self.app.set_timing(key, "sub", r["shift"])
+            stretched = f", and re-timed from {r['speeds']} frames a second" if r["scale"] != 1.0 else ""
+            self.logf(f"subtitles for {item.get('title')}: auto sync moved them {r['shift']:+.2f} s{stretched} "
+                      f"(sure: {r['z']}; took {time.time() - t0:.0f} s).")
+            done("done", shift=r["shift"], speeds=r["speeds"])
+            if getattr(self, "on_air_id", None) == item["id"]:
+                self.reload()
+
+        threading.Thread(target=run, daemon=True, name="sub-sync").start()
+
+    def sync_status(self):
+        """For TVs: how the last auto sync of the show on now went, for a minute after (and while it runs)."""
+        st = getattr(self, "sync_state", None)
+        if not st or st["id"] != getattr(self, "on_air_id", None):
+            return None
+        if st["state"] == "working" or time.time() - st["t"] < 60:
+            return {k: v for k, v in st.items() if k != "id"}
+        return None
 
     def audio_delay(self, item):
         """Seconds the viewer moved this show's sound (+ = later than the picture), set on a TV; 0 when not set."""
@@ -1209,8 +1286,16 @@ class ChannelSession(BaseSession):
     def _sub_path(self, item, info, s):
         ass = s["codec"] in ("ass", "ssa")
         folder = self.app.store.data_dir / "cache" / "subs"
+        side = s.get("stamp") or ""
+        if not side and s.get("external") and s.get("path"):       # a subtitle file beside the video: replacing it counts too
+            try:
+                st = os.stat(map_path(s["path"], self.app.store.settings.get("path_mappings")))
+                side = f"{st.st_size}:{int(st.st_mtime)}"
+            except (OSError, TypeError, ValueError):
+                pass
         fp = hashlib.md5("|".join(str(x) for x in (info.get("file_tag"), s.get("index"), s.get("codec"), s.get("lang"),
-                                                    s.get("title"), s.get("path"), s.get("forced"))).encode()).hexdigest()[:10]
+                                                    s.get("title"), s.get("path"), s.get("forced"))).encode()
+                         + side.encode()).hexdigest()[:10]
         return folder / f"{fs_name(item['id'])}-{s['index']}-{fp}.{'ass' if ass else 'srt'}"
 
     def _sub_cached(self, path):
