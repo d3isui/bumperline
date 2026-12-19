@@ -1705,7 +1705,7 @@ class Handler(BaseHTTPRequestHandler):
             ver, rt = youtube.installed()
             return self.json({"ytdlp": ver, "js_runtime": rt[0] if rt else None, "cookies": youtube.has_cookies(),
                               "relay": ytrelay.stats(), "downloads": youtube.download_status(),
-                              "update": youtube.update_status()})
+                              "update": youtube.update_status(), "cookie_trouble_until": youtube.cookie_status()})
         if action == "cookies" and method == "POST":         # a cookies.txt exported from a signed-in browser
             text = self.body().decode("utf-8", "replace")
             lines = [l for l in text.splitlines() if l.strip() and not l.startswith("#") or l.startswith("#HttpOnly_")]
@@ -1720,6 +1720,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.chmod(p, 0o600)
             except OSError:
                 pass
+            youtube.cookie_reset()                      # (a fresh file: try it first again)
             return self.json({"ok": True, "cookies": len(yt)})
         if action == "cookies" and method == "DELETE":
             p = youtube.cookies_path()

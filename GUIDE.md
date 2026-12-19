@@ -1307,6 +1307,17 @@ The sign-in works with a **cookies.txt** file:
 The file is kept in the data folder (`data/youtube/cookies.txt`) and only sent to YouTube. **Remove sign-in** deletes
 it. Treat it like a password: anyone with it can use your YouTube account.
 
+YouTube goes off a cookies file now and then (it changes its sign-in cookies, or changes how it treats signed-in
+players), and then every video looked up with it is refused ("HTTP 403" or "The page needs to be reloaded" in the
+channel's Log). Bumperline doesn't need the file for public videos, so a refused lookup is tried again **without** it.
+When that works, the file is skipped for the next six hours (still used for videos that need it: age-restricted and
+members-only ones), and **Settings → YouTube** says so. Uploading a freshly exported cookies.txt starts using it again
+straight away.
+
+When YouTube's errors look like it has changed something (formats suddenly "not available", challenges that fail,
+"The page needs to be reloaded"), Bumperline updates yt-dlp in the background by itself, at most every 12 hours, as if
+you'd clicked **Update YouTube support**.
+
 **Good to know**
 
 - Streaming through yt-dlp isn't an official YouTube app, so it's outside YouTube's terms of service, and YouTube can

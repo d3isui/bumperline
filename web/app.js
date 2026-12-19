@@ -3854,6 +3854,7 @@ async function showSettings(arg) {
       $("#yt_status").innerHTML = part(y.ytdlp ? `✅ yt-dlp ${esc(y.ytdlp)}` : "❌ yt-dlp isn't installed: run start.bat / start.sh again, or click Update YouTube support") +
         " · " + part(y.js_runtime ? `✅ ${esc(y.js_runtime)} (solves YouTube's video checks)` : "⚠ no JavaScript runtime (Deno), so some videos may not play: click Update YouTube support") +
         " · " + part(y.cookies ? "✅ signed in (cookies.txt)" : "not signed in") +
+        (y.cookies && y.cookie_trouble_until ? " · " + part(`⚠ YouTube is refusing videos looked up with your cookies file, so it's being skipped until ${esc(new Date(y.cookie_trouble_until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))} (it's still used for videos that need it). If this keeps happening, upload a freshly exported cookies.txt.`) : "") +
         (y.update.running ? " · <span class='spin'></span> " + part("updating…") : y.update.message ? " · " + part(`last update: ${esc(y.update.message)}`) : "");
       $("#yt_rm").style.display = y.cookies ? "" : "none";
       const r = y.relay || {}, dl = y.downloads || {};

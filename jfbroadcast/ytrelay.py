@@ -113,6 +113,7 @@ class Source:
                 _count("pieces")
                 if tries:
                     _count("recovered")
+                youtube.stream_ok(self.vid, self.info)
                 return data
             except urllib.error.HTTPError as e:
                 why = f"HTTP {e.code} at {start / 1e6:.1f} MB"
@@ -120,6 +121,7 @@ class Source:
                     return b""
                 if e.code in (403, 404, 410):
                     refused = True
+                    youtube.stream_refused(self.vid, self.info)
                     _count("refused")
                     self.say(f"YouTube refused {self.vid} ({why})")
             except (urllib.error.URLError, OSError, TimeoutError) as e:
@@ -127,6 +129,8 @@ class Source:
             tries += 1
             if tries > max_refresh:
                 _count("failed")
+                if refused:
+                    youtube.maybe_update(f"HTTP Error 403 ({why})")
                 raise RelayError(f"gave up after {max_refresh} fresh addresses ({why})", refused)
             time.sleep(min(4.0, 0.5 * 2 ** (tries - 1)))
             if tries == 1 and "HTTP" not in why:

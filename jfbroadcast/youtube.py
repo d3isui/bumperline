@@ -89,19 +89,19 @@ def js_runtime():
     return None
 
 
-def _cmd(args):
+def _cmd(args, cookies=True):
     cmd = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--ignore-config", "--no-cache-dir"]
     rt = js_runtime()
     if rt:
         cmd += ["--js-runtimes", f"{rt[0]}:{rt[1]}"]
-    if has_cookies():
+    if cookies and has_cookies():
         cmd += ["--cookies", str(cookies_path())]
     return cmd + args
 
 
-def _run(args, timeout):
+def _run(args, timeout, cookies=True):
     kw = {"creationflags": NO_WINDOW} if os.name == "nt" else {}
-    r = subprocess.run(_cmd(args), capture_output=True, text=True, encoding="utf-8", errors="replace",
+    r = subprocess.run(_cmd(args, cookies), capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=timeout, stdin=subprocess.DEVNULL, **kw)
     err = (r.stderr or "").strip().splitlines()
     msg = next((l for l in reversed(err) if "ERROR" in l), err[-1] if err else f"yt-dlp exited with {r.returncode}")
@@ -310,13 +310,91 @@ PERMANENT = ("private video", "video unavailable", "has been removed", "members-
              "confirm your age", "copyright", "not available in your country", "this live event", "premieres in")
 
 
+# A cookies file changes how yt-dlp talks to YouTube (web players only, which need more proof that it's a real browser),
+# and YouTube goes off a file now and then (it rotates its sign-in cookies; or it changes something, as in March 2026,
+# when every lookup with cookies failed with "The page needs to be reloaded"). Public videos don't need cookies, so with
+# a cookies file every other attempt is made without it: 0 = yt-dlp's choice with cookies, 1 = without, 2 = TV app
+# with, 3 = without... When going without works after the cookies failed, the next lookups start without cookies for a
+# while (videos that need them, age-restricted or members-only, still get them: see resolve()).
+COOKIE_TROUBLE_HOURS = 6
+_cookie = {"trouble_until": 0.0, "said": 0.0}
+
+
+def _plan(attempt):
+    """(player or None, use the cookies file) for lookup number `attempt`."""
+    if not has_cookies():
+        return CLIENTS[attempt % len(CLIENTS)], False
+    first_without = time.time() < _cookie["trouble_until"]
+    return CLIENTS[(attempt // 2) % len(CLIENTS)], (attempt % 2 == 0) != first_without
+
+
 def _client_args(attempt):
-    c = CLIENTS[attempt % len(CLIENTS)]
+    c = _plan(attempt)[0]
     return ["--extractor-args", f"youtube:player_client={c}"] if c else []
 
 
 def client_name(attempt):
-    return CLIENTS[attempt % len(CLIENTS)] or "yt-dlp's choice"
+    c, ck = _plan(attempt)
+    return (c or "yt-dlp's choice") + (" without cookies" if has_cookies() and not ck else "")
+
+
+def cookie_trouble():
+    """YouTube refused what was looked up with the cookies file, and the same without it worked: start without the
+    cookies for the next few hours."""
+    first = time.time() >= _cookie["trouble_until"]
+    _cookie["trouble_until"] = time.time() + COOKIE_TROUBLE_HOURS * 3600
+    if first and time.time() - _cookie["said"] > 3600:
+        _cookie["said"] = time.time()
+        log.warning("YouTube is refusing videos looked up with your cookies file; playing them without it for the next "
+                    "%d hours. If this keeps happening, export a fresh cookies file (Settings → YouTube): "
+                    "age-restricted and members-only videos still need one.", COOKIE_TROUBLE_HOURS)
+
+
+_refused_with_cookies = {}               # video id -> when an address for it, looked up with the cookies file, was refused
+
+
+def stream_refused(vid, info):
+    """The relay: YouTube refused an address for vid."""
+    if (info or {}).get("cookies"):
+        _refused_with_cookies[vid] = time.time()
+
+
+def stream_ok(vid, info):
+    """The relay: an address for vid worked. Looked up without the cookies file after one with it was refused (or
+    failed to look up), that's the cookies file's fault."""
+    t = _refused_with_cookies.pop(vid, None)
+    if t and time.time() - t < 900 and (info or {}).get("cookies") is False:
+        cookie_trouble()
+
+
+def cookie_reset():
+    _cookie["trouble_until"] = 0.0
+    _refused_with_cookies.clear()
+
+
+def cookie_status():
+    """For Settings and Diagnostics: None, or when the cookies file is being skipped until."""
+    return _cookie["trouble_until"] if time.time() < _cookie["trouble_until"] else None
+
+
+# Errors that usually mean YouTube changed something and yt-dlp needs updating (it's updated automatically, at most
+# every AUTO_UPDATE_HOURS, when one of these turns up)
+STALE_SIGNS = ("page needs to be reloaded", "requested format is not available", "no video formats found",
+               "challenge solving failed", "signature extraction failed", "unable to extract", "nsig extraction failed",
+               "only images are available", "http error 403")
+AUTO_UPDATE_HOURS = 12
+
+
+def maybe_update(why):
+    """Update yt-dlp in the background when `why` (an error) looks like YouTube changed and yt-dlp is behind."""
+    if not any(k in str(why).lower() for k in STALE_SIGNS):
+        return False
+    if _update["running"] or (_update.get("auto_at") or 0) > time.time() - AUTO_UPDATE_HOURS * 3600:
+        return False
+    _update["auto_at"] = time.time()
+    log.warning("YouTube trouble (%s): updating yt-dlp in the background (automatic, at most every %d hours)",
+                str(why)[:160], AUTO_UPDATE_HOURS)
+    return update()
 
 
 def _clen(fmt):
@@ -339,11 +417,19 @@ def resolve(item_or_id, height=720, attempt=0):
     try:
         return _resolve(vid, height, attempt)
     except YouTubeError as e:
-        if any(p in str(e).lower() for p in PERMANENT):
+        # (a video that needs the cookies file, looked up without it: try with it, whatever the error says)
+        needs = has_cookies() and not _plan(attempt)[1]
+        if any(p in str(e).lower() for p in PERMANENT) and not needs:
             raise
+        maybe_update(e)
+        nxt = attempt + 1
         log.info("looking up YouTube video %s with %s failed (%s); asking %s instead", vid, client_name(attempt), e,
-                 client_name(attempt + 1))
-        return _resolve(vid, height, attempt + 1)
+                 client_name(nxt))
+        try:
+            return _resolve(vid, height, nxt)
+        except YouTubeError as e2:
+            maybe_update(e2)
+            raise
 
 
 def _resolve(vid, height, attempt):
@@ -364,8 +450,14 @@ def _resolve(vid, height, attempt):
             return hit[1]
         raise YouTubeError("looking up the video took too long")
     try:
-        d = _run(["-J", "--no-playlist", "-f", format_for(height)] + _client_args(attempt) +
-                 ["https://www.youtube.com/watch?v=" + vid], timeout=90)
+        ck = _plan(attempt)[1]
+        try:
+            d = _run(["-J", "--no-playlist", "-f", format_for(height)] + _client_args(attempt) +
+                     ["https://www.youtube.com/watch?v=" + vid], timeout=90, cookies=ck)
+        except YouTubeError as e:
+            if ck and "reloaded" in str(e).lower():
+                _refused_with_cookies[vid] = time.time()
+            raise
         fmts = d.get("requested_formats") or [d]
         v = fmts[0]
         a = fmts[1] if len(fmts) > 1 else None
@@ -379,6 +471,7 @@ def _resolve(vid, height, attempt):
                "album": d.get("album"), "release_year": d.get("release_year"),
                "sub_headers": dict(d.get("http_headers") or {}), "duration": d.get("duration"),
                "v_fmt": str(v.get("format_id")), "a_fmt": str(a.get("format_id")) if a else None, "attempt": attempt,
+               "cookies": ck,
                # for Stats for Nerds and HDR
                "vcodec": v.get("vcodec"), "width": v.get("width"), "fps": v.get("fps"), "vbr": v.get("vbr") or v.get("tbr"),
                "dynamic_range": v.get("dynamic_range"), "acodec": (a or v).get("acodec"), "abr": (a or {}).get("abr"),
@@ -391,7 +484,7 @@ def _resolve(vid, height, attempt):
                 if f:
                     _streams[(vid, str(f.get("format_id")))] = {
                         "url": f["url"], "headers": dict(f.get("http_headers") or d.get("http_headers") or {}),
-                        "len": _clen(f), "exp": _expiry(f["url"]), "attempt": attempt,
+                        "len": _clen(f), "exp": _expiry(f["url"]), "attempt": attempt, "cookies": ck,
                         "mime": ("audio/" if f is a or f.get("vcodec") == "none" else "video/") + (f.get("ext") or "mp4")}
             if len(_resolved) > 300:
                 for k in sorted(_resolved, key=lambda k: _resolved[k][0])[:100]:
@@ -532,13 +625,20 @@ def refresh_stream(vid, fmt, attempt):
     """A fresh address for exactly this stream (the same format), asking YouTube player number `attempt`. Used when
     the address in hand is refused part-way through: the same format from any player is the same file, so the relay
     carries on at the same byte."""
-    d = _run(["-J", "--no-playlist", "-f", str(fmt)] + _client_args(attempt) + ["https://www.youtube.com/watch?v=" + vid],
-             timeout=90)
+    ck = _plan(attempt)[1]
+    try:
+        d = _run(["-J", "--no-playlist", "-f", str(fmt)] + _client_args(attempt) + ["https://www.youtube.com/watch?v=" + vid],
+                 timeout=90, cookies=ck)
+    except YouTubeError as e:
+        if ck and "reloaded" in str(e).lower():
+            _refused_with_cookies[vid] = time.time()
+        maybe_update(e)
+        raise
     f = (d.get("requested_formats") or [d])[0]
     if not f.get("url"):
         raise YouTubeError("no address for this stream")
     info = {"url": f["url"], "headers": dict(f.get("http_headers") or d.get("http_headers") or {}), "len": _clen(f),
-            "exp": _expiry(f["url"]), "attempt": attempt,
+            "exp": _expiry(f["url"]), "attempt": attempt, "cookies": ck,
             "mime": ("audio/" if f.get("vcodec") == "none" else "video/") + (f.get("ext") or "mp4")}
     with _lock:
         _streams[(vid, str(fmt))] = info
@@ -756,14 +856,18 @@ def _download(job):
     timeout = max(1800, job["dur"] * 1.5)
     r = None
     for attempt in (0, 1):
-        r = subprocess.run(_cmd(args[:-1] + _client_args(attempt) + args[-1:]), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL, **kw)
+        r = subprocess.run(_cmd(args[:-1] + _client_args(attempt) + args[-1:], _plan(attempt)[1]), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL, **kw)
         if r.returncode == 0 and downloaded(vid, h, mark_used=False):
+            if attempt and has_cookies() and _plan(0)[1] and not _plan(attempt)[1]:
+                cookie_trouble()                        # (failed with the cookies file, worked without)
             break
         _remove_partials(vid, h)
         err = [l for l in (r.stderr or "").splitlines() if "ERROR" in l]
         msg = clean_error(err[-1]) if err else f"yt-dlp exited with {r.returncode}"
-        if attempt == 0 and not any(p in msg.lower() for p in PERMANENT):
+        maybe_update(msg)
+        needs = has_cookies() and not _plan(attempt)[1]
+        if attempt == 0 and (needs or not any(p in msg.lower() for p in PERMANENT)):
             log.info("downloading %s ahead failed (%s); trying %s", job["title"], msg, client_name(1))
             continue
         raise YouTubeError(msg)
@@ -859,7 +963,7 @@ def thumbnail_bytes(item_id, h):
 
 
 # ---------------------------------------------------------------- keeping yt-dlp current
-_update = {"running": False, "last": None, "message": ""}
+_update = {"running": False, "last": None, "message": "", "auto_at": 0.0}
 
 
 def update(packages=("yt-dlp", "yt-dlp-ejs", "deno")):
